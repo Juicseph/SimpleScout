@@ -1202,6 +1202,7 @@ async function main() {
 
   const photo = photoMode({
     $,
+    gl: r.getContext(),
     pic,
     cam,
     canvas,
@@ -1805,7 +1806,7 @@ async function main() {
    * the camera lifts off and swings round to the other side of the ball.
    */
   let laid = '';
-  const film = (a) => {
+  const overlay = (a) => {
     if (!V || !inside) return;
     const on = Math.abs(t - V.t) < 0.03 && (shot === 'film' || (flight && shot === 'fly' && !flight.left));
     const h = Math.min(H, W / V.asp);
@@ -1817,7 +1818,7 @@ async function main() {
     parent.postMessage({ type: 'side-out-3d', do: 'film', ...o }, '*');
   };
   const slide = $('#oview input');
-  slide.oninput = () => film(1 - slide.value / 100);
+  slide.oninput = () => overlay(1 - slide.value / 100);
   function liftOff() {
     const from = SHOTS.film.f();
     const ball = inCourt(t);
@@ -1833,19 +1834,19 @@ async function main() {
     flight = { t0: performance.now(), wait: 350, fade: 1100, long: quick ? 0 : 2900, from, a, b, turn, eye, at: from, left: false };
     setShot('fly');
     slide.value = 100;
-    film(1);
+    overlay(1);
   }
   const flyOn = () => {
     const f = flight;
     if (V) $('#oview').hidden = shot !== 'film' || Math.abs(t - V.t) >= 0.03;
-    if (!f) return void (V && film(shot === 'film' ? 1 - slide.value / 100 : 0));
+    if (!f) return void (V && overlay(shot === 'film' ? 1 - slide.value / 100 : 0));
     if (shot !== 'fly') return void (flight = null); // another camera, or a hand on the picture
     dirty = true;
     const ms = performance.now() - f.t0;
-    if (ms < f.wait + f.fade) return film(1 - smooth((ms - f.wait) / f.fade));
+    if (ms < f.wait + f.fade) return overlay(1 - smooth((ms - f.wait) / f.fade));
     if (!f.left) {
       f.left = true;
-      film(0);
+      overlay(0);
     }
     const u = f.long ? clamp((ms - f.wait - f.fade) / f.long) : 1;
     const k = u * u * u * (u * (u * 6 - 15) + 10);

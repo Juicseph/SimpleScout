@@ -8,7 +8,7 @@ const ENOUGH = 320; // passes
 const FEW = 72; // the least, on a slow computer
 const LONG = 80; // seconds, after which FEW will do
 
-export function photoMode({ $, pic, cam, canvas, out, still, subject, people, ball, name, begin }) {
+export function photoMode({ $, gl, pic, cam, canvas, out, still, subject, people, ball, name, begin }) {
   const box = $('#photo');
   const show = $('#pshow');
   const opt = { shape: 'wide', blur: 1.8, size: 1 };
@@ -35,7 +35,20 @@ export function photoMode({ $, pic, cam, canvas, out, still, subject, people, ba
     $('#pdot').style.left = b.left - w.left + ((p.x + 1) / 2) * b.width + 'px';
     $('#pdot').style.top = b.top - w.top + ((1 - p.y) / 2) * b.height + 'px';
   };
-  const rest = () => new Promise((ok) => setTimeout(ok));
+  /*
+   * Between two passes: wait until the graphics card has done what it was given, then let the page draw and hear a click. Without
+   * this a slow computer has many passes queued up, and "stop here" is not heard for half a minute.
+   */
+  const rest = async () => {
+    const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    while (done && gl.getSyncParameter(done, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) await new Promise((ok) => setTimeout(ok, 4));
+    if (done) gl.deleteSync(done);
+    await new Promise((ok) => {
+      const late = setTimeout(ok, 60); // a tab in the background draws no frames
+      requestAnimationFrame(() => (clearTimeout(late), setTimeout(ok)));
+    });
+  };
   /* a rough look first, in a second or less */
   let again = false;
   const look = async () => {

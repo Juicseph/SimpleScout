@@ -63,6 +63,8 @@ The import screen shows how each set code comes in (X5 as Go, V5 as 4, and so on
 
 **Line up the film.** The times in the file belong to the video it was coded from. If yours starts earlier or later, the clips will be off. A bar above the film asks you to check the first attack. If the picture is not at contact, move the video to that contact and press **Move all tags here**. Then check an attack late in the match. If the film was cut between sets, use **Move this and later**. The menu at the top right of the film room opens this bar again.
 
+**One folder:** press **Match folder** on the Film page and pick a folder. Put each match's film and stats files in it, loose or in folders of their own. The app looks each time you open it, works out which files belong together from their names, dates and teams, and offers what is new. You confirm every pair before anything comes in, and the files stay where they are. In Chrome and Edge it remembers the folder and may ask you to allow it. Safari and Firefox need the folder picked each time.
+
 What the files do not have, and what the app does about it:
 
 | | |
@@ -75,6 +77,12 @@ What the files do not have, and what the app does about it:
 | Exact spots and set tempo | In the `.dvw` only. The `.xml` rounds locations to about 1.5 m and has no tempo code for sets. |
 
 Importing the same match again replaces the imported attacks. It keeps runs you traced and attacks you tagged yourself.
+
+## Check a stats file
+
+**Check stats** on a match card lists touches that look miscoded: play going on after a kill, a rally with no ending, a back-row player credited with a block, the same player twice in a row, a score that does not add up. Each one is a question with its clip playing. Pick the answer, or **The file is right**, or fix the touch by hand. Answers change the reports at once, can be undone, and stay when you import the same file again.
+
+It finds touches that cannot both be right. It cannot see a wrong number or grade that still makes sense. The second sample match has six slips planted in it to try this on.
 
 ## Watch rallies in 3D
 
@@ -97,6 +105,8 @@ Do not use it to grade footwork, block timing or defensive position. It cannot k
 - **Set speed** shows the time from the setter's hands to the hitter, and the average speed of the ball on that path. It is calculated from the times in the file, so it is only as exact as they are. It is not radar. A `.dvw` alone has only whole seconds, so then you see the kind of set and no number.
 - **Move players:** pause, choose **Move players**, and drag anyone who is standing in the wrong place. The rally replays with them there, and it is saved with the match. A player touching the ball stays where the file has them.
 - **Draw:** pause and press `D` for arrows, circles, lines and words. The rally stops on your drawing each time it plays.
+- **Photo** makes one much more realistic picture of a paused moment, in a minute or two. Pick wide, tall or square, how blurred the background is, and click whoever should be sharp. It is still a reconstruction and says so on the picture.
+- Players dive or sprawl for a ball that came down out of reach and low, and the winners celebrate. The file does not say who dived or how anyone celebrated, so both are made up from where the ball was.
 - **Save video** turns a rally into an MP4 to text or post: wide or tall, any speed, with a slow replay of the last swing. The "not video" label stays on the picture. Use Chrome or Edge for this. The file is made on your computer and can take a few minutes on a slow one.
 - **Colors:** change them under **Match details**.
 - It needs a computer that can run 3D graphics, and lowers its own quality when it cannot keep up.
@@ -156,6 +166,12 @@ On a hitter's page, press **Mark runs on film**. Go frame by frame and press `1`
 
 **Watch in 3D** runs the play with the ball going to each hitter in turn, from any camera, and **Save video** makes an MP4. Everyone runs every time, on their own timing. The other side is made up. It follows the ball and never falls for a fake, so it shows what the play looks like and not whether it would work.
 
+## Wristband cards
+
+**Wristbands** under **Plan**. Numbered serve targets and plays on a card for a wrist coach, like a quarterback's: you call 14 and everyone reads it off. It starts with the other team's weakest passer in each rotation, the serving zones, and your playbook, or the sets your hitters get most if the playbook is empty. Change any number or wording, add your own calls, and **Mix up the numbers** between sets or matches so the other bench cannot learn them.
+
+Pick a card size or type in your own, and one to three windows. **Print the cards** prints them at that size with lines to cut along. Print at 100%, not “fit to page”, and measure the window of your wristband first, because makers differ. **Print your call sheet** gives the bench the same numbers, looked up by call and by their rotation.
+
 ## Compare two swings
 
 Press **Compare** in any clip viewer. Two swings play side by side, lined up at contact. Pick the second one from the same list.
@@ -166,7 +182,29 @@ In the clip viewer or film room, press the layers button (**Lines, speed and arc
 
 ## Draw on film
 
-Pause any clip and press `D`. Draw arrows, circles, lines or words. The clip stops on your drawing each time it plays, and the drawing is saved with the match.
+Pause any clip and press `D`. Draw arrows, circles, lines or words. The clip stops on your drawing each time it plays, and the drawing is saved with the match. Saved reels hold on it too, unless you turn that off for the clip.
+
+With court lines set up you also get **On the floor**: zones, arrows and player rings that lie flat on the court and follow its perspective. The app does not know where people are in the picture, so floor drawings go over anyone standing on them.
+
+## Fly from film into 3D
+
+Pause the film and press the cube button (**Fly into 3D from here**). The picture lifts off into 3D from the same camera angle, and you can swing around behind the block. It needs a `.dvw` or a match charted touch by touch, court lines, and a camera that stays still. Players away from the ball are estimated, so they will not line up exactly with the film. The slider lays the film back over the 3D.
+
+## Game controller
+
+Connect an Xbox, PlayStation or similar controller and press any button.
+
+| | |
+|---|---|
+| Left stick | Scrub. A light push goes frame by frame |
+| Left and right trigger | Slow motion and fast forward while you hold it |
+| `X` (□) | Play or pause |
+| `Y` (△) | Ball contact, in the film room |
+| D-pad and `A` (✕) | Move over the buttons on screen, and press one |
+| Right stick | A pointer for the court. In 3D it flies around |
+| `B` (○), View, Menu | Back, undo, and the full list |
+
+It works on every page, in the clip viewer and in 3D. Browsers differ in how they name the buttons of less common controllers. Chrome and Edge know the most.
 
 ## How the numbers work
 
@@ -196,9 +234,9 @@ node --test volleyball/test/*.test.mjs
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
 
-`test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. Run one part with its name: `chart`, `lines`, `compare`, `matchup`, `playbook` or `playbook3d`.
+`test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. Its parts are `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive` and `receive3d`.
+`test/pages.cjs` checks finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the game controller and the wristband cards. Its parts are `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `pad`, `pad3d` and `cards`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 
