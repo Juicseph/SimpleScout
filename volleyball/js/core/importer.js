@@ -132,6 +132,7 @@
     let timed = true;
     const rallies = []; // every touch, for the 3D view
     let now = null;
+    const vm = /GENERATOR-NAM: *VolleyMetrics/i.test(text);
     const player = (t, num) => (teams[t].players[num] = teams[t].players[num] || blankPlayer());
     for (const f of sec.SCOUT) {
       const code = f[0];
@@ -158,6 +159,7 @@
       if (now) {
         const hit = { team, num, skill, tempo, grade, t: f[12] ? Number(f[12]) : null, at: gridPoint(f[4]), mid: gridPoint(f[5]), to: gridPoint(f[6]) };
         if (!hit.at && !hit.to) zoned(hit, code);
+        if (skill === 'S' && tempo === 'T' && !vm) hit.kind = 'Topspin'; // VolleyMetrics uses T for a float from near the line
         if (skill === 'A' || skill === 'E') { const c = code.slice(6, 8); if (/^\w\w$/.test(c)) hit.code = c; }
         if (skill === 'A') { if (/[HPT]/.test(code[12])) hit.style = code[12]; if (/\d/.test(code[13])) hit.blockers = Number(code[13]); }
         now.hits.push(hit);
@@ -190,9 +192,8 @@
     }
     if (!attacks.length) throw new Error(`${fileName} has no attacks in it.`);
     const info = (sec.MATCH && sec.MATCH[0]) || [];
-    const us = /GENERATOR-NAM: *VolleyMetrics/i.test(text);
     const codes = codeList(attacks, (c) => (defs.get(c) || {}).name, (c) => guessType(c, defs.get(c)));
-    return finish({ kind: 'dvw', teams, attacks, rallies, codes, timed, date: dateOf(info[0], fileName, us), number: info[7] || null, final });
+    return finish({ kind: 'dvw', teams, attacks, rallies, codes, timed, date: dateOf(info[0], fileName, vm), number: info[7] || null, final });
   }
 
   /* ---------- .xml ---------- */

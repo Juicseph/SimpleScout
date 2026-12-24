@@ -21,7 +21,7 @@
   const swap = (el, ...kids) => { el.replaceChildren(); return fill(el, null, kids); };
 
   const ICONS = {
-    play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
+    pen: 'M4 20l1.200-4.800L16 4.400l3.600 3.600L8.800 18.800zM17.200 3.200l1.300-1.300 3.600 3.600-1.300 1.300z', play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zM13 5h4v14h-4z',
     prev: 'M6 5h2.5v14H6zM19 5v14L9 12z', next: 'M15.500 5H18v14h-2.500zM5 5v14l10-7z',
     back1: 'M16 6v12l-8-6z', fwd1: 'M8 6v12l8-6z',
     full: 'M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM4 15h2v3h3v2H4zM18 15h2v5h-5v-2h3z',

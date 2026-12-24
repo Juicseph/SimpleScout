@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -256,4 +256,60 @@ test('the sample match has rallies that agree with its attacks', () => {
     const h = r.hits[a.rally[1]];
     assert.deepEqual([h.skill, h.team, h.num, h.t, r.set, r.a, r.b], ['A', a.team, a.num, a.t, a.set, a.scoreA, a.scoreB]);
   }
+});
+
+/* Serves, passes, blocks, digs and set times */
+const { touches } = VB;
+const H = (skill, team, num, grade, o = {}) => ({ skill, team, num, grade, tempo: 'M', t: 100, at: null, to: null, ...o });
+const duel = (won, hits) => ({ set: 1, a: 3, b: 4, serve: hits[0].team, rotA: 2, rotB: 5, six: { A: [], B: [] }, won, hits });
+const PACK = {
+  rallies: [
+    // An attack stuffed at first, covered, then hit again for a kill nobody touches.
+    duel('B', [H('S', 'A', '1', '-', { to: [7, 8] }), H('R', 'B', '9', '+', { to: [7, 8], t: 101 }), H('E', 'B', '5', '#', { t: 102, exact: true }), H('A', 'B', '8', '-', { t: 103.2, exact: true, blockers: 2 }), H('B', 'A', '3', '/', { t: 103.3 }), H('D', 'B', '9', '+', { t: 104, to: [2, -1] }), H('E', 'B', '5', '#', { t: 105 }), H('A', 'B', '8', '#', { t: 106, exact: true })]),
+    duel('A', [H('S', 'A', '1', '#', { to: [1, 8], tempo: 'Q' }), H('R', 'B', '9', '=', { to: [1, 8] })]),
+    duel('B', [H('S', 'A', '1', '=', { tempo: 'T' })]),
+    duel('B', [H('S', 'B', '7', '-', { to: [4, 8] }), H('R', 'A', '2', '#', { to: [4, 8] }), H('E', 'A', '4', '#', { t: 200, exact: true }), H('A', 'A', '6', '-', { t: 200.6, exact: true }), H('D', 'B', '9', '#', { to: [5, 6] }), H('A', 'B', '8', '#', { t: 203 }), H('B', 'A', '3', '=', { t: 203.1 })]),
+  ],
+};
+const M3 = { id: 'mm', teamA: 'us', teamB: 'them', bestOf: 5, videos: [] };
+const hitsOf = (ri, hi) => { const h = PACK.rallies[ri].hits[hi]; return { id: `x${ri}-${hi}`, matchId: 'mm', fileIx: ri, videoId: 'v', t: h.t + 10, team: h.team, num: h.num, set: 1, scoreA: 3, scoreB: 4, rally: [ri, hi], path: [[0, -4], [1, -1]], land: [2, 7], result: h.grade === '#' ? 'kill' : 'dug' }; };
+const LINKED = [hitsOf(0, 3), hitsOf(0, 7), hitsOf(3, 3), hitsOf(3, 5)];
+const ALL = touches.list(M3, PACK, LINKED);
+
+test('every touch gets a film time from the attacks beside it', () => {
+  assert.equal(ALL.length, 18);
+  assert.deepEqual(ALL.slice(0, 2).map((r) => [r.kind, r.teamId, r.num, r.a.t, r.a.videoId, r.a.attackId]), [['S', 'us', '1', 110, 'v', 'x0-3'], ['R', 'them', '9', 111, 'v', 'x0-3']]);
+  assert.equal(ALL.find((r) => r.ri === 2).a.t, 110); // a serve error has no attack of its own, so it borrows the last one's timing
+  assert.deepEqual([ALL[0].own, ALL[0].opp, ALL[0].won, ALL[1].won], [3, 4, false, true]);
+  assert.deepEqual(touches.list(M3, null, LINKED), []);
+});
+
+test('serves carry the pass they caused', () => {
+  const s = touches.serves(ALL);
+  assert.deepEqual(s.map((r) => [r.num, r.type, r.ace, r.err, r.pass, r.passer, r.zone]), [['1', 'Jump float', false, false, 2, '9', 5], ['1', 'Jump topspin', true, false, 0, '9', 1], ['1', 'Float', false, true, null, null, null], ['7', 'Jump float', false, false, 3, '2', 6]]);
+  assert.equal(touches.passAvg(s), 5 / 3);
+});
+
+test('passes sit on the passer’s own court and know what came of them', () => {
+  const p = touches.passes(ALL);
+  assert.deepEqual(p.map((r) => [r.num, r.pass, r.spot, r.zone, r.swing, r.kill]), [['9', 2, [2, -8], 5, true, false], ['9', 0, [8, -8], 1, false, false], ['2', 3, [5, -8], 6, true, false]]);
+});
+
+test('block touches are named by what happened next', () => {
+  assert.deepEqual(touches.blocks(ALL).map((r) => [r.num, r.fate]), [['3', 'covered'], ['3', 'beaten']]);
+  const d = touches.digs(ALL);
+  assert.deepEqual(d.map((r) => [r.num, r.cover, r.up]), [['9', true, true], ['9', false, true]]);
+  assert.equal(touches.say(d[0]), '#9 · covered');
+});
+
+test('attacks are sorted by what the defense did with them', () => {
+  const f = touches.defended(stats.enrichAll(LINKED, M3, VB.DEFAULT_SET_TYPES), () => PACK);
+  assert.deepEqual(f.map((r) => [r.fate, r.touched, r.digger, r.clean]), [['kept', true, null, false], ['clean', false, null, true], ['kept', false, '9', false], ['late', true, null, false]]);
+});
+
+test('set times need both ends timed exactly', () => {
+  assert.deepEqual([...touches.setTimes(PACK, LINKED)], [['x0-3', 1.2], ['x3-3', 0.6]]);
+  const { mid, quick, slow } = touches.halves([1, 2, 3, 4, 5].map((sec) => ({ sec })));
+  assert.deepEqual([mid, quick.length, slow.length], [3, 3, 2]);
+  assert.equal(touches.quantile([], 0.5), null);
 });

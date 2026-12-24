@@ -63,6 +63,7 @@
   }
 
   function describe(r) {
+    if (r.touch) return VB.touches.say(r);
     const a = r.a;
     const bits = [a.num ? '#' + a.num : 'Unknown attacker', a.type, VB.label(VB.SHOTS, a.shot).toLowerCase(), VB.label(VB.RESULTS, a.result).toLowerCase()].filter(Boolean);
     return bits.join(' · ');
@@ -188,10 +189,63 @@
     return ct.svg;
   }
 
+  /*
+   * Nine zones of one half, for anything but attacks. `own` turns it round, so a
+   * passer or digger sees their own court with the net at the top. `cell(rs, z)`
+   * says what a zone shows: { big, sub, t: 0..1 for the shade, ramp, tip }.
+   */
+  function zones(rows, { own = false, px = 330, label, cell, onplay, zoneOf = (r) => r.zone, edge = 'Out' }) {
+    const ct = make({ dir: own ? 'down' : 'up', px, half: true, view: { x0: -0.35, x1: 9.35, y0: -0.5, y1: 10.4 }, label });
+    const by = VB.stats.groupBy(rows, zoneOf);
+    geo.GRID9.forEach((line, ri) => line.forEach((z, ci) => {
+      const rs = by.get(z) || [];
+      const q = rs.length ? cell(rs, z) : { big: '·', t: 0 };
+      const bg = heat(q.ramp || 'share', q.t);
+      const ink = inkOn(bg);
+      const box = ct.rect(ci * 3, ri * 3, ci * 3 + 3, ri * 3 + 3, 'hz');
+      box.setAttribute('fill', bg);
+      const [cx, cy] = ct.at([ci * 3 + 1.5, ri * 3 + 1.5]);
+      const g = s('g', { class: 'hz-cell' }, box,
+        s('text', { x: cx, y: cy + 6, 'font-size': 20, fill: ink, class: 'hz-num' }, q.big),
+        q.sub ? s('text', { x: cx, y: cy + 22, fill: ink, class: 'hz-sub' }, q.sub) : null,
+        s('text', { x: cx - 1.5 * ct.u + 8, y: cy - 1.5 * ct.u + 15, fill: ink, class: 'hz-zone' }, String(z)));
+      if (rs.length && onplay) {
+        ui.tip(g, () => [h('strong', {}, `Zone ${z}`), ...(q.tip || []).map((x) => h('div', {}, x)), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+        ui.clickable(g, `Zone ${z}, ${rs.length}. Watch.`, () => onplay(rs, `zone ${z}`));
+      }
+      ct.svg.append(g);
+    }));
+    ct.svg.append(ct.line([-0.35, 0], [9.35, 0], 'ct-net'));
+    const out = by.get('out') || [];
+    if (out.length) {
+      const [x, y] = ct.at([4.5, 9.75]);
+      const t = s('text', { x, y: y + 4, class: 'hz-edge' }, `${edge} ${out.length}`);
+      if (onplay) ui.clickable(t, `${edge}, ${out.length}. Watch.`, () => onplay(out, edge.toLowerCase()));
+      ct.svg.append(t);
+    }
+    return ct.svg;
+  }
+
+  /* Every ball as its own mark on one half. point(r): where, in the frame `own` asks for. mark(r): kill, dug or error. */
+  function spots(rows, { own = false, px = 330, label, point, mark, onplay }) {
+    const ct = make({ dir: own ? 'down' : 'up', px, half: true, view: { x0: -1.6, x1: 10.6, y0: -0.5, y1: 10.9 }, label });
+    const g = s('g', { class: 'spots' });
+    for (const r of rows) {
+      const p = point(r);
+      if (!p) continue;
+      const at = ct.at([Math.max(-1.3, Math.min(10.3, p[0])), Math.max(0.15, Math.min(10.6, p[1]))]);
+      const dot = s('g', { class: 'spot' }, s('circle', { cx: at[0], cy: at[1], r: 9, fill: 'transparent' }), landMark(at, mark(r), 4.4));
+      ui.tip(dot, () => [h('strong', {}, describe(r)), h('div', {}, `Set ${r.set}, ${r.own}–${r.opp}`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+      g.append(ui.clickable(dot, 'Watch: ' + describe(r), () => onplay([r], describe(r))));
+    }
+    ct.svg.append(g);
+    return ct.svg;
+  }
+
   const resultLegend = (rows) => h('div', { class: 'legend' }, [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => {
     const g = s('svg', { width: 26, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H20', class: 'rt-ball', style: { stroke: COLORS[id] } }), landMark([20, 6], id, 3.6));
     return h('span', {}, g, text);
   }), rows && !hasRuns(rows) ? null : h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-run' })), 'Approach'));
 
-  VB.court = { hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, resultLegend, describe, routeTip, heat, inkOn, COLORS };
+  VB.court = { hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, zones, spots, resultLegend, describe, routeTip, heat, inkOn, COLORS };
 })();

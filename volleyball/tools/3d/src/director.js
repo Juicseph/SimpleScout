@@ -103,6 +103,9 @@ export function onCourt(rally, team, info) {
   return six;
 }
 
+/* A hard jump serve. The rest are floats, whatever letter the file gives them. */
+const topspin = (e) => e.tempo === 'Q' || e.kind === 'Topspin';
+
 /* ---------------- what happened, as a list of contacts ---------------- */
 function contacts(rally, rnd) {
   const ev = [];
@@ -125,6 +128,7 @@ function contacts(rally, rnd) {
       file: h.t,
       exact: h.exact,
       label: h.label,
+      kind: h.kind,
     };
     const mine = (p) => p && court(h.team, p);
     const theirs = (p) => p && court(p[1] < 0 ? h.team : other(h.team), p); // balls kept up on the hitters' own side are written from their side
@@ -133,7 +137,7 @@ function contacts(rally, rnd) {
       const p = h.at || [7.4, -9.6];
       e.stand = [p[0], Math.min(-9.35, p[1])];
       c = court(h.team, [p[0], -9.02]);
-      e.h = h.tempo === 'T' || h.tempo === 'Q' ? 2.62 : 2.4;
+      e.h = topspin(e) ? 2.62 : 2.4;
       e.aim = mine(h.to);
     } else if (h.skill === 'R') {
       c = theirs(h.to) || (H[0].to && court(H[0].team, H[0].to)) || court(h.team, [4.5, -6]);
@@ -215,7 +219,7 @@ function between(a, b) {
   const d = dist(a.c, b.c);
   const S = a.skill;
   if (S === 'S') {
-    const v = a.tempo === 'T' || a.tempo === 'Q' ? 20 : 15.6;
+    const v = topspin(a) ? 20 : 15.6;
     return [d / v, 0.72, 1.5];
   }
   if (S === 'A' && b.skill === 'B') return [clamp((Math.abs(a.c[1]) + 0.05) / 14, 0.05, 0.3), 0.045, 0.34];
@@ -386,7 +390,7 @@ export function direct(R, opt) {
     if (!p) return;
     const S = p.cast.scale;
     const y = court(e.team, e.c)[1];
-    if (e.skill === 'S') e.h = Math.min(e.h, 2.215 * S + ('TQ'.includes(e.tempo) ? 0.4 : 0.17));
+    if (e.skill === 'S') e.h = Math.min(e.h, 2.215 * S + (topspin(e) ? 0.4 : 0.17));
     else if (e.skill === 'A' && e.h > 2.5) e.h += (S - 1) * 1.5;
     else if (e.skill === 'B') e.h += (S - 1) * 2.6 - (S < 1 ? 0.03 : 0);
     else if (e.skill === 'E' || e.skill === 'O') {
@@ -398,7 +402,7 @@ export function direct(R, opt) {
   });
   clock(ev);
   const fl = flight(ev);
-  fl.float = !'TQ'.includes(ev[0].tempo);
+  fl.float = !topspin(ev[0]);
   const T0 = -3.0;
   const dead = fl.dead;
   const T1 = dead + 3.4;
@@ -635,7 +639,7 @@ export function direct(R, opt) {
     const s = e.stand;
     const x = court(p.team, e.c)[0];
     const f = yaw(p.team, 0, 1);
-    const jump = e.tempo === 'T' || e.tempo === 'Q';
+    const jump = topspin(e);
     const c = (px, py) => court(p.team, [px, py]);
     const K = (t, nme, o) => a.key(t, nme, { run: 0, ...o });
     const both = (v, el, pa, w = 0, cu = 0.2) => ({ L: v, Le: el, Lp: pa, Lw: w, Lc: cu, R: v, Re: el, Rp: pa, Rw: w, Rc: cu });

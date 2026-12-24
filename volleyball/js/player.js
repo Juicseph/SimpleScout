@@ -19,6 +19,12 @@
     const video = h('video', { playsinline: true, preload: 'auto' });
     const cover = h('div', { class: 'cover', hidden: true });
     const stage = h('div', { class: 'stage' }, video, cover);
+    // Drawings go over the picture itself, not the black bars beside it.
+    const ink = VB.ink.layer(stage, () => {
+      const [W, H, w, k] = [stage.clientWidth, stage.clientHeight, video.videoWidth || 16, video.videoHeight || 9];
+      const f = Math.min(W / w, H / k);
+      return { x: (W - w * f) / 2, y: (H - k * f) / 2, w: w * f, h: k * f };
+    });
     const playBtn = h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Play or pause (Space)' }, ui.icon('play'));
     const range = h('input', { type: 'range', min: 0, max: 1000, step: 1, value: 0, class: 'scrub', 'aria-label': 'Position in video' });
     const ticks = h('div', { class: 'ticks', 'aria-hidden': 'true' });
@@ -33,6 +39,7 @@
       btn('fwd1', 'Forward one frame (.)', () => step(1)),
       btn('next', 'Next clip', () => opts.onnext()),
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
+      btn('pen', 'Draw on the film', () => drawHere()),
       btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || stage).requestFullscreen())));
 
     playBtn.addEventListener('click', (e) => { toggle(); if (e.detail) playBtn.blur(); });
@@ -48,13 +55,54 @@
     function speed(r) { video.defaultPlaybackRate = r; video.playbackRate = r; paintSpeeds(); }
     function nudgeSpeed(d) { speed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(video.playbackRate) + d))]); }
 
+    /* Drawings: match.ink holds { id, v: video, t, marks }. Playback stops on each one for a few seconds. */
+    let held = null; // the drawing on screen
+    let wait = 0;
+    let was = 0; // time at the last look, to notice passing a drawing
+    const drawings = () => (current ? (current.match.ink || []).filter((n) => n.v === current.video.id) : []);
+    const nearest = (t) => drawings().find((n) => Math.abs(n.t - t) < FRAME * 1.6) || null;
+    function hold(n, go) {
+      clearTimeout(wait);
+      if (n !== held) ink.show(n ? n.marks : []);
+      held = n;
+      if (n && go) wait = setTimeout(() => { if (held === n) { hold(null); play(); } }, VB.ink.HOLD * 1000);
+      else wait = 0;
+    }
+    async function drawHere() {
+      if (ink.busy) return ink.finish(true);
+      if (!loaded || !cover.hidden) return ui.toast('Open the film first, then draw on it.');
+      video.pause();
+      const { match, video: v } = current;
+      const old = held || nearest(video.currentTime);
+      const t = old ? old.t : video.currentTime;
+      hold(null);
+      if (old) seek(t);
+      const marks = await ink.edit(old ? old.marks : []);
+      if (marks) {
+        const rest = (match.ink || []).filter((n) => n !== old);
+        match.ink = marks.length ? [...rest, { id: old ? old.id : VB.store.uid(), v: v.id, t: Math.round(t * 1000) / 1000, marks }].sort((a, b) => a.t - b.t) : rest;
+        VB.store.put('matches', match);
+        paintTicks();
+        if (opts.onink) opts.onink();
+      }
+      if (video.paused && Math.abs(video.currentTime - t) < FRAME) hold(nearest(t));
+    }
+
     const play = () => video.play().catch(() => {});
     function toggle() {
+      if (ink.busy) ink.finish(true);
+      if (held) { was = held.t + 0.001; hold(null); }
       if (!video.paused) return video.pause();
       if (clip && ended) { ended = false; seek(clip.start); }
       play();
     }
-    function seek(t) { video.currentTime = Math.max(0, Math.min(t, (video.duration || t + 1) - 0.01)); paint(); }
+    function seek(t) {
+      if (ink.busy && Math.abs(t - video.currentTime) > FRAME / 2) ink.finish(true);
+      video.currentTime = Math.max(0, Math.min(t, (video.duration || t + 1) - 0.01));
+      was = video.currentTime;
+      hold(video.paused && !ink.busy ? nearest(was) : null);
+      paint();
+    }
     function skip(d) { ended = false; seek(video.currentTime + d); }
     function step(n) { video.pause(); ended = false; seek(video.currentTime + n * FRAME); }
 
@@ -67,7 +115,10 @@
         ? `${Math.max(0, t - a).toFixed(1)} / ${(b - a).toFixed(1)} s` : `${ui.clock(t)} / ${ui.clock(b)}`;
       if (opts.ontime) opts.ontime(t);
     }
-    function paintTicks(marks) {
+    let marked = [];
+    function paintTicks(marks = marked) {
+      marked = marks;
+      marks = [...marks, ...drawings().map((n) => ({ t: n.t, cls: 'ink' }))];
       const [a, b] = span();
       ticks.replaceChildren(...(b > a ? marks.filter((m) => m.t >= a && m.t <= b) : []).map((m) => h('i', { class: m.cls || '', style: { left: ((m.t - a) / (b - a)) * 100 + '%' } })));
     }
@@ -81,6 +132,12 @@
     let raf = 0;
     function tick() {
       if (!stage.isConnected) { raf = 0; return; }
+      if (!video.paused && !video.seeking) {
+        const now = video.currentTime;
+        const n = now > was && now - was < 1 && drawings().find((x) => x.t > was && x.t <= now);
+        was = now;
+        if (n) { video.pause(); video.currentTime = n.t; was = n.t; hold(n, true); }
+      }
       if (clip && !ended && !video.paused && !video.seeking && video.currentTime >= clip.end) endOfClip();
       paint();
       raf = requestAnimationFrame(tick);
@@ -89,7 +146,7 @@
     video.addEventListener('pause', () => { playBtn.replaceChildren(ui.icon('play')); cancelAnimationFrame(raf); raf = 0; paint(); });
     video.addEventListener('ended', () => { if (clip && !ended) endOfClip(); });
     video.addEventListener('seeked', paint);
-    video.addEventListener('loadedmetadata', () => { paint(); if (opts.onloaded) opts.onloaded(); });
+    video.addEventListener('loadedmetadata', () => { ink.place(); paint(); paintTicks(); if (opts.onloaded) opts.onloaded(); });
     video.addEventListener('error', () => {
       if (!video.getAttribute('src')) return;
       showCover('This browser cannot play this file.', 'iPhone video saved as HEVC is the usual cause. Convert it to MP4 (H.264) with a free tool like HandBrake, then link the new file.', clip || current, 'Choose another file');
@@ -135,6 +192,8 @@
 
     // Play one clip: { match, video, start, end }.
     async function cue(c, autoplay = true) {
+      if (ink.busy) ink.finish(true);
+      hold(null);
       clip = c;
       ended = false;
       if (!(await load(c.match, c.video)) || clip !== c) return false;
@@ -147,12 +206,13 @@
 
     paintSpeeds();
     return {
-      el: h('div', { class: 'player' }, stage, bar), stage, bar, video, load, cue, toggle, seek, skip, step, play, nudgeSpeed, paintTicks, paint,
+      el: h('div', { class: 'player' }, stage, bar), stage, bar, video, load, cue, toggle, seek, skip, step, play, nudgeSpeed, paintTicks, paint, draw: drawHere, stopDrawing: (keep) => ink.finish(keep),
+      get drawing() { return ink.busy; },
       clearClip() { clip = null; ended = false; },
       get clip() { return clip; },
       get ready() { return !!loaded; },
       showCover,
-      destroy() { token++; video.pause(); video.removeAttribute('src'); video.load(); },
+      destroy() { ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
     };
   }
 
@@ -163,6 +223,8 @@
     const c = m.clip || set;
     return { match: m, video: v || { id: 'missing', name: 'the video for this attack' }, start: Math.max(0, row.a.t - c.pre), end: row.a.t + c.post };
   }
+
+  const inkIn = (row) => { const c = clipOf(row); return (row.m.ink || []).some((n) => n.v === row.a.videoId && n.t >= c.start && n.t <= c.end); };
 
   /* Clip viewer: opened by any stat, table cell, zone or route. */
   function watch(rows, title) {
@@ -180,6 +242,7 @@
     const player = Player({
       scope: 'clip', onprev: () => go(i - 1), onnext: () => go(i + 1),
       modes: [{ value: 'next', label: 'Play through' }, { value: 'loop', label: 'Loop clip' }, { value: 'stop', label: 'Stop after clip' }],
+      onink: () => paintInk(),
       instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
     });
     const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };
@@ -191,6 +254,7 @@
       list.children[i].scrollIntoView({ block: 'nearest' });
       const a = r.a;
       go3d.hidden = !VB.replay.ready(r);
+      if (r.touch) return showTouch(r);
       const ct = VB.court.make({ dir: geoDir(a), px: a.from === 'left' || a.from === 'right' ? 250 : 150, view: { y0: -9 }, label: 'Route for this clip' });
       VB.court.drawRoutes(ct, [r], { still: true, r: 4 });
       info.replaceChildren(ct.svg, h('dl', {},
@@ -201,29 +265,46 @@
       const c = clipOf(r);
       player.cue(c).then(() => player.paintTicks([{ t: a.t }]));
     }
+    // A serve, pass, dig or block: who, how it went, and where on the court.
+    function showTouch(r) {
+      const T = VB.touches;
+      const serve = r.kind === 'S';
+      const ct = VB.court.make({ px: 150, view: { y0: -10.4, y1: 9.6 }, label: 'Where it happened' });
+      if (serve) VB.court.drawRoutes(ct, [{ a: { path: [], contact: r.hit.at, land: r.hit.to, result: r.grade === '#' ? 'kill' : r.grade === '=' ? 'error' : 'dug' } }], { still: true });
+      else { const p = r.kind === 'B' ? r.hit.at : T.ownSpot(r.hit); if (p) ct.svg.append(VB.court.landMark(ct.at(p), r.grade === '=' ? 'error' : 'kill', 4)); }
+      const how = T.say(r).split(' · ').pop();
+      info.replaceChildren(ct.svg, h('dl', {}, ...[['Player', '#' + r.num], ['Touch', T.KINDS[r.kind]], serve ? ['Serve', T.serveKind(r.hit)] : null, ['Result', how[0].toUpperCase() + how.slice(1)],
+        ['Score', `Set ${r.set}, ${r.own}–${r.opp}`], ['Rotation', r.rot || '–'], ['Rally', r.won == null ? '–' : r.won ? 'Won' : 'Lost']].filter(Boolean).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
+      player.cue(clipOf(r)).then(() => player.paintTicks([{ t: r.a.t }]));
+    }
     rows.forEach((r, j) => {
       list.append(h('li', {}, h('button', { type: 'button', onclick: (e) => { go(j); if (e.detail) e.currentTarget.blur(); } },
         h('span', { class: 'dot ' + (r.result || '') }),
         h('span', { class: 'cl-main' }, VB.court.describe(r)),
-        h('span', { class: 'cl-sub' }, `${r.m.title}, set ${r.set}, ${r.own}–${r.opp}`))));
+        h('span', { class: 'cl-sub' }, `${r.m.title}, set ${r.set}, ${r.own}–${r.opp}`, h('b', { class: 'inked', hidden: true }, ' · drawing')))));
     });
+    const paintInk = () => list.querySelectorAll('.inked').forEach((b, j) => { b.hidden = !inkIn(rows[j]); });
+    paintInk();
 
     const root = h('dialog', { class: 'watch', 'aria-label': title },
       h('div', { class: 'watch-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${rows.length} clip${rows.length === 1 ? '' : 's'}`),
         h('span', { class: 'grow' }), go3d,
-        h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.id}`); } }, 'Open in film room'),
+        h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.touch ? r.a.attackId || '' : r.id}`); } }, 'Open in film room'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Close', onclick: () => close() }, ui.icon('x'))),
       h('div', { class: 'watch-body' }, player.el, h('div', { class: 'watch-side' }, info, list)));
-    function close() { player.destroy(); root.close(); root.remove(); }
+    function close() { document.removeEventListener('keydown', onKey); player.destroy(); root.close(); root.remove(); }
     root.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
-    root.addEventListener('keydown', (e) => {
-      e.stopPropagation();
+    // On the document, because nothing in here has focus after a click on the picture.
+    function onKey(e) {
+      if ([...document.querySelectorAll('dialog[open]')].pop() !== root) return;
+      if (e.key === 'Escape' && player.drawing) { e.preventDefault(); player.stopDrawing(false); return; }
       if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
-      const k = { ' ': () => player.toggle(), ArrowLeft: () => player.skip(-1), ArrowRight: () => player.skip(1), ArrowUp: () => go(i - 1), ArrowDown: () => go(i + 1), ',': () => player.step(-1), '.': () => player.step(1), '[': () => player.nudgeSpeed(-1), ']': () => player.nudgeSpeed(1) }[e.key];
+      const k = { ' ': () => player.toggle(), ArrowLeft: () => player.skip(-1), ArrowRight: () => player.skip(1), ArrowUp: () => go(i - 1), ArrowDown: () => go(i + 1), ',': () => player.step(-1), '.': () => player.step(1), '[': () => player.nudgeSpeed(-1), ']': () => player.nudgeSpeed(1), d: () => player.draw() }[e.key];
       if (k) { e.preventDefault(); k(); }
-    });
+    }
+    document.addEventListener('keydown', onKey);
     document.body.append(root);
     root.showModal();
     document.activeElement.blur();

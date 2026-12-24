@@ -600,6 +600,7 @@
         ArrowLeft: () => player.skip(e.shiftKey ? -10 : -1), ArrowRight: () => player.skip(e.shiftKey ? 10 : 1),
         ',': () => player.step(-1), '.': () => player.step(1), '[': () => player.nudgeSpeed(-1), ']': () => player.nudgeSpeed(1), '?': shortcuts,
       }[k];
+      if (k === 'Escape' && player.drawing) return did(() => player.stopDrawing(false));
       if (film) return did(film);
 
       if (cur() && step && tab === 'tag') {
