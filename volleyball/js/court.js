@@ -39,7 +39,7 @@
       const q = geo.fromScreen(dir, [p.x / u + L, p.y / u + T]);
       return [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100];
     };
-    return { svg, at, rect, line, toCourt, u, dir };
+    return { svg, at, rect, line, toCourt, u, dir, view: v };
   }
 
   // Catmull-Rom through the points, so an approach reads as a run, not a polyline.
@@ -70,7 +70,7 @@
   function routeTip(r) {
     const a = r.a;
     return [h('strong', {}, describe(r)),
-      h('div', {}, `Set ${a.set}, ${r.own}–${r.opp} · rotation ${a.rot || '?'} · ${a.pass == null ? 'pass not tagged' : a.pass + ' pass'}`),
+      h('div', {}, `Set ${a.set}, ${r.own}–${r.opp} · rotation ${a.rot || '?'} · ${[VB.label(VB.PHASES, r.phase).toLowerCase(), a.pass == null ? 'pass not tagged' : a.pass + ' pass'].filter(Boolean).join(', ')}`),
       h('div', { class: 'tip-dim' }, 'Click to watch')];
   }
 
@@ -84,13 +84,16 @@
       const a = row.a;
       const c = geo.contactOf(a);
       if (!c) continue;
-      const pts = a.path.map(ct.at);
+      const run = a.path.length > 1;
+      const pts = run ? a.path.map(ct.at) : [];
       const C = ct.at(c);
-      const E = a.land ? ct.at(a.land) : null;
+      const end = a.land || (a.result === 'blocked' ? a.touch : null);
+      const { x0, x1, y1 } = ct.view;
+      const E = end ? ct.at([Math.max(x0 + 0.3, Math.min(end[0], x1 - 0.3)), Math.min(end[1], y1 - 0.3)]) : null; // far out still shows, at the edge
       const ballD = E ? `M${C[0]} ${C[1]}L${E[0]} ${E[1]}` : '';
       const item = s('g', { class: 'route' },
         still ? null : s('path', { d: smooth(pts) + ballD, class: 'rt-hit' }),
-        approach ? s('path', { d: smooth(pts), class: 'rt-run' }) : null,
+        approach && run ? s('path', { d: smooth(pts), class: 'rt-run' }) : null,
         ball && E ? s('path', { d: ballD, class: 'rt-ball', style: { stroke: COLORS[a.result] || 'var(--inplay)' } }) : null,
         s('circle', { cx: C[0], cy: C[1], r: Math.max(1.6, r * 0.55), class: 'rt-contact' }),
         ball && E ? landMark(E, a.result, r) : null);
@@ -118,9 +121,12 @@
 
   function mini(rows, { px = 180, onplay, typical = true, view, still = false } = {}) {
     const ct = make({ px, view, label: `${rows.length} attack routes` });
+    typical = typical && hasRuns(rows);
     drawRoutes(ct, rows, { typical, r: 2.6, faint: typical, still: still || !onplay, onplay });
     return ct.svg;
   }
+
+  const hasRuns = (rows) => rows.some((r) => r.a.path.length > 1);
 
   const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
   const RAMPS = { share: ['#efeae5', '#3a332f'], kill: ['#fbe6dc', '#b32d06'] };
@@ -139,8 +145,8 @@
    */
   function hitChart(rows, { zones = 9, metric = 'share', px = 330, minN = 10, onplay, compact = false } = {}) {
     const ct = make({ px, half: true, view: { x0: -0.35, x1: 9.35, y0: -1.5, y1: 10.4 }, label: 'Hit chart by landing zone' });
-    const landed = rows.filter((r) => r.a.land);
     const key = zones === 6 ? 'zone6' : 'zone9';
+    const landed = rows.filter((r) => r[key] != null);
     const by = VB.stats.groupBy(landed, (r) => r[key]);
     const grid = zones === 6 ? geo.GRID6 : geo.GRID9;
     const depth = zones === 6 ? [[0, 3], [3, 9]] : [[0, 3], [3, 6], [6, 9]];
@@ -182,10 +188,10 @@
     return ct.svg;
   }
 
-  const resultLegend = () => h('div', { class: 'legend' }, [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => {
+  const resultLegend = (rows) => h('div', { class: 'legend' }, [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => {
     const g = s('svg', { width: 26, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H20', class: 'rt-ball', style: { stroke: COLORS[id] } }), landMark([20, 6], id, 3.6));
     return h('span', {}, g, text);
-  }), h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-run' })), 'Approach'));
+  }), rows && !hasRuns(rows) ? null : h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-run' })), 'Approach'));
 
-  VB.court = { make, smooth, drawRoutes, landMark, mini, hitChart, resultLegend, describe, routeTip, heat, inkOn, COLORS };
+  VB.court = { hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, resultLegend, describe, routeTip, heat, inkOn, COLORS };
 })();

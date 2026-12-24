@@ -16,6 +16,17 @@
   });
 
   const setterRow = (rot) => ([2, 3, 4].includes(rot) ? 'F' : 'B');
+
+  /*
+   * Who sets, and from which row. In a 5-1 the rotation follows the one setter.
+   * In a 6-2 it follows the first of two setters who start opposite each other,
+   * and whichever of them is back row sets.
+   */
+  function setterFor(off, rot) {
+    const s = (off && off.s) || [];
+    if (off && off.sys === '62') return { num: (setterRow(rot) === 'B' ? s[0] : s[1]) || null, row: 'B' };
+    return { num: s[0] || null, row: setterRow(rot) };
+  }
   const flipSide = (s) => ({ near: 'far', far: 'near', left: 'right', right: 'left' })[s];
   const sideOf = (ctx, team) => (team === 'A' ? ctx.aSide : flipSide(ctx.aSide));
 
@@ -66,5 +77,5 @@
     return afterAttack(c, attack, focus, autoRotate);
   }
 
-  VB.rally = { other, NEXT_ROT, freshCtx, setterRow, flipSide, sideOf, point, afterAttack, nextSet, setTarget, setIsOver, ctxFromAttack };
+  VB.rally = { other, NEXT_ROT, freshCtx, setterRow, setterFor, flipSide, sideOf, point, afterAttack, nextSet, setTarget, setIsOver, ctxFromAttack };
 })(typeof window !== 'undefined' ? window : globalThis);

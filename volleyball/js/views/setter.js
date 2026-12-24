@@ -4,25 +4,31 @@
   const { h, s, ui, store, court } = VB;
   const S = VB.stats;
   let by = 'num';
+  let only = ''; // one setter's sets
 
   VB.views.setterRows = (rows) => [
     ['', [['All sets', rows]]],
     ['Pass', VB.PASSES.map((p) => [p.label + ' pass', rows.filter((r) => r.pass === p.id)])],
+    ['Phase', VB.PHASES.map((p) => [p.label, rows.filter((r) => r.phase === p.id)])],
     ['Rotation', [1, 6, 5, 4, 3, 2].map((n) => [`Rotation ${n}`, rows.filter((r) => r.rot === n)])],
-    ['Setter', [['Front row', rows.filter((r) => r.setter === 'F')], ['Back row', rows.filter((r) => r.setter === 'B')]]],
+    ['Setter', [['Setter front row', rows.filter((r) => r.setter === 'F')], ['Setter back row', rows.filter((r) => r.setter === 'B')]]],
     ['Score', [...S.STAGES.map((x) => [`${x.label} (${x.hint.toLowerCase()})`, rows.filter((r) => r.stage === x.id)]), ['Late and within 2', rows.filter((r) => r.stage === 'late' && Math.abs(r.margin) <= 2)], ['Behind by 3+', rows.filter((r) => r.margin <= -3)]]],
   ];
 
   VB.views.setter = function setter(root) {
     const cfg = store.settings();
     const all = VB.app.rows();
-    root.append(VB.app.scopeHead('Setter'));
-    if (!all.length) return root.append(VB.app.noData());
     const team = VB.app.team();
     // A setter's own attack is not a set to anyone, so it is left out of the shares.
-    const rows = all.filter((r) => r.type !== 'Dump');
-    const dumps = all.length - rows.length;
-    const play = (rs, t) => VB.watch(rs, `${team.name}: ${t}`);
+    const sets = all.filter((r) => r.type !== 'Dump');
+    const { main, others } = S.setters(sets, cfg.minN);
+    if (!main.some((m) => m.id === only)) only = '';
+    root.append(VB.app.scopeHead('Setter', main.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...main.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], only, (v) => { only = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null));
+    if (!all.length) return root.append(VB.app.noData());
+    const rows = only ? sets.filter((r) => r.setNo === only) : sets;
+    const dumps = only ? 0 : all.length - rows.length;
+    const subject = only ? VB.app.who(only) : team.name;
+    const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
 
     const lanes = VB.LANES.map((l) => ({ ...l, rows: rows.filter((r) => r.lane === l.id) }));
     const laned = lanes.reduce((n, l) => n + l.rows.length, 0) || 1;
@@ -68,6 +74,20 @@
           extra.length ? cell(label, 'Others', known.filter((r) => extra.some((x) => x.id === keyOf(r))), known.length) : null);
       })));
 
+    // Setters side by side: same lanes, one row each.
+    const compare = !only && main.length > 1 ? h('section', {}, h('h2', {}, 'Setter by setter'),
+      h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' },
+        h('thead', {}, h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Sets'), VB.LANES.map((l) => h('th', { scope: 'col', class: 'col-name' }, l.label)), ['Off first ball', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
+        h('tbody', {}, [...main.map((m) => [VB.app.who(m.id), m.rows]), others.length ? ['Anyone else', others] : null].filter(Boolean).map(([label, rs]) => {
+          const known = rs.filter((r) => r.lane);
+          const q = S.summary(rs);
+          return h('tr', { class: rs.length < cfg.minN ? 'small-n' : '' }, ui.clickable(h('th', { scope: 'row' }, label), `${label}. Watch ${rs.length}.`, () => play(rs, `set by ${label}`)), h('td', {}, String(rs.length)),
+            VB.LANES.map((l) => cell(`Set by ${label}`, l.label, known.filter((r) => r.lane === l.id), known.length)),
+            h('td', {}, S.pct(rs.length ? rs.filter((r) => r.phase === 'first').length / rs.length : null)),
+            h('td', {}, S.pct(q.killPct)), h('td', {}, S.eff(q.eff)));
+        })))),
+      h('p', { class: 'muted small' }, 'Kill % and efficiency are the hitters\' on that setter\'s sets.')) : '';
+
     const back = S.goBack(rows);
     const share = new Map(S.mix(rows, (r) => r.num || null).map((m) => [m.id, m.share]));
     const repeat = [['kill', 'After a kill'], ['miss', 'After an error or block'], ['dug', 'After being dug']].filter(([k]) => back[k].length).map(([k, label]) => {
@@ -83,8 +103,9 @@
     const top6 = tells.filter((t) => !seen.has(t.condId) && seen.add(t.condId)).slice(0, 6);
 
     root.append(
-      h('p', { class: 'lede' }, `Where ${team.name}'s ${rows.length} sets went.${dumps ? ` ${dumps} setter attacks are left out.` : ''} Click anything to watch it.`),
+      h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${dumps} setter attacks are left out.` : ''} Click anything to watch it.`),
       h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', {}, h('h2', {}, 'Goes back to the same attacker?'), h('div', { class: 'tells one' }, repeat.length ? repeat : h('p', { class: 'muted' }, 'Needs a few attacks in a row from one set.')))),
+      compare,
       top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),

@@ -251,7 +251,7 @@ function simulate(cfg) {
         const a = {
           id: `${cfg.id}-a${String(attacks.length + 1).padStart(3, '0')}`, matchId: cfg.id, videoId: cfg.id + '-v1', fileIx: 0, t: Math.round(tc * 100) / 100,
           team: T, set: ctx.set, scoreA: ctx.a, scoreB: ctx.b, rotA: ctx.rotA, rotB: ctx.rotB, rot, serve: S, from: rally.sideOf(ctx, T),
-          num: player.num, pos: player.pos, pass: q, setter: rally.setterRow(rot), type, shot, result, path: run.map(noisy), land: noisy(land),
+          num: player.num, pos: player.pos, pass: q, setter: rally.setterRow(rot), setterNo: TEAMS[key].six.S.num, type, shot, result, path: run.map(noisy), land: noisy(land),
         };
         attacks.push(a);
       }

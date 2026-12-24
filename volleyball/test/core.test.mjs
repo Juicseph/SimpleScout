@@ -3,8 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats']) require(`../js/core/${f}.js`);
-const { geo, rally, stats } = globalThis.VB;
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer']) require(`../js/core/${f}.js`);
+require('../sample/sample-data.js');
+const { VB } = globalThis;
+const { geo, rally, stats } = VB;
 
 const match = { id: 'm', teamA: 'A', teamB: 'B', bestOf: 5, videos: [] };
 let n = 0;
@@ -110,4 +112,99 @@ test('a freehand run keeps its ends and drops the wobble', () => {
   assert.deepEqual([s[0], s.at(-1)], [drag[0], drag.at(-1)]);
   const mean = geo.meanPath([[[0, 0], [2, 0]], [[0, 2], [2, 2]]], 3);
   assert.deepEqual(mean, [[0, 1], [1, 1], [2, 1]]);
+});
+
+/* ---------- first ball, setters ---------- */
+test('first ball is the receiving team\'s first attack of the rally', () => {
+  const a = (id, team, scoreA, serve, more) => ({ id, team, set: 1, scoreA, scoreB: 0, serve, videoId: 'v', ...more });
+  const list = [a('1', 'A', 0, 'B'), a('2', 'B', 0, 'B'), a('3', 'A', 0, 'B'), a('4', 'A', 1, 'A'), a('5', 'B', 2, 'A'), a('6', 'B', 2, 'A'),
+    a('7', 'B', 2, 'A', { videoId: 'w' }), a('8', 'B', 3, null), a('9', 'A', 4, 'B', { phase: 'trans' })];
+  const p = stats.phases(list);
+  assert.deepEqual(list.map((x) => p.get(x.id)), ['first', 'trans', 'trans', 'trans', 'first', 'trans', 'first', null, 'trans']);
+});
+
+test('a 6-2 sets from the back row in every rotation', () => {
+  const off = { sys: '62', s: ['3', '16'] };
+  assert.deepEqual([1, 6, 5, 4, 3, 2].map((r) => rally.setterFor(off, r)), ['3', '3', '3', '16', '16', '16'].map((num) => ({ num, row: 'B' })));
+  assert.deepEqual([1, 4].map((r) => rally.setterFor({ sys: '51', s: ['3'] }, r)), [{ num: '3', row: 'B' }, { num: '3', row: 'F' }]);
+  assert.deepEqual(rally.setterFor(null, 2), { num: null, row: 'F' });
+});
+
+test('hard hits with no direction do not turn into an off-speed tell', () => {
+  const list = [];
+  for (let i = 0; i < 20; i++) list.push({ num: '5', type: '1', shot: i < 5 ? 'tip' : 'hard' });
+  for (let i = 0; i < 40; i++) list.push({ num: '7', type: 'Go', shot: ['line', 'cross', 'cross', 'tip'][i % 4] });
+  assert.equal(stats.attackerTells(rows(list), '5', '#5').filter((t) => /off-speed|hard/.test(t.outcome)).length, 0);
+});
+
+/* ---------- stats files ---------- */
+const { default: fixture } = await import('./fixture.cjs');
+const { importer } = VB;
+const passMap = Object.fromEntries(importer.PASS_GRADES.map((g) => [g.id, g.pass]));
+function bring(files, id = 'm') {
+  const m = importer.parse(files);
+  const lanes = Object.fromEntries([...VB.DEFAULT_SET_TYPES, ...importer.EXTRA_TYPES].map((t) => [t.id, t.lane]));
+  return { m, list: importer.build(m, { match: { id, videos: [{ id: 'v' }] }, types: Object.fromEntries(m.codes.map((c) => [c.key, c.type])), pass: passMap, side: 'near', lanes }) };
+}
+const near = (p, q, d) => Math.abs(p[0] - q[0]) <= d && Math.abs(p[1] - q[1]) <= d;
+const BASE = '2026-10-17_900001_MADE-UP';
+
+test('a .dvw comes in with the tags it went out with', () => {
+  const want = fixture.plan(VB, 'sample-m1').attacks;
+  const { m, list } = bring([{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m1') }]);
+  assert.deepEqual([m.date, m.key, m.bestOf, m.final, m.timed, m.teams.A.name], ['2026-10-17', 'no:900001', 3, [11, 15], true, 'Ridgeline University']);
+  assert.equal(list.length, want.length);
+  const phase = stats.phases(want);
+  list.forEach((a, i) => {
+    const w = want[i];
+    for (const k of ['team', 'set', 'scoreA', 'scoreB', 'rotA', 'rotB', 'rot', 'serve', 'num', 'pass', 'type', 'result']) assert.equal(a[k], w[k], `${i} ${k}`);
+    // Teams switch ends at 8 in the deciding set. The sample films do not bother.
+    const late = w.set === 3 && Math.max(w.scoreA, w.scoreB) >= 8;
+    assert.equal(a.from, late ? rally.flipSide(w.from) : w.from, `${i} from`);
+    assert.equal(a.phase, phase.get(w.id), `${i} phase`);
+    assert.equal(a.setter, w.setter, `${i} setter row`);
+    assert.equal(a.setterNo, w.type === 'Dump' ? null : w.setterNo);
+    assert.ok(a.t === Math.floor(w.t) && a.path.length === 0 && near(a.contact, w.path.at(-1), 0.2), `${i} contact`);
+    if (['tip', 'roll', 'tool'].includes(w.shot) && !(w.shot === 'tool' && w.result !== 'kill')) assert.equal(a.shot, w.shot, `${i} shot`);
+    else assert.ok(['line', 'cross', 'hard'].includes(a.shot), `${i} ${a.shot}`);
+    if (w.result === 'blocked') assert.ok(a.land === null && a.touch);
+    else assert.ok(near(a.land, fixture.onGrid(w.land), 0.2) || (w.result === 'error' && w.land[1] < 0.8 && a.land[1] === -0.1), `${i} landing ${a.land} ${w.land}`);
+  });
+});
+
+test('an .xml rebuilds the score and turns its rotation numbers into zones', () => {
+  const want = fixture.plan(VB, 'sample-m1').attacks;
+  const { m, list } = bring([{ name: BASE + '.xml', text: fixture.xml(VB, 'sample-m1') }]);
+  assert.deepEqual([m.key, m.teams.A.name, m.final], ['no:900001', 'Ridgeline & Co', [11, 15]]);
+  assert.equal(list.length, want.length);
+  list.forEach((a, i) => {
+    const w = want[i];
+    for (const k of ['team', 'set', 'scoreA', 'scoreB', 'rot', 'serve', 'num', 'pass', 'result']) assert.equal(a[k], w[k], `${i} ${k}`);
+    assert.ok(Math.abs(a.t - w.t) < 0.011 && near(a.contact, w.path.at(-1), 1.8), `${i} contact`);
+    if (w.shot === 'tool' || w.result === 'blocked') assert.equal(a.land, null);
+  });
+});
+
+test('both files together keep the .dvw detail and take the .xml times', () => {
+  const pair = (x) => [{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m1') }, { name: BASE + '.xml', text: x }];
+  const { m, list } = bring(pair(fixture.xml(VB, 'sample-m1')));
+  const want = fixture.plan(VB, 'sample-m1').attacks;
+  assert.equal(m.sharpened, want.length);
+  assert.ok(list.every((a, i) => Math.abs(a.t - want[i].t) < 0.011 && a.type === want[i].type));
+  assert.throws(() => importer.parse(pair(fixture.xml(VB, 'sample-m1', { shift: 300 }))), /different matches/);
+});
+
+test('a 6-2 is read from the line-up, not the rotation number', () => {
+  const { m, list } = bring([{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m1', { sixTwo: true }) }]);
+  assert.deepEqual(m.teams.B.offense, { sys: '62', s: ['3', '16'] });
+  assert.equal(m.teams.A.offense.sys, '51');
+  assert.ok(list.filter((a) => a.team === 'B').every((a) => a.setter === 'B'));
+  assert.ok(list.some((a) => a.team === 'A' && a.setter === 'F'));
+});
+
+test('files it cannot read are refused with a reason', () => {
+  assert.throws(() => importer.parse([{ name: 'x.dvw', text: 'hello' }]), /not a complete DataVolley file/);
+  assert.throws(() => importer.parse([{ name: 'x.xml', text: '<file><ALL_INSTANCES></ALL_INSTANCES></file>' }]), /not a VolleyMetrics clip list/);
+  assert.throws(() => importer.parse([{ name: 'a.dvw', text: '' }, { name: 'b.dvw', text: '' }]), /one match at a time/i);
+  assert.equal(importer.decode(new Uint8Array([0x4e, 0xfa, 0xf1])), 'Núñ'.slice(0, 3));
 });

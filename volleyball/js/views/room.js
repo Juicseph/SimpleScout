@@ -4,7 +4,8 @@
   const { h, s, ui, geo, rally, store, court } = VB;
   const FIELDS = ['pass', 'num', 'pos', 'type', 'trace', 'shot', 'result'];
   const HINTS = {
-    pass: 'Pass quality: 0 to 3. F or B changes the setter row.',
+    pass: 'Pass quality: 0 to 3. S changes who set, T the phase.',
+    setno: 'Jersey number of whoever set it, then Enter.',
     num: 'Type the jersey number, then Enter.',
     pos: 'Position for this attacker.',
     type: 'What was the set?',
@@ -33,7 +34,13 @@
     const cfg = () => store.settings();
     const cur = () => draft || sel;
     const vid = () => match.videos[videoIx];
-    const row = (a) => VB.stats.enrich(a, match, cfg().setTypes);
+    let phaseMap = new Map();
+    const readPhases = () => { phaseMap = VB.stats.phases(draft ? [...attacks, draft].sort(VB.stats.order) : attacks); };
+    const phaseOf = (a) => phaseMap.get(a.id) || null;
+    const row = (a) => VB.stats.enrich(a, match, cfg().setTypes, phaseOf(a));
+    // How each team sets: 5-1 or 6-2, and who. Starts from the setters on the roster.
+    const offense = (t) => (match.offense && match.offense[t]) || { sys: '51', s: teams[t].roster.filter((p) => p.pos === 'S').map((p) => p.num) };
+    const setOffense = (t, off) => { match.offense = { ...(match.offense || {}), [t]: off }; saveMatch(); };
     const saveMatch = () => store.put('matches', match);
     const nowT = () => player.video.currentTime;
 
@@ -42,7 +49,7 @@
       scope: 'file',
       onprev: () => stepAttack(-1),
       onnext: () => stepAttack(1),
-      onloaded: () => paintTicks(),
+      onloaded: () => { paintTicks(); paintLine(); if (lining() && !sel && !draft) checkFirst(); },
       modes: [{ value: 'loop', label: 'Loop clip' }, { value: 'on', label: 'Keep playing' }, { value: 'next', label: 'Next clip' }],
     });
     const paintTicks = () => vid() && player.paintTicks(attacks.filter((a) => a.videoId === vid().id).map((a) => ({ t: a.t, cls: a.team === 'A' ? 'a' : 'b' })));
@@ -60,6 +67,8 @@
       if (!got.length) return;
       const first = match.videos.length;
       for (const g of got) {
+        const waiting = match.videos.find((v) => v.pending);
+        if (waiting) { Object.assign(waiting, { name: g.file.name, size: g.file.size }); delete waiting.pending; await VB.media.attach(waiting.id, g); continue; }
         const known = match.videos.find((v) => v.name === g.file.name && v.size === g.file.size);
         const v = known || VB.media.toVideo(g);
         if (!known) match.videos.push(v);
@@ -67,6 +76,43 @@
       }
       await saveMatch();
       openVideo(Math.min(first, match.videos.length - 1));
+    }
+
+    /* ---------- lining up a stats file with the film ---------- */
+    // Tags that came from a file carry someone else's clock until the coach has checked them.
+    const lineBar = h('div', { class: 'linebar', role: 'status' });
+    let lineOpen = false; // opened by hand from the menu
+    const lining = () => !!vid() && !vid().pending && player.ready && (lineOpen || (match.lineup || []).includes(vid().id));
+    const here = () => attacks.filter((a) => a.videoId === vid().id);
+    function checkFirst() { const [a] = here(); if (a) open(a); }
+    function paintLine() {
+      const on = lining() && here().length > 0 && !draft;
+      lineBar.hidden = !on;
+      root.classList.toggle('lining', on);
+      if (!on) return;
+      const a = sel && sel.videoId === vid().id ? sel : null;
+      const btn = (label, fn, cls = 'dark') => h('button', { type: 'button', class: 'btn small ' + cls, disabled: !a, onclick: (e) => { e.currentTarget.blur(); fn(); } }, label);
+      ui.swap(lineBar, h('div', {}, h('strong', {}, 'Line up the film'),
+        h('span', {}, a ? `The picture should show ${teams[a.team].name} #${a.num} at contact, set ${a.set}, ${a.scoreA}–${a.scoreB}. If not, move the video to that contact and press Move.` : 'Click an attack in the list to check it.')),
+      btn('Move all tags here', () => shift(a, false)), btn('Move this and later', () => shift(a, true)), btn('It lines up', () => {
+        match.lineup = (match.lineup || []).filter((id) => id !== vid().id);
+        lineOpen = false;
+        saveMatch(); paintLine();
+        ui.toast('Film lined up. You can redo this from the menu at the top right.');
+      }, 'primary'));
+    }
+    function shift(a, later) {
+      const d = Math.round((nowT() - a.t) * 100) / 100;
+      if (!d) return ui.toast('Already there.');
+      const list = here().slice(later ? here().indexOf(a) : 0);
+      const move = async (by) => {
+        for (const x of list) x.t = Math.round((x.t + by) * 100) / 100;
+        await store.put('attacks', ...list);
+        attacks = store.attacksOf(matchId);
+        paintAll(); paintLine();
+      };
+      move(d);
+      ui.toast(`Moved ${ui.count(list.length, 'attack')} by ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} s. Check one late in the match too.`, { label: 'Undo', run: () => move(-d) });
     }
 
     /* ---------- header ---------- */
@@ -85,6 +131,7 @@
         h('button', { type: 'button', class: 'btn dark', onclick: async () => addVideos(await VB.media.pick()) }, 'Add video'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'More', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },
+          attacks.length ? { label: 'Line up film and tags', run: () => { lineOpen = true; if (!lining()) { lineOpen = false; return ui.toast('Open the video first.'); } if (!sel) checkFirst(); else open(sel); } } : null,
           { label: 'Export this match', run: () => ui.download(`${match.title}.sideout.json`, JSON.stringify(store.backup(match.id))) },
         ]) }, ui.icon('more')));
     }
@@ -100,8 +147,11 @@
       const teamChanged = a.team !== c.team;
       Object.assign(a, { set: c.set, scoreA: c.a, scoreB: c.b, rotA: c.rotA, rotB: c.rotB, serve: c.serve, team: c.team, from: rally.sideOf(c, c.team) });
       const rot = c.team === 'A' ? c.rotA : c.rotB;
-      if (rot !== a.rot) { a.rot = rot; if (!a.setterSet) a.setter = rally.setterRow(rot); }
-      if (teamChanged) { a.num = null; a.pos = null; }
+      a.rot = rot;
+      if (teamChanged) { a.num = null; a.pos = null; a.setterSet = false; a.setNoSet = false; }
+      const w = rally.setterFor(offense(a.team), rot);
+      if (!a.setterSet) a.setter = w.row;
+      if (!a.setNoSet && !a.src) a.setterNo = w.num;
     }
     function setCtx(patch) {
       const c = { ...ctx(), ...patch };
@@ -142,6 +192,20 @@
       paintTable();
     }
 
+    function pickPhase(v) { change({ phase: v }); paintPanel(); }
+    const otherPhase = () => pickPhase(phaseOf(cur()) === 'first' ? 'trans' : 'first');
+    async function pickSetNo(num) {
+      const a = cur();
+      await onRoster(a.team, num, 'S');
+      change({ setterNo: num, setNoSet: true });
+      const off = offense(a.team);
+      const p = teams[a.team].roster.find((x) => x.num === num);
+      // A new setter in a 5-1 stays until changed. A libero stepping in is one ball.
+      if (draft && off.sys === '51' && p.pos === 'S') setOffense(a.team, { sys: '51', s: [num, ...off.s.filter((n) => n !== num)] });
+      if (step !== 'setno') return paintPanel();
+      if (draft) goStep('pass'); else { step = null; buf = ''; paintPanel(); }
+    }
+
     function goStep(name) {
       step = name;
       buf = '';
@@ -155,7 +219,8 @@
       goStep(FIELDS[i]);
     }
     function backStep() {
-      if (step === 'num' && buf) { buf = buf.slice(0, -1); return paintPanel(); }
+      if (typing() && buf) { buf = buf.slice(0, -1); return paintPanel(); }
+      if (step === 'setno') return goStep('pass');
       const a = cur();
       if (step === 'trace' && (a.land || a.path.length)) return undoPoint();
       let i = FIELDS.indexOf(step) - 1;
@@ -177,17 +242,23 @@
       else paintPanel();
     }
     function pickSetter(v) { change({ setter: v, setterSet: true }); paintPanel(); }
-    async function pickNum(num) {
-      const a = cur();
-      const team = teams[a.team];
+    const typing = () => step === 'num' || step === 'setno';
+    const enterNum = (n) => (step === 'setno' ? pickSetNo(n) : pickNum(n));
+    async function onRoster(t, num, pos = null) {
+      const team = teams[t];
       let p = team.roster.find((x) => x.num === num);
       if (!p) {
-        p = { num, name: '', pos: null };
+        p = { num, name: '', pos };
         team.roster.push(p);
         team.roster.sort((x, y) => x.num - y.num);
         await store.put('teams', team);
         ui.toast(`Added #${num} to the ${team.name} roster`);
       }
+      return p;
+    }
+    async function pickNum(num) {
+      const a = cur();
+      const p = await onRoster(a.team, num);
       change({ num, pos: p.pos });
       buf = '';
       if (step === 'num') nextStep(); else if (!p.pos) goStep('pos'); else paintPanel();
@@ -237,13 +308,19 @@
       paintTable();
       const ix = match.videos.findIndex((v) => v.id === a.videoId);
       if (ix >= 0 && ix !== videoIx) { videoIx = ix; paintHead(); }
+      if (lining()) { // hold on the tagged moment instead of playing the clip
+        player.clearClip();
+        if (await player.load(match, vid())) { player.video.pause(); player.seek(a.t); }
+        paintLine();
+        return paintTicks();
+      }
       await player.cue(VB.clipOf(row(a)), autoplay);
       paintTicks();
     }
     function shown() {
-      return attacks.filter((a) => (!filter.team || a.team === filter.team) && (!filter.num || a.team + a.num === filter.num) && (!filter.set || String(a.set) === filter.set) && (!filter.result || (filter.result === 'todo' ? incomplete(a) : a.result === filter.result)));
+      return attacks.filter((a) => (!filter.team || a.team === filter.team) && (!filter.num || a.team + a.num === filter.num) && (!filter.set || String(a.set) === filter.set) && (!filter.result || (filter.result === 'todo' ? incomplete(a) : filter.result === 'norun' ? a.path.length < 2 : a.result === filter.result)));
     }
-    const incomplete = (a) => !a.num || !a.type || !a.shot || !a.result || a.pass == null || !a.path.length || !a.land;
+    const incomplete = (a) => !a.num || !a.type || !a.shot || !a.result || a.pass == null || !geo.contactOf(a) || !(a.land || a.touch);
     function stepAttack(d) {
       const list = shown();
       if (!list.length || draft) return false;
@@ -256,7 +333,7 @@
       open(list[i]);
       return true;
     }
-    function deselect() { sel = null; step = null; player.clearClip(); paintPanel(); paintTable(); }
+    function deselect() { sel = null; step = null; player.clearClip(); paintPanel(); paintTable(); paintLine(); }
 
     /* ---------- court tracing ---------- */
     function undoPoint() {
@@ -269,7 +346,7 @@
     function courtPanel(a) {
       const from = rally.sideOf(ctx(), ctx().team);
       const wide = from === 'left' || from === 'right';
-      const ct = court.make({ dir: geo.DIR[from], px: wide ? 336 : 212, view: { x0: -1.8, x1: 10.8, y0: -9.2, y1: 10.7 }, label: 'Court for tracing the attack' });
+      const ct = court.make({ dir: geo.DIR[from], px: wide ? 336 : innerHeight < 900 ? 184 : 212, view: { x0: -1.8, x1: 10.8, y0: -9.2, y1: 10.7 }, label: 'Court for tracing the attack' });
       ct.svg.classList.add('trace');
       const layer = s('g');
       ct.svg.append(layer);
@@ -283,28 +360,31 @@
       let grab = null; // which existing point is being moved
       function paint(ghost) {
         layer.replaceChildren();
-        const path = drag ? geo.simplify(drag) : a ? a.path : [];
+        const path = drag ? [...geo.simplify(drag), ...(a.contact && !a.path.length ? [a.contact] : [])] : !a ? [] : a.path.length ? a.path : a.contact ? [a.contact] : [];
         if (!path.length) return;
+        const known = !!a.contact && !a.path.length; // contact from a stats file, run not traced
         const pts = path.map(ct.at);
-        const land = a.land && ct.at(a.land);
+        const end = a.land || (a.result === 'blocked' ? a.touch : null);
+        const land = end && ct.at(end);
         const C = pts[pts.length - 1];
         if (pts.length > 1) layer.append(s('path', { d: court.smooth(pts), class: 'rt-run' }));
-        if (land && pts.length > 1) layer.append(s('path', { d: `M${C[0]} ${C[1]}L${land[0]} ${land[1]}`, class: 'rt-ball', style: { stroke: court.COLORS[a.result] || 'var(--inplay)' } }));
+        if (land && (pts.length > 1 || known)) layer.append(s('path', { d: `M${C[0]} ${C[1]}L${land[0]} ${land[1]}`, class: 'rt-ball', style: { stroke: court.COLORS[a.result] || 'var(--inplay)' } }));
         if (ghost && !drag && !land) {
           const g = ct.at(ghost);
           layer.append(s('path', { d: `M${C[0]} ${C[1]}L${g[0]} ${g[1]}`, class: 'rt-ghost' }));
         }
-        layer.append(s('circle', { cx: pts[0][0], cy: pts[0][1], r: 4, class: 'pt-start' }));
-        if (pts.length > 1) layer.append(s('circle', { cx: C[0], cy: C[1], r: 4.5, class: 'pt-contact' }));
+        if (!known || drag) layer.append(s('circle', { cx: pts[0][0], cy: pts[0][1], r: 4, class: 'pt-start' }));
+        if (pts.length > 1 || known) layer.append(s('circle', { cx: C[0], cy: C[1], r: 4.5, class: 'pt-contact' }));
         if (land) layer.append(court.landMark(land, a.result, 5));
       }
       const near = (p) => {
-        const pts = [['start', a.path[0]], ['contact', a.path.length > 1 ? a.path[a.path.length - 1] : null], ['land', a.land]].filter((x) => x[1]);
+        const pts = [['start', a.path[0]], ['contact', a.path.length > 1 ? a.path[a.path.length - 1] : a.path.length ? null : a.contact], ['land', a.land]].filter((x) => x[1]);
         const hit = pts.map(([k, q]) => [k, geo.dist(p, q)]).sort((x, y) => x[1] - y[1])[0];
         return hit && hit[1] < 0.7 ? hit[0] : null;
       };
       const move = (k, p) => {
         if (k === 'land') a.land = p;
+        else if (!a.path.length) a.contact = p;
         else { const path = a.path.slice(); path[k === 'start' ? 0 : path.length - 1] = p; a.path = path; }
       };
       if (a) {
@@ -314,6 +394,7 @@
           ct.svg.setPointerCapture(e.pointerId);
           const p = ct.toCourt(e);
           if (a.path.length > 1 && a.land) { grab = near(p); return; }
+          if (!a.path.length && a.contact && (grab = near(p))) return;
           if (!a.path.length) drag = [p];
         });
         ct.svg.addEventListener('pointermove', (e) => {
@@ -330,7 +411,11 @@
             const line = geo.simplify(drag);
             const dragged = geo.dist(drag[0], p) > 0.6;
             drag = null;
-            change({ path: dragged ? line : [p] });
+            if (a.contact) { // the file already knows where the run ends
+              const run = dragged ? line : [p];
+              while (run.length > 1 && geo.dist(run[run.length - 1], a.contact) < 0.8) run.pop();
+              change({ path: [...run, a.contact], contact: null });
+            } else change({ path: dragged ? line : [p] });
           } else if (a.path.length === 1) change({ path: [a.path[0], p] });
           else if (!a.land && a.path.length > 1) change({ land: p });
           else return;
@@ -340,9 +425,9 @@
         ct.svg.addEventListener('pointerleave', () => { if (!drag && !grab) paint(); });
       }
       paint();
-      const say = !a ? '' : !a.path.length ? 'Click where the approach starts, or drag the whole run.' : a.path.length === 1 ? 'Click the contact point.' : !a.land ? 'Click where the ball lands.' : 'Drag a point to adjust it.';
+      const say = !a ? '' : a.contact && !a.path.length ? 'From the file. Click or drag the approach to add it.' : !a.path.length ? 'Click where the approach starts, or drag the whole run.' : a.path.length === 1 ? 'Click the contact point.' : !a.land ? 'Click where the ball lands.' : 'Drag a point to adjust it.';
       return h('div', { class: 'courtbox' + (step === 'trace' ? ' active' : '') }, ct.svg,
-        h('div', { class: 'court-hint' }, h('span', {}, say), a && a.path.length ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { change({ path: [], land: null }); if (draft) goStep('trace'); else paintPanel(); } }, 'Clear') : null));
+        h('div', { class: 'court-hint' }, h('span', {}, say), a && (a.path.length || a.contact) ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { change({ path: [], land: null, contact: null }); if (draft) goStep('trace'); else paintPanel(); } }, 'Clear') : null));
     }
 
     /* ---------- tag panel ---------- */
@@ -351,8 +436,8 @@
       type: 'button', class: `chip ${on ? 'on' : ''} ${extra}`, title: o.name || null, 'aria-pressed': String(!!on), disabled: !cur(),
       onclick: (e) => { if (e.detail) e.currentTarget.blur(); fn(o.id); },
     }, o.label || o.id, o.key ? h('kbd', {}, o.key.toUpperCase()) : null);
-    const group = (field, label, kids, cls = '') => h('div', { class: `field ${step === field ? 'active' : ''} ${cls}`, role: 'group', 'aria-label': label },
-      h('button', { type: 'button', class: 'field-label', disabled: !cur(), onclick: (e) => { e.currentTarget.blur(); goStep(field); } }, label), h('div', { class: 'chips' }, kids));
+    const group = (field, label, kids, cls = '', onlabel = () => goStep(field)) => h('div', { class: `field ${step === field ? 'active' : ''} ${cls}`, role: 'group', 'aria-label': label },
+      h('button', { type: 'button', class: 'field-label', disabled: !cur(), onclick: (e) => { e.currentTarget.blur(); onlabel(); } }, label), h('div', { class: 'chips' }, kids));
 
     function ctxBlock() {
       const c = ctx();
@@ -381,6 +466,19 @@
           ui.segmented(sides.map(([value, label]) => ({ value, label })), from, (v) => { if (v !== from) flip(); }, 'Side of the net on screen')));
     }
 
+    function setterChips(a) {
+      const t = ctx().team;
+      const off = offense(t);
+      const nums = [...new Set([...off.s, ...teams[t].roster.filter((p) => p.pos === 'S').map((p) => p.num)])].slice(0, 3);
+      if (a && a.setterNo && !nums.includes(a.setterNo)) nums.push(a.setterNo);
+      const name = (n) => (teams[t].roster.find((p) => p.num === n) || {}).name || null;
+      return [step === 'setno' ? h('span', { class: 'numbuf' }, '#' + (buf || ' ')) : null,
+        ...nums.map((n) => chip({ id: n, label: '#' + n, name: name(n) }, a && a.setterNo === n, pickSetNo, 'num')),
+        chip({ id: '', label: nums.length ? 'Other' : 'Who set', key: 'S', name: 'Type any jersey number' }, false, () => goStep('setno')),
+        h('span', { class: 'gap' }),
+        ...VB.SETTER_ROWS.map((p) => chip({ ...p, name: `Setter ${p.label.toLowerCase()} row` }, a && a.setter === p.id, pickSetter))];
+    }
+
     function tagTab() {
       const a = cur();
       const roster = teams[ctx().team].roster;
@@ -393,16 +491,17 @@
         : line('Press N at contact', 'Q or W for points without an attack.', 'idle', act('New attack', 'N', begin, 'primary'));
       const numRow = group('num', 'Attacker', [
         step === 'num' ? h('span', { class: 'numbuf' }, '#' + (buf || ' ')) : null,
-        ...roster.map((p) => chip({ id: p.num, label: p.num, name: [p.name, p.pos].filter(Boolean).join(', ') }, a && a.num === p.num, pickNum, 'num')),
+        ...roster.filter((p) => p.pos !== 'DS' || (a && a.num === p.num)).map((p) => chip({ id: p.num, label: p.num, name: [p.name, p.pos].filter(Boolean).join(', ') }, a && a.num === p.num, pickNum, 'num')),
         roster.length ? null : h('span', { class: 'muted small' }, 'Type any number. New ones join the roster.')], 'inline');
       const types = group('type', 'Set type', cfg().setTypes.map((t) => chip(t, a && a.type === t.id, (v) => pick('type', v))), 'types');
-      const shots = group('shot', 'Shot', VB.SHOTS.map((t) => chip(t, a && a.shot === t.id, (v) => pick('shot', v))));
+      const shots = group('shot', 'Shot', VB.SHOTS.filter((t) => !t.fromFile || (a && a.shot === t.id)).map((t) => chip(t, a && a.shot === t.id, (v) => pick('shot', v))));
       const results = group('result', 'Result', VB.RESULTS.map((t) => chip(t, a && a.result === t.id, (v) => pick('result', v))));
       return [ctxBlock(), status,
         h('div', { class: 'fields' + (a ? '' : ' off') },
           h('div', { class: 'two' },
             group('pass', 'Pass', VB.PASSES.slice().reverse().map((p) => chip({ ...p, key: null }, a && a.pass === p.id, (v) => pick('pass', v))), 'inline'),
-            group('setter', 'Setter', VB.SETTER_ROWS.map((p) => chip(p, a && a.setter === p.id, pickSetter)), 'inline')),
+            group('phase', 'Phase', VB.PHASES.map((p) => chip(p, a && phaseOf(a) === p.id, pickPhase)), 'inline', otherPhase)),
+          group('setno', 'Setter', setterChips(a), 'inline'),
           numRow,
           step === 'pos' || (a && a.num && !a.pos) ? group('pos', 'Position', VB.POSITIONS.map((p) => chip(p, a && a.pos === p.id, pickPos)), 'inline') : null,
           h('div', { class: 'tracegrid ' + (tall ? 'tall' : 'wide') }, courtPanel(a), h('div', { class: 'tags' }, types, shots, results)))];
@@ -425,10 +524,21 @@
     }
 
     function rosterTab() {
-      return ['A', 'B'].map((t) => VB.views.rosterEditor(teams[t], () => {}));
+      return ['A', 'B'].map((t) => {
+        const off = offense(t);
+        const nums = [...new Set([...off.s, ...teams[t].roster.map((p) => p.num)])];
+        const save = (patch) => { setOffense(t, { ...offense(t), ...patch }); paintPanel(); };
+        const pickS = (i, label) => ui.select([{ value: '', label: '–' }, ...nums.map((n) => ({ value: n, label: '#' + n }))], off.s[i] || '', (n) => { const s = [off.s[0], off.s[1]]; s[i] = n || null; if (n && s[1 - i] === n) s[1 - i] = null; save({ s: off.sys === '62' ? s : s.filter(Boolean) }); }, { class: 'dark', 'aria-label': label });
+        return h('div', {}, VB.views.rosterEditor(teams[t], () => {}),
+          h('div', { class: 'offense' }, h('span', { class: 'mini-label' }, 'Offense'),
+            ui.segmented([{ value: '51', label: '5-1' }, { value: '62', label: '6-2' }], off.sys, (sys) => save({ sys }), 'Offense'),
+            h('span', { class: 'mini-label' }, off.sys === '62' ? 'Setters' : 'Setter'), pickS(0, 'First setter'), off.sys === '62' ? pickS(1, 'Second setter') : null),
+          off.sys === '62' ? h('p', { class: 'muted small' }, `Rotation follows ${off.s[0] ? '#' + off.s[0] : 'the first setter'}. Whichever setter is back row is filled in.`) : null);
+      });
     }
 
     function paintPanel() {
+      readPhases();
       const tabs = [['tag', 'Tag'], ['box', 'Box score'], ['roster', 'Rosters']];
       const keep = panel.querySelector('.side-body');
       const y = keep ? keep.scrollTop : 0;
@@ -441,8 +551,9 @@
     /* ---------- attack list ---------- */
     const tableTools = h('div', { class: 'table-tools' });
     const tableBody = h('tbody');
-    const COLS = ['#', 'Time', 'Set', 'Score', 'Rot', 'Team', 'Pass', 'Setter', 'Att', 'Pos', 'Set type', 'Shot', 'Zone', 'Result'];
+    const COLS = ['#', 'Time', 'Set', 'Score', 'Rot', 'Team', 'Phase', 'Pass', 'Setter', 'Att', 'Pos', 'Set type', 'Shot', 'Zone', 'Result'];
     function paintTable() {
+      readPhases();
       const list = shown();
       const f = (key, label, opts) => ui.select([{ value: '', label }, ...opts], filter[key], (v) => { filter[key] = v; if (key === 'team') filter.num = ''; paintTable(); }, { class: 'dark' + (filter[key] ? ' set' : ''), 'aria-label': label });
       const nums = [...new Set(attacks.filter((a) => a.num && (!filter.team || a.team === filter.team)).map((a) => a.team + a.num))].sort((x, y) => (x[0] === y[0] ? x.slice(1) - y.slice(1) : x < y ? -1 : 1));
@@ -450,13 +561,13 @@
         f('team', 'Both teams', ['A', 'B'].map((t) => ({ value: t, label: teams[t].name }))),
         f('num', 'Every attacker', nums.map((n) => ({ value: n, label: `#${n.slice(1)} ${teams[n[0]].name}` }))),
         f('set', 'Every set', [...new Set(attacks.map((a) => a.set))].sort().map((n) => ({ value: String(n), label: 'Set ' + n }))),
-        f('result', 'Every result', [...VB.RESULTS.map((r) => ({ value: r.id, label: r.label })), { value: 'todo', label: 'Missing a tag' }]),
+        f('result', 'Every result', [...VB.RESULTS.map((r) => ({ value: r.id, label: r.label })), { value: 'todo', label: 'Missing a tag' }, { value: 'norun', label: 'No approach traced' }]),
         h('span', { class: 'grow' }),
         list.length ? h('button', { type: 'button', class: 'btn dark small', onclick: () => VB.watch(list.map(row), match.title) }, 'Watch these') : null);
       const cells = (a, i) => {
         const r = row(a);
-        const v = [i + 1, ui.clock(a.t), a.set, `${a.scoreA}–${a.scoreB}`, a.rot, teams[a.team].name, a.pass, a.setter ? VB.label(VB.SETTER_ROWS, a.setter) : null, a.num, a.pos, a.type, VB.label(VB.SHOTS, a.shot), r.zone9 === 'net' ? 'Net' : r.zone9 === 'out' ? 'Out' : r.zone9, VB.label(VB.RESULTS, a.result)];
-        return v.map((x, j) => h('td', { class: (j === 5 ? 'team-' + a.team : j === 13 ? 'res-' + a.result : '') + (x == null || x === '' ? ' blank' : '') }, x == null || x === '' ? '·' : String(x)));
+        const v = [i + 1, ui.clock(a.t), a.set, `${a.scoreA}–${a.scoreB}`, a.rot, teams[a.team].name, (VB.byId(VB.PHASES, r.phase) || {}).short, a.pass, [a.setterNo ? '#' + a.setterNo : '', a.setter || ''].filter(Boolean).join(' '), a.num, a.pos, a.type, VB.label(VB.SHOTS, a.shot), r.zone9 === 'net' ? 'Net' : r.zone9 === 'out' ? 'Out' : r.zone9, VB.label(VB.RESULTS, a.result)];
+        return v.map((x, j) => h('td', { class: (j === 5 ? 'team-' + a.team : j === 14 ? 'res-' + a.result : '') + (x == null || x === '' ? ' blank' : '') }, x == null || x === '' ? '·' : String(x)));
       };
       tableBody.replaceChildren(...list.map((a) => {
         const tr = h('tr', { 'data-id': a.id, class: a === sel ? 'on' : '', tabindex: 0, onclick: () => open(a), onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); open(a); } } }, cells(a, attacks.indexOf(a)));
@@ -467,7 +578,7 @@
       if (on) on.scrollIntoView({ block: 'nearest' });
     }
 
-    function paintAll() { paintPanel(); paintTable(); paintTicks(); }
+    function paintAll() { paintPanel(); paintTable(); paintTicks(); paintLine(); }
 
     /* ---------- keyboard ---------- */
     function onKey(e) {
@@ -481,21 +592,21 @@
 
       // Video keys work at every moment.
       const film = {
-        ' ': () => (step === 'num' && buf ? pickNum(buf) : player.toggle()),
+        ' ': () => (typing() && buf ? enterNum(buf) : player.toggle()),
         ArrowLeft: () => player.skip(e.shiftKey ? -10 : -1), ArrowRight: () => player.skip(e.shiftKey ? 10 : 1),
         ',': () => player.step(-1), '.': () => player.step(1), '[': () => player.nudgeSpeed(-1), ']': () => player.nudgeSpeed(1), '?': shortcuts,
       }[k];
       if (film) return did(film);
 
       if (cur() && step && tab === 'tag') {
-        if (k === 'Enter') return did(() => (e.shiftKey ? finish() : step === 'num' && buf ? pickNum(buf) : nextStep()));
+        if (k === 'Enter') return did(() => (e.shiftKey ? finish() : typing() && buf ? enterNum(buf) : nextStep()));
         if (k === 'Backspace') return did(backStep);
         if (k === 'Escape') return did(draft ? cancel : () => { step = null; paintPanel(); });
-        if (step === 'num' && /^\d$/.test(k)) {
+        if (typing() && /^\d$/.test(k)) {
           return did(() => {
             buf = (buf + k).slice(0, 2);
             const roster = teams[cur().team].roster.map((p) => p.num);
-            if (buf.length === 2 || (roster.includes(buf) && !roster.some((n) => n !== buf && n.startsWith(buf)))) pickNum(buf);
+            if (buf.length === 2 || (roster.includes(buf) && !roster.some((n) => n !== buf && n.startsWith(buf)))) enterNum(buf);
             else paintPanel();
           });
         }
@@ -503,6 +614,8 @@
         const hit = list && list.find((o) => o.key === k);
         if (hit) return did(() => (step === 'pos' ? pickPos(hit.id) : pick(step, hit.id)));
         if (step === 'pass' && (k === 'f' || k === 'b')) return did(() => pickSetter(k.toUpperCase()));
+        if (step === 'pass' && k === 's') return did(() => goStep('setno'));
+        if (step === 'pass' && k === 't') return did(otherPhase);
         if (step !== 'type' && k === 'a') return did(toggleTeam);
         if (step === 'trace' && k === 'f') return did(flip);
         return;
@@ -524,25 +637,26 @@
       ui.modal('Shortcuts', h('div', { class: 'keycols' },
         h('div', {}, list('Video, any time', [['Space', 'Play or pause'], ['← →', 'One second'], ['⇧← ⇧→', 'Ten seconds'], [', .', 'One frame'], ['[ ]', 'Slower, faster'], ['↑ ↓', 'Previous or next attack'], ['PgUp PgDn', 'Previous or next file']]),
           list('Between attacks', [['N', 'New attack at contact'], ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['A', 'Switch attacking team'], ['R', 'Rotate the attacking team'], ['F', 'Switch side of the net'], ['S', 'Next set'], ['Z', 'Undo last save or delete'], ['E', 'Retag selected attack'], ['Del', 'Delete selected attack']])),
-        h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass (F or B sets setter row)'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [], { class: 'wide' });
+        h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass quality'], ['S', 'Then a number: who set it'], ['F B', 'Setter front or back row'], ['T', 'First ball or transition'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [], { class: 'wide' });
     }
 
     /* ---------- mount ---------- */
     root.className = 'room';
     root.append(head,
-      h('div', { class: 'room-main' }, player.el,
+      h('div', { class: 'room-main' }, h('div', { class: 'room-film' }, lineBar, player.el),
         h('div', { class: 'room-table' }, tableTools, h('div', { class: 'table-scroll' }, h('table', {}, h('thead', {}, h('tr', {}, COLS.map((c) => h('th', { scope: 'col' }, c)))), tableBody)))),
       panel);
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     root.addEventListener('drop', async (e) => { e.preventDefault(); addVideos(await VB.media.fromDrop(e.dataTransfer)); });
+    lineBar.hidden = true;
     paintHead();
     paintAll();
     const start = attackId && attacks.find((a) => a.id === attackId);
     if (start) { videoIx = Math.max(0, match.videos.findIndex((v) => v.id === start.videoId)); paintHead(); open(start); }
-    else openVideo(attacks.length ? attacks[attacks.length - 1].fileIx || 0 : 0).then(() => {
+    else openVideo((match.lineup || []).length ? Math.max(0, match.videos.findIndex((v) => match.lineup.includes(v.id))) : attacks.length ? attacks[attacks.length - 1].fileIx || 0 : 0).then(() => {
       // Pick up where tagging stopped.
       const last = attacks[attacks.length - 1];
-      if (last && player.ready) player.seek(last.t + 1);
+      if (last && player.ready && !lining()) player.seek(last.t + 1);
     });
 
     return () => { document.removeEventListener('keydown', onKey); player.destroy(); };

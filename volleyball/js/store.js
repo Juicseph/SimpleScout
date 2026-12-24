@@ -81,6 +81,15 @@
     await del('workspaces', id);
   }
 
+  // Takes away only what the sample brought, so film a coach added beside it stays.
+  async function removeSample() {
+    const s = VB.SAMPLE;
+    for (const m of s.matches) if (data.matches.has(m.id)) await deleteMatch(m.id);
+    const left = matchesOf(s.workspace.id);
+    if (!left.length) return deleteWorkspace(s.workspace.id);
+    await del('teams', ...s.teams.map((t) => t.id).filter((id) => !left.some((m) => m.teamA === id || m.teamB === id)));
+  }
+
   async function addSample() {
     const s = VB.SAMPLE;
     if (!s) return;
@@ -123,7 +132,7 @@
 
   VB.store = {
     open, data, kv, put, del, setKV, putHandle, getHandle, settings, saveSettings, uid,
-    attacksOf, matchesOf, teamsOf, deleteMatch, deleteWorkspace, addSample, backup, restore,
+    attacksOf, matchesOf, teamsOf, deleteMatch, deleteWorkspace, addSample, removeSample, backup, restore,
     get saving() { return !!db; },
   };
 })();

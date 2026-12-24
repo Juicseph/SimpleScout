@@ -1,0 +1,162 @@
+/* Import a match from a .dvw or .xml stats file, and line its times up with the film. */
+(function () {
+  const VB = window.VB;
+  const { h, ui, store, rally, importer } = VB;
+
+  const field = (label, control, hint) => h('label', { class: 'form-row' }, h('span', {}, label), control, hint ? h('small', {}, hint) : null);
+  const sorry = (text) => ui.modal('Could not import that', h('p', {}, text), [{ label: 'Close', kind: 'primary', run() {} }]);
+
+  // School names as the files write them, trimmed to what a coach would call the team.
+  const trimName = (n) => n.replace(/^California State University,?\s+/i, 'Cal State ').replace(/^(The )?University of /i, '').replace(/ University$/i, '').trim();
+
+  VB.views.pickStats = async () => { const files = await ui.pickFile('.dvw,.xml', true); if (files.length) VB.views.importStats(files); };
+
+  VB.views.importStats = async function importStats(files, got = []) {
+    let m;
+    try {
+      m = importer.parse(await Promise.all([...files].map(async (f) => ({ name: f.name, text: importer.decode(await f.arrayBuffer()) }))));
+    } catch (e) {
+      console.warn(e);
+      return sorry(e.message);
+    }
+    const old = [...store.data.matches.values()].find((x) => x.source && x.source.key === m.key);
+    if (!old) return form(m, null, got);
+    const openIt = { label: 'Open match', run: () => VB.app.go(`#/room/${old.id}`) };
+    if (old.source.kind === 'dvw' && m.kind === 'xml') {
+      return ui.modal('Already imported', h('p', {}, `${old.title} is here from its .dvw file, which has more detail than the .xml. To sharpen its clip times, choose both files together.`), [openIt]);
+    }
+    const n = store.attacksOf(old.id).filter((a) => a.src).length;
+    ui.modal('Already imported', h('p', {}, `${old.title} is already here. Importing again replaces its ${n} imported attacks. Runs you traced and attacks you tagged yourself are kept. Other edits to the imported ones are not.`),
+      [{ label: 'Cancel', run() {} }, openIt, { label: 'Import again', kind: 'primary', run: () => { setTimeout(() => form(m, old, got)); } }]);
+  };
+
+  function form(m, old, got) {
+    const sample = VB.SAMPLE.workspace.id;
+    const own = [...store.data.workspaces.values()].filter((w) => w.id !== sample);
+    const known = (name) => [...store.data.teams.values()].find((t) => t.wsId !== sample && (t.fileNames || []).includes(name));
+    const nameOf = (k) => (old ? store.data.teams.get(old['team' + k]).name : (known(m.teams[k].name) || { name: trimName(m.teams[k].name) }).name);
+    const inputs = { a: h('input', { value: nameOf('A') }), b: h('input', { value: nameOf('B') }), date: h('input', { type: 'date', value: (old && old.date) || m.date || '' }) };
+    const v = { camera: old ? old.camera : 'end', side: null };
+    let wsId = old ? old.wsId : (own.find((w) => w.id === VB.app.ws().id) || own[0] || {}).id || '';
+    const wsName = h('input', { value: nameOf('A'), 'aria-label': 'Your team', oninput: () => { wsTyped = true; } });
+    let wsTyped = false;
+    inputs.a.addEventListener('input', () => { if (!wsTyped) wsName.value = inputs.a.value; });
+    const err = h('p', { class: 'form-err', role: 'alert' });
+
+    const types = [...store.settings().setTypes];
+    for (const t of importer.EXTRA_TYPES) if (!types.some((x) => x.id === t.id)) types.push(t);
+    const saved = store.kv.importTypes || {};
+    const chosen = Object.fromEntries(m.codes.map((c) => [c.key, types.some((t) => t.id === saved[c.key]) ? saved[c.key] : types.some((t) => t.id === c.type) ? c.type : 'Other']));
+    const pass = { ...Object.fromEntries(importer.PASS_GRADES.map((g) => [g.id, g.pass])), ...(store.kv.importPass || {}) };
+
+    const cam = h('div');
+    const paintCam = () => {
+      const sides = v.camera === 'side' ? [['left', 'Left'], ['right', 'Right']] : [['near', 'Near side'], ['far', 'Far side']];
+      if (!sides.some(([x]) => x === v.side)) v.side = sides[0][0];
+      ui.swap(cam, h('div', { class: 'form-2' },
+        h('div', { class: 'form-row' }, h('span', {}, 'Camera'), ui.segmented([{ value: 'end', label: 'End line' }, { value: 'side', label: 'Side' }], v.camera, (x) => { v.camera = x; paintCam(); }, 'Camera')),
+        h('div', { class: 'form-row' }, h('span', {}, 'Team 1 starts set 1 on the'), ui.segmented(sides.map(([value, label]) => ({ value, label })), v.side, (x) => { v.side = x; paintCam(); }, 'Side of team 1 in set 1'))));
+    };
+    paintCam();
+    const vids = h('div', { class: 'filelist' });
+    const paintVids = () => ui.swap(vids, h('button', { type: 'button', class: 'btn', onclick: async () => { got = await VB.media.pick(); paintVids(); } }, got.length ? 'Change' : 'Choose video'),
+      h('span', { class: 'muted small' }, got.length ? got.map((g) => g.file.name).join(', ') : `The full match, or one file per set (${m.sets}). You can add it later.`));
+    paintVids();
+
+    const from = m.kind === 'dvw' ? (m.sharpened ? 'the .dvw, with clip times from the .xml' : 'the .dvw') : 'the .xml';
+    const notes = [
+      'Line or cross is worked out from contact and landing, for hard balls from the left and right. Hard balls from the middle come in as Hard, with no direction.',
+      'Positions are worked out from what each player did. Check them under Rosters in the film room.',
+      m.kind === 'xml' ? 'The .xml rounds locations to about 1.5 m, does not say how fast a set was, and has no landing or direction for balls that hit the block. The .dvw has more detail if you can get it.' : null,
+      m.timed ? null : 'This file has no video times, so you will need to line up the film before clips play.',
+    ].filter(Boolean);
+
+    ui.modal(old ? 'Import again' : 'Import match', h('div', { class: 'form' },
+      h('p', {}, h('strong', {}, `${m.attacks.length} attacks in ${ui.count(m.sets, 'set')}`), ` from ${from}. It has no approach runs, so route maps show contact and landing until you trace the runs you want.`),
+      h('div', { class: 'form-2' }, field('Team 1', inputs.a), field('Team 2', inputs.b)),
+      h('div', { class: 'form-2' }, field('Date', inputs.date),
+        old ? null : own.length ? field('Save under', ui.select(own.map((w) => ({ value: w.id, label: w.name })), wsId, (x) => { wsId = x; })) : field('Your team', wsName, 'Keeps this apart from the sample data.')),
+      cam, old ? null : h('div', { class: 'form-row' }, h('span', {}, 'Video'), vids),
+      h('div', {}, h('h3', {}, 'Sets in this file'), h('p', { class: 'muted small' }, 'How each set code comes in. Your choices are remembered.'),
+        h('div', { class: 'codes' }, m.codes.map((c) => h('div', { class: 'code-row' }, h('b', {}, c.code || '–'), h('span', {}, c.name === c.code ? '' : c.name), h('span', { class: 'n' }, String(c.n)),
+          ui.select(types.map((t) => ({ value: t.id, label: `${t.id}: ${t.name}` })), chosen[c.key], (x) => { chosen[c.key] = x; }, { 'aria-label': `${c.code || c.name} comes in as` }))))),
+      h('details', {}, h('summary', {}, 'Pass grades, 0 to 3'), h('p', { class: 'muted small' }, 'Transition attacks use the dig or free ball grade.'),
+        h('div', { class: 'grades' }, importer.PASS_GRADES.map((g) => h('label', {}, h('span', {}, `${g.id} ${g.label}`), ui.select([3, 2, 1, 0].map((n) => ({ value: String(n), label: String(n) })), String(pass[g.id]), (x) => { pass[g.id] = Number(x); }))))),
+      h('ul', { class: 'notes' }, notes.map((t) => h('li', {}, t))), err),
+    [{ label: 'Cancel', run() {} }, { label: 'Import', kind: 'primary', run: async () => {
+      const [an, bn] = [inputs.a.value.trim(), inputs.b.value.trim()];
+      if (!an || !bn) { err.textContent = 'Enter both teams.'; return false; }
+      if (an.toLowerCase() === bn.toLowerCase()) { err.textContent = 'The two teams need different names.'; return false; }
+      if (!inputs.date.value) { err.textContent = 'Pick a date.'; return false; }
+      if (!wsId && !wsName.value.trim()) { err.textContent = 'Enter your team.'; return false; }
+      const perSet = got.length > 1 && got.length === m.sets;
+      const parts = new Set(m.attacks.map((a) => a.video)).size;
+      if (got.length > 1 && !perSet && got.length !== parts) { err.textContent = `Choose one video, or one per set (${m.sets}).`; return false; }
+      await save(m, old, { an, bn, date: inputs.date.value, ...v, wsId, wsName: wsName.value.trim(), got, perSet, types, chosen, pass });
+    } }], { class: 'wide' });
+  }
+
+  async function save(m, old, o) {
+    // Only the set types this match uses join the coach's list, on a free key.
+    const used = new Set(Object.values(o.chosen));
+    const list = [...store.settings().setTypes];
+    for (const t of o.types) {
+      if (list.some((x) => x.id === t.id) || !used.has(t.id)) continue;
+      const taken = new Set(list.map((x) => x.key));
+      list.push({ ...t, key: [t.key, ...'zxcvqwerty67890'].find((k) => !taken.has(k)) });
+    }
+    if (list.length > store.settings().setTypes.length) await store.saveSettings({ setTypes: list });
+    await store.setKV('importTypes', { ...(store.kv.importTypes || {}), ...o.chosen });
+    await store.setKV('importPass', o.pass);
+
+    let wsId = o.wsId;
+    if (!wsId) { wsId = store.uid(); await store.put('workspaces', { id: wsId, name: o.wsName }); }
+    const ids = {};
+    for (const [k, name] of [['A', o.an], ['B', o.bn]]) {
+      const team = await VB.views.teamNamed(name, wsId);
+      ids[k] = team.id;
+      const src = m.teams[k];
+      team.fileNames = [...new Set([...(team.fileNames || []), src.name])];
+      for (const [num, p] of Object.entries(src.players)) {
+        if (!p.played) continue;
+        const mine = team.roster.find((x) => x.num === num);
+        if (mine) { mine.name = mine.name || p.name; mine.pos = mine.pos || p.pos; } else team.roster.push({ num, name: p.name, pos: p.pos });
+      }
+      team.roster.sort((x, y) => x.num - y.num);
+      await store.put('teams', team);
+    }
+
+    const match = old || { id: store.uid(), wsId, videos: [], createdAt: Date.now() };
+    Object.assign(match, { teamA: ids.A, teamB: ids.B, title: `${o.an} vs ${o.bn}`, date: o.date, camera: o.camera, focus: 'both', bestOf: m.bestOf, source: { key: m.key, kind: m.kind } });
+    match.offense = { A: m.teams.A.offense, B: m.teams.B.offense };
+    const last = m.attacks[m.attacks.length - 1];
+    match.ctx = { ...rally.freshCtx(o.camera), set: last.set, a: m.final[0], b: m.final[1], rotA: last.rotA || 1, rotB: last.rotB || 1, serve: last.serve };
+    const mine = old ? store.attacksOf(old.id) : [];
+    const parts = o.perSet ? m.sets : new Set(m.attacks.map((a) => a.video)).size;
+    while (match.videos.length < parts) {
+      const g = o.got[match.videos.length];
+      const vid = g ? VB.media.toVideo(g) : { id: store.uid(), name: parts > 1 ? `Match video ${match.videos.length + 1}` : 'Match video', pending: true };
+      match.videos.push(vid);
+      if (g) await VB.media.attach(vid.id, g);
+    }
+    // One file per set: each starts again near zero, and is lined up on its own.
+    if (o.perSet || (old && old.perSet)) {
+      match.perSet = true;
+      const start = {};
+      for (const a of m.attacks) { if (!(a.set in start)) start[a.set] = a.t - 10; a.t = Math.round((a.t - start[a.set]) * 100) / 100; a.video = a.set; }
+    }
+    match.lineup = match.videos.map((x) => x.id); // files whose times nobody has checked yet
+    const attacks = importer.build(m, { match, types: o.chosen, pass: o.pass, side: o.side, lanes: Object.fromEntries(list.map((t) => [t.id, t.lane])) });
+    for (const a of attacks) {
+      const was = mine.find((x) => x.id === a.id && x.num === a.num);
+      if (was && was.path.length > 1) Object.assign(a, { path: was.path, contact: null, land: was.land });
+    }
+    await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));
+    await store.put('attacks', ...attacks);
+    await store.put('matches', match);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    VB.app.setScope({ wsId, teamId: null, matchIds: null });
+    ui.toast(`Imported ${attacks.length} attacks`);
+    VB.app.go(`#/room/${match.id}`);
+  }
+})();

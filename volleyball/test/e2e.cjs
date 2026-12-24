@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
+const fixture = require('./fixture.cjs');
 
 const [, , VIDEO, SHOTS] = process.argv;
 const URL_ = 'file://' + path.join(__dirname, '../index.html');
@@ -74,7 +75,7 @@ const ok = (m) => console.log('ok  ' + m);
   await p.locator('.menu button', { hasText: 'Add a team' }).click();
   await p.locator('.dialog input').fill('Northside 15U');
   await p.locator('.dialog-foot .primary').click();
-  await p.locator('.blank-state .btn').click();
+  await p.locator('.blank-state .btn', { hasText: 'New match' }).click();
   await p.locator('.dialog input').nth(1).fill('Lakeview');
   const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.filelist .btn').click()]);
   await chooser.setFiles(VIDEO);
@@ -193,10 +194,103 @@ const ok = (m) => console.log('ok  ' + m);
   assert.equal(await p.evaluate(() => VB.store.data.teams.get('sample-copper').name), 'Copper Valley');
   ok('changing an opponent touches only that match');
 
+  /*
+   * A match from stats files. The files are the sample match written out as .dvw and
+   * .xml, on a clock 37 seconds away from the film, with a second setter for team B.
+   */
+  for (const f of ['const', 'geometry', 'rally', 'stats']) require(`../js/core/${f}.js`);
+  require('../sample/sample-data.js');
+  const { VB } = globalThis;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stats-'));
+  const files = ['dvw', 'xml'].map((x) => { const f = path.join(dir, `2026-10-17_900001_MADE-UP.${x}`); fs.writeFileSync(f, fixture[x](VB, 'sample-m1', { shift: 37, sixTwo: true }), 'latin1'); return f; });
+  const film = path.join(__dirname, '../sample/ridgeline-copper-valley.webm');
+  const truth = fixture.plan(VB, 'sample-m1', { sixTwo: true }).attacks;
+  const choose = async (loc, f) => { const [c2] = await Promise.all([p.waitForEvent('filechooser'), loc.click()]); await c2.setFiles(f); };
+  await go('#/film');
+  await choose(p.locator('.page-head .btn', { hasText: 'Import stats file' }), files);
+  await p.waitForSelector('.dialog .codes');
+  assert.match(await p.locator('.dialog').textContent(), new RegExp(`${truth.length} attacks in 3 sets from the .dvw, with clip times from the .xml`));
+  await choose(p.locator('.dialog .filelist .btn'), film);
+  await p.waitForFunction(() => document.querySelector('.dialog .filelist span').textContent.includes('ridgeline'));
+  await shot('import');
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState >= 2 && !document.querySelector('.linebar').hidden);
+  assert.equal((await saved()).length, truth.length);
+  assert.ok((await p.evaluate(() => VB.app.ws().id)) !== 'sample-ws');
+  ok(`${truth.length} attacks import from a .dvw and .xml pair, outside the sample workspace`);
+
+  // Move the film to the real contact, then move every tag to match.
+  await p.locator('.room-table tbody tr').first().click();
+  await p.evaluate((x) => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = x; }, truth[0].t);
+  await p.waitForTimeout(250);
+  await p.locator('.linebar .btn', { hasText: 'Move all tags here' }).click();
+  await p.waitForTimeout(150);
+  list = await saved();
+  assert.ok(list.every((x, i) => Math.abs(x.t - truth[i].t) < 0.05), `off by ${Math.max(...list.map((x, i) => Math.abs(x.t - truth[i].t)))}`);
+  await shot('lineup');
+  await p.locator('.linebar .btn', { hasText: 'It lines up' }).click();
+  assert.equal(await p.locator('.linebar').isHidden(), true);
+  await p.locator('.room-table tbody tr').nth(60).click();
+  await p.waitForTimeout(250);
+  const at60 = await p.evaluate(() => document.querySelector('.room video').currentTime);
+  assert.ok(at60 >= truth[60].t - 4.1 && at60 <= truth[60].t + 1.7, `clip at ${at60}, contact at ${truth[60].t}`);
+  ok('one move lines every tag up with the film, and clips play at the right moment');
+
+  // First ball or transition, and who set, can both be corrected by key.
+  const wasPhase = list[0].phase;
+  await p.locator('.room-table tbody tr').first().click();
+  await key('e', 't');
+  assert.notEqual((await saved())[0].phase, wasPhase);
+  await key('t', 's', '4');
+  assert.deepEqual([(await saved())[0].phase, (await saved())[0].setterNo], [wasPhase, '4']);
+  await key('Escape');
+  const both = (l) => [...new Set(l.filter((x) => x.team === 'B' && x.setterNo).map((x) => x.setterNo + x.setter))].sort();
+  assert.deepEqual(both(await saved()), ['16B', '3B']);
+  await p.locator('.side-tabs button, .tabs button', { hasText: 'Rosters' }).first().click();
+  assert.equal(await p.locator('.offense').nth(1).locator('.segmented .on').textContent(), '6-2');
+  await p.locator('.side-tabs button, .tabs button', { hasText: 'Tag' }).first().click();
+  ok('phase and setter keys work, and the 6-2 has both setters in the back row');
+
+  // Trace a run onto an attack that came with only contact and landing.
+  await p.locator('.room-table tbody tr').first().click();
+  const hadContact = (await saved())[0].contact;
+  const run2 = []; for (const q of [[hadContact[0] - 1, -5], [hadContact[0] - 0.5, -3], [hadContact[0], -1.6]]) run2.push(await court(...q));
+  await p.mouse.move(...run2[0]); await p.mouse.down(); for (const q of run2.slice(1)) await p.mouse.move(...q, { steps: 8 }); await p.mouse.up();
+  await p.waitForTimeout(100);
+  const traced = (await saved())[0];
+  assert.ok(traced.path.length >= 3 && traced.contact === null && Math.hypot(traced.path.at(-1)[0] - hadContact[0], traced.path.at(-1)[1] - hadContact[1]) < 0.01, JSON.stringify(traced.path));
+  ok('a run traced by hand joins the contact point from the file');
+  await shot('traced');
+
+  // The setter page can show one setter at a time.
+  const room = await p.evaluate(() => location.hash);
+  await p.evaluate(() => { const m = VB.store.data.matches.get(location.hash.split('/')[2]); VB.app.setScope({ matchIds: [m.id], teamId: m.teamB }); });
+  await go('#/setter');
+  assert.deepEqual((await p.locator('.cut, section, .page', { hasText: 'Setter by setter' }).last().locator('tbody th').allTextContents()).filter((x) => /^#(3|16)\b/.test(x)).length >= 2, true);
+  const sets16 = truth.filter((x) => x.team === 'B' && x.setterNo === '16' && x.type !== 'Dump').length;
+  await p.locator('.page-head select[aria-label*="etter"]').selectOption('16');
+  await p.waitForTimeout(150);
+  assert.match(await p.locator('.page').textContent(), new RegExp(`\\b${sets16} sets`));
+  await shot('setter');
+  ok(`the setter page narrows to one setter (${sets16} sets)`);
+
+  // Importing the same match again warns first, and keeps traced runs.
+  await go('#/film');
+  await choose(p.locator('.page-head .btn', { hasText: 'Import stats file' }), files);
+  await p.waitForFunction(() => document.querySelector('.dialog')?.textContent.includes('already here'));
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForSelector('.dialog .codes');
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForFunction((h) => location.hash === h && document.querySelector('.room video')?.readyState >= 2, room);
+  list = await saved();
+  assert.equal(list.length, truth.length);
+  assert.deepEqual(list[0].path, traced.path);
+  ok('importing the same match again replaces it and keeps traced runs');
+
   /* One page on Letter and A4 */
   await p.evaluate(() => VB.app.setScope({ wsId: 'sample-ws', teamId: null, matchIds: null }));
   await go('#/report');
-  for (const team of await p.locator('.page-head select option').evaluateAll((o) => o.map((x) => x.value))) {
+  const onePage = async () => { for (const team of await p.locator('.page-head select option').evaluateAll((o) => o.map((x) => x.value))) {
     await p.locator('.page-head select').selectOption(team);
     for (const format of ['Letter', 'A4']) {
       const pdf = await p.pdf({ format, preferCSSPageSize: false, margin: { top: '.4in', bottom: '.4in', left: '.4in', right: '.4in' } });
@@ -208,11 +302,29 @@ const ok = (m) => console.log('ok  ' + m);
     const cut = await p.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollHeight - s.clientHeight; });
     assert.ok(cut <= 0, `${team}: ${cut}px cut off`);
     await p.emulateMedia({ media: null });
-  }
+  } };
+  await onePage();
+  await p.evaluate((id) => VB.app.setScope({ wsId: VB.store.data.matches.get(id).wsId, teamId: null, matchIds: [id] }), room.split('/')[2]);
+  await go('#/film'); await go('#/report');
+  await onePage();
   ok('every scouting report fits one page, Letter and A4');
+
+  /* Taking the sample away leaves a match the coach made beside it */
+  await p.evaluate(async () => {
+    await VB.store.put('matches', { ...VB.store.data.matches.get('sample-m1'), id: 'mine', title: 'Kept match', videos: [] });
+    VB.app.setScope({ wsId: 'sample-ws', teamId: null, matchIds: null });
+  });
+  await go('#/film');
+  await p.locator('.topbar .btn').click();
+  await p.locator('.menu button', { hasText: 'Remove sample data' }).click();
+  await p.locator('.dialog-foot button').last().click();
+  await p.waitForFunction(() => !VB.store.data.matches.has('sample-m1'));
+  assert.deepEqual(await p.evaluate(() => [VB.store.data.matches.has('sample-m2'), VB.store.data.matches.has('mine'), VB.store.data.teams.has('sample-ridgeline')]), [false, true, true]);
+  ok('removing the sample keeps your own matches');
 
   assert.deepEqual(errors, []);
   ok('no errors in the console');
   await ctx.close();
   fs.rmSync(profile, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true });
 })().catch((e) => { console.error('FAILED', e.message, errors); process.exit(1); });

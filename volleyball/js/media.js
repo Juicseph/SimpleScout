@@ -22,7 +22,9 @@
   }
 
   // Files from a drop, with handles where the browser offers them.
-  async function fromDrop(dt) {
+  const isVideo = (f) => f.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name);
+  const fromDrop = async (dt) => (await allFromDrop(dt)).filter((g) => isVideo(g.file));
+  async function allFromDrop(dt) {
     const items = [...dt.items].filter((i) => i.kind === 'file');
     const got = await Promise.all(items.map(async (i) => {
       const file = i.getAsFile();
@@ -31,7 +33,7 @@
       try { handle = await hp; } catch (e) { /* the file still works for this session */ }
       return { file, handle };
     }));
-    return got.filter((g) => g.file && (g.file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(g.file.name)));
+    return got.filter((g) => g.file);
   }
 
   async function attach(videoId, { file, handle }) {
@@ -79,11 +81,12 @@
       await attach(v.id, g);
       v.name = g.file.name;
       v.size = g.file.size;
+      delete v.pending;
       hit = hit || v.id === video.id;
     }
     await VB.store.put('matches', match);
     return hit;
   }
 
-  VB.media = { pick, fromDrop, attach, toVideo, source, reopen, isLive: (v) => !!v.src || live.has(v.id) };
+  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, reopen, isLive: (v) => !!v.src || live.has(v.id) };
 })();

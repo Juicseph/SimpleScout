@@ -9,12 +9,13 @@
     const add = async (got) => matchDialog(null, (m) => VB.app.go(`#/room/${m.id}`), got);
 
     root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Film'), h('span', { class: 'grow' }),
+      h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'),
       h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, ui.icon('plus', 16), 'New match')));
 
     if (!matches.length) {
       root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No film for ${ws.name} yet`),
-        h('p', {}, 'Add a full match or a folder of clips from this computer. Drop files anywhere on this page.'),
-        h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, 'New match')));
+        h('p', {}, 'Add a full match or a batch of clips and tag it, or import a .dvw or .xml stats file. Drop files anywhere on this page.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, 'New match'), h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'))));
     } else {
       root.append(h('div', { class: 'matches' }, matches.map((m) => {
         const atts = store.attacksOf(m.id);
@@ -23,7 +24,7 @@
         const card = h('article', { class: 'match' },
           h('a', { class: 'match-main', href: `#/room/${m.id}` },
             h('h2', {}, m.title),
-            h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), `${m.videos.length} ${m.videos.length === 1 ? 'video' : 'videos'}`, m.camera === 'side' ? 'Side camera' : 'End line camera'].join(' · '))),
+            h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), m.videos.some((v) => v.pending) ? 'Video not added yet' : ui.count(m.videos.length, 'video'), m.camera === 'side' ? 'Side camera' : 'End line camera'].join(' · '))),
           h('div', { class: 'match-n' }, ...[['A', A], ['B', B]].map(([t, team]) => h('div', {}, h('strong', {}, String(n(t))), h('span', {}, `${team.name} attacks`)))),
           h('div', { class: 'match-act' },
             h('a', { class: 'btn', href: `#/room/${m.id}` }, atts.length ? 'Open film' : 'Start tagging'),
@@ -38,7 +39,13 @@
     }
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); root.classList.add('dropping'); } });
     root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('dropping'); });
-    root.addEventListener('drop', async (e) => { e.preventDefault(); root.classList.remove('dropping'); const got = await VB.media.fromDrop(e.dataTransfer); if (got.length) add(got); });
+    root.addEventListener('drop', async (e) => { e.preventDefault(); root.classList.remove('dropping');
+      const all = await VB.media.allFromDrop(e.dataTransfer);
+      const stats = all.filter((g) => VB.importer.isStats(g.file.name));
+      const film = all.filter((g) => VB.media.isVideo(g.file));
+      if (stats.length) VB.views.importStats(stats.map((g) => g.file), film);
+      else if (film.length) add(film);
+    });
   };
 
   function field(label, control, hint) {
@@ -52,6 +59,8 @@
     await store.put('teams', t);
     return t;
   }
+
+  VB.views.teamNamed = teamNamed;
 
   function matchDialog(match, done, dropped) {
     const ws = VB.app.ws();

@@ -10,6 +10,8 @@
     { id: 'tip', label: 'Tip', key: 't' },
     { id: 'roll', label: 'Roll', key: 'r' },
     { id: 'tool', label: 'Tool', key: 'o' },
+    // Only from stats files: a hard ball whose direction the file does not settle.
+    { id: 'hard', label: 'Hard', fromFile: true, name: 'Hard hit, direction not known' },
   ];
 
   // Tips and rolls are charted together as off-speed; tables still list them apart.
@@ -18,6 +20,7 @@
     { id: 'cross', label: 'Cross', color: '#d99a00', shots: ['cross'] },
     { id: 'off', label: 'Off-speed', color: '#1f9e86', shots: ['tip', 'roll'] },
     { id: 'tool', label: 'Tool', color: '#a8447f', shots: ['tool'] },
+    { id: 'hard', label: 'Hard, no direction', color: '#a39b94', shots: ['hard'] },
   ];
 
   VB.RESULTS = [
@@ -37,6 +40,11 @@
   VB.SETTER_ROWS = [
     { id: 'F', label: 'Front', key: 'f' },
     { id: 'B', label: 'Back', key: 'b' },
+  ];
+
+  VB.PHASES = [
+    { id: 'first', label: 'First ball', short: '1st', name: 'The attack straight off serve receive' },
+    { id: 'trans', label: 'Transition', short: 'Tr', name: 'Any attack after that' },
   ];
 
   VB.POSITIONS = [

@@ -9,15 +9,18 @@ It runs in your browser from this folder. There is nothing to install, no accoun
 1. Put the whole `volleyball` folder somewhere permanent, like Documents.
 2. Double-click `index.html`. **Use Chrome or Edge**: they can remember where your video files are. Safari and Firefox work but ask you to find each video again every time.
 
+To update, replace the folder with the new one. In Chrome and Edge your tags stay, because they live in the browser and not in the folder. Back up first anyway (top right menu).
+
 It opens with a made-up team, two sample matches and 259 tagged attacks. The sample film is an animation. Remove it from the menu at the top right when you are done with it.
 
 ## What is automatic and what is not
 
-**Nothing is detected from the video.** You tag every attack. The app only does bookkeeping from your tags:
+**Nothing is detected from the video.** You tag every attack, or import a stats file someone else coded. The app only does bookkeeping from the tags:
 
 - score, from the result of each attack and the points you add with Q and W
 - who is serving, and rotation when a team sides out
-- setter front or back row, from the rotation (correct for a 5-1; change it with F or B for a 6-2)
+- who set and from which row, from the rotation and the offense (5-1 or 6-2) you pick under **Rosters** in the film room
+- first ball or transition: the receiving team's first attack of the rally is first ball, everything after it is transition
 - the attacker's position, from the roster
 
 ## Tag a match
@@ -42,11 +45,34 @@ The court turns to match your camera: behind the end line or from the side.
 
 Set types, their keys, clip length and the small-sample limit are under **Settings** in the top right menu.
 
+While you are on the pass, three more keys fix what the app filled in: `T` switches first ball and transition, `S` then a jersey number changes who set, `F` or `B` changes the setter's row. In a deciding set, press `F` between attacks when the teams switch ends at 8.
+
+## Import a match from a stats file
+
+The app reads DataVolley scout files (`.dvw`) and VolleyMetrics clip lists (`.xml`). On the **Film** page choose **Import stats file**, or drop the files on the page, with the video if you have it. Pick both files for the same match when you have them: the `.dvw` has the detail and the `.xml` has the sharper clip times.
+
+The import screen shows how each set code comes in (X5 as Go, V5 as 4, and so on) and how the six pass grades become 0 to 3. Change either one and the app remembers.
+
+**Line up the film.** The times in the file belong to the video it was coded from. If yours starts earlier or later, the clips will be off. A bar above the film asks you to check the first attack. If the picture is not at contact, move the video to that contact and press **Move all tags here**. Then check an attack late in the match. If the film was cut between sets, use **Move this and later**. The menu at the top right of the film room opens this bar again.
+
+What the files do not have, and what the app does about it:
+
+| | |
+|---|---|
+| Approach runs | Not in either file. Route maps show contact to landing until you trace a run: open the attack and draw the approach. The contact and landing stay. |
+| Line or cross | Worked out from contact and landing, for hard balls from the left and right. Hard balls from the middle come in as *Hard*, with no direction. |
+| Positions | Worked out from what each player did in the match. Check them under **Rosters**. |
+| Landing after a block touch | In the `.dvw` only. The `.xml` gives the touch and not the landing. |
+| Exact spots and set speed | In the `.dvw` only. The `.xml` rounds locations to about 1.5 m and does not say how fast a set was. |
+
+Importing the same match again replaces the imported attacks. It keeps runs you traced and attacks you tagged yourself.
+
 ## How the numbers work
 
 - **Kill %** is kills / attempts.
 - **Hitting efficiency** is (kills − errors) / attempts. A blocked attack counts as an error, so only tag *blocked* when the block ends the rally. If the attacking team covers it, tag *dug*.
-- **Rotation** is the zone the setter is in: 1, 6, 5, 4, 3, 2 as the team rotates.
+- **Rotation** is the zone the setter is in: 1, 6, 5, 4, 3, 2 as the team rotates. In a 6-2 it follows the first setter you list, and whichever setter is back row sets.
+- **First ball kill %** and **transition kill %** use only attacks where the app knows who served.
 - **Landing zones** use the defense's numbering, drawn as the attacker sees them. Zone 1 is the defense's right back.
 - **Late** means either team has 20 or more (10 in a deciding set to 15).
 - **Small sample** marks anything under 10 attempts. Change the limit in Settings.
@@ -57,7 +83,7 @@ Set types, their keys, clip length and the small-sample limit are under **Settin
 - Files play from where they are. If you move or rename one, the app asks you to find it, and the tags stay.
 - MP4 (H.264) is the safest format. iPhone video saved as HEVC may not play in some browsers; [HandBrake](https://handbrake.fr) converts it for free. Hudl downloads are normally MP4. The app opens files, not YouTube or Hudl links.
 - Tags live in this browser on this computer. **Clearing the browser's site data deletes them.** Use **Back up everything** in the top right menu now and then, and to move to another computer or browser.
-- To share one match with another coach, use **Export this match**. They choose **Import a backup or match**. The video is not inside the file, so send that separately.
+- To share one match with another coach, use **Export this match**. They choose **Import a stats file, match or backup**. The video is not inside the file, so send that separately.
 
 ## For developers
 
@@ -67,6 +93,6 @@ Plain HTML, CSS and JavaScript with no build step. Scripts load in order from `i
 node --test volleyball/test/core.test.mjs
 ```
 
-`test/e2e.cjs` drives the app in Chromium with Playwright. `tools/make-sample.cjs` rebuilds the sample matches and film.
+`test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
 
 Fonts are Fira Sans Extra Condensed and Inter, both under the SIL Open Font License in `fonts/`.

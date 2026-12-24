@@ -50,15 +50,26 @@
           return ui.clickable(tr, `${l.label}, ${q.n} attacks. Watch.`, () => play(l.rows, l.label.toLowerCase()));
         })))));
     }
+    // Setter front or back in each rotation, as tagged. Left off when it varies, as in a 6-2.
+    const rowIn = (n) => {
+      const known = rows.filter((r) => r.rot === n && r.setter);
+      const front = known.filter((r) => r.setter === 'F').length;
+      const share = known.length ? front / known.length : 0.5;
+      return share >= 0.8 ? 'setter front' : share <= 0.2 ? 'setter back' : null;
+    };
+    const setBy = S.setters(rows, 5);
+    // With two setters the setter is always back row, so the row says nothing about the rotation.
+    const fiveOne = [1, 6, 5, 4, 3, 2].some((n) => rowIn(n) === 'setter front');
     const lines = (list, key) => list.map((x) => ({ label: x.label, hint: x.hint, rows: rows.filter((r) => key(r) === x.id) }));
     const ranked = (key, name) => S.mix(rows, key).map((m) => ({ label: name(m.id), rows: m.rows }));
 
     root.append(
-      h('div', { class: 'legend' }, VB.SHOT_GROUPS.map((g) => h('span', {}, h('i', { class: 'sw', style: { background: g.color } }), g.label)), h('span', { class: 'muted' }, `Faded rows have fewer than ${cfg.minN} attacks`)),
+      h('div', { class: 'legend' }, VB.SHOT_GROUPS.filter((g) => g.id !== 'hard' || rows.some((r) => r.shotGroup === 'hard')).map((g) => h('span', {}, h('i', { class: 'sw', style: { background: g.color } }), g.label)), h('span', { class: 'muted' }, `Faded rows have fewer than ${cfg.minN} attacks`)),
       h('div', { class: 'cuts' },
-        table('Rotation', lines([1, 6, 5, 4, 3, 2].map((n) => ({ id: n, label: 'Rotation ' + n, hint: 'setter ' + (VB.rally.setterRow(n) === 'F' ? 'front' : 'back') })), (r) => r.rot)),
-        table('Set type', ranked((r) => r.type || null, (id) => id)),
+        table('Rotation', lines([1, 6, 5, 4, 3, 2].map((n) => ({ id: n, label: 'Rotation ' + n, hint: fiveOne ? rowIn(n) : null })), (r) => r.rot)),
+        table('First ball or transition', lines(VB.PHASES.map((p) => ({ id: p.id, label: p.label, hint: p.id === 'first' ? 'off serve receive' : 'everything after' })), (r) => r.phase)),
         table('Pass quality', lines(VB.PASSES.map((p) => ({ id: p.id, label: p.label + ' pass' })), (r) => r.pass)),
+        table('Set type', ranked((r) => r.type || null, (id) => id)),
         who ? null : table('Attacker', ranked((r) => r.num || null, VB.app.who)),
         table('Score', [
           ...lines(S.STAGES, (r) => r.stage),
@@ -67,7 +78,9 @@
           { label: 'Within 2', rows: rows.filter((r) => Math.abs(r.margin) <= 2) },
           { label: 'Behind by 3+', rows: rows.filter((r) => r.margin <= -3) },
         ]),
-        table('Setter', lines([{ id: 'F', label: 'Front row' }, { id: 'B', label: 'Back row' }], (r) => r.setter)),
+        table('Setter', [
+          ...(setBy.main.length > 1 ? [...setBy.main.map((m) => ({ label: VB.app.who(m.id), rows: m.rows })), { label: 'Anyone else', rows: setBy.others }] : []),
+          ...lines([{ id: 'F', label: 'Setter front row' }, { id: 'B', label: 'Setter back row' }], (r) => r.setter)]),
         table('Set of the match', lines([1, 2, 3, 4, 5].map((n) => ({ id: n, label: 'Set ' + n })), (r) => r.set)),
         table('Shot', ranked((r) => r.shot || null, (id) => VB.label(VB.SHOTS, id)), true)));
   };

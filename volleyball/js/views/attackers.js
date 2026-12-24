@@ -12,14 +12,17 @@
     const shots = rows.filter((r) => r.shotGroup);
     const inSys = rows.filter((r) => r.pass >= 2);
     const outSys = rows.filter((r) => r.pass != null && r.pass < 2);
-    const [qi, qo] = [S.summary(inSys), S.summary(outSys)];
+    const [first, trans] = ['first', 'trans'].map((p) => rows.filter((r) => r.phase === p));
+    const [qi, qo, qf, qt] = [inSys, outSys, first, trans].map(S.summary);
     const flag = (n) => (n && n < minN ? h('em', { class: 'flag' }, 'small sample') : null);
     const items = [
       ['Kill %', S.pct(q.killPct), `${q.k} of ${q.ta}`, rows.filter((r) => r.result === 'kill'), q.ta],
       ['Hitting efficiency', S.eff(q.eff), `${q.k} K, ${q.errs} E, ${q.ta} att`, rows, q.ta],
       ['Errors', S.pct(q.errPct), `${q.e} hit, ${q.b} blocked`, rows.filter((r) => r.result === 'error' || r.result === 'blocked'), q.ta],
-      ['Kill % on 2–3 pass', S.pct(qi.killPct), `${qi.k} of ${qi.ta}`, inSys, qi.ta],
-      ['Kill % on 0–1 pass', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, outSys, qo.ta],
+      ['First ball kill %', S.pct(qf.killPct), `${qf.k} of ${qf.ta}, eff ${S.eff(qf.eff)}`, first, qf.ta],
+      ['Transition kill %', S.pct(qt.killPct), `${qt.k} of ${qt.ta}, eff ${S.eff(qt.eff)}`, trans, qt.ta],
+      ['2–3 pass kill %', S.pct(qi.killPct), `${qi.k} of ${qi.ta}`, inSys, qi.ta],
+      ['0–1 pass kill %', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, outSys, qo.ta],
       ['Tips and rolls', S.pct(shots.length ? off.length / shots.length : null), `${off.length} of ${shots.length}`, off, shots.length],
     ];
     return h('div', { class: 'kpis' }, items.map(([label, big, sub, rs, n]) => {
@@ -28,14 +31,16 @@
     }));
   };
 
-  const FILTERS = (cfg) => [
+  const FILTERS = (cfg, setters) => [
+    ['phase', 'Every phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), (r, v) => r.phase === v],
+    setters.length > 1 ? ['setNo', 'Every setter', setters.map((n) => ({ value: n, label: `Set by ${VB.app.who(n)}` })), (r, v) => r.setNo === v] : null,
     ['type', 'Every set', cfg.setTypes.map((t) => ({ value: t.id, label: t.id })), (r, v) => r.type === v],
     ['pass', 'Every pass', VB.PASSES.map((p) => ({ value: String(p.id), label: p.id + ' pass' })), (r, v) => String(r.pass) === v],
     ['rot', 'Every rotation', [1, 6, 5, 4, 3, 2].map((n) => ({ value: String(n), label: 'Rotation ' + n })), (r, v) => String(r.rot) === v],
     ['stage', 'Whole set', S.STAGES.map((x) => ({ value: x.id, label: x.label + ' in set' })), (r, v) => r.stage === v],
-    ['shot', 'Every shot', VB.SHOTS.map((x) => ({ value: x.id, label: x.label })), (r, v) => r.shot === v],
+    ['shot', 'Every shot', VB.SHOTS.filter((x) => !x.fromFile).map((x) => ({ value: x.id, label: x.label })), (r, v) => r.shot === v],
     ['result', 'Every result', VB.RESULTS.map((x) => ({ value: x.id, label: x.label })), (r, v) => r.result === v],
-  ];
+  ].filter(Boolean);
 
   VB.views.attackers = function attackers(root, [num]) {
     const cfg = store.settings();
@@ -61,32 +66,36 @@
     const card = (rows, title, sub, open) => {
       const q = S.summary(rows);
       const small = q.ta < cfg.minN;
-      const el = h('article', { class: 'rcard' }, h('div', { class: 'rcard-art' }, court.mini(rows, { px: 200, view: { x0: -1.8, x1: 10.8, y0: -8.4, y1: 10.6 } })),
+      const el = h('article', { class: 'rcard' }, h('div', { class: 'rcard-art' }, court.mini(rows, { px: 200, view: { x0: -1.8, x1: 10.8, y0: court.hasRuns(all) ? -8.4 : -4.8, y1: 10.6 } })),
         h('div', { class: 'rcard-text' }, h('h3', {}, title), h('p', {}, sub),
           h('p', { class: small ? 'dim' : '' }, h('b', {}, S.pct(q.killPct)), ' kill  ', h('b', {}, S.eff(q.eff)), ' eff'), small ? h('em', { class: 'flag' }, 'small sample') : null));
       return ui.clickable(el, `${title}, ${sub}`, open);
     };
 
     if (!num) {
-      main.append(h('div', { class: 'main-head' }, h('h2', {}, team.name), h('span', { class: 'muted' }, 'Average approach on each set, and where the ball went.')), court.resultLegend(),
+      main.append(h('div', { class: 'main-head' }, h('h2', {}, team.name), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Contact and landing of each attack. Trace runs in the film room to add approaches.')), court.resultLegend(all),
         h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`)))));
       return;
     }
 
     const body = h('div');
     main.append(body);
-    const defs = FILTERS(cfg);
+    const defs = FILTERS(cfg, S.mix(all, (r) => r.setNo).map((m) => m.id));
+    // A setter picked for another team does not carry over.
+    if (ui_.f.setNo && !all.some((r) => r.setNo === ui_.f.setNo)) delete ui_.f.setNo;
     function paint() {
       const base = by.get(num);
       const rows = base.filter((r) => defs.every(([k, , , test]) => !ui_.f[k] || test(r, ui_.f[k])));
       const active = defs.some(([k]) => ui_.f[k]);
       const title = VB.app.who(num);
       const play = (rs, t) => VB.watch(rs, rs.length === 1 ? t : `${title}: ${t}`);
-      const traced = rows.filter((r) => r.contact);
-      const landed = rows.filter((r) => r.a.land);
+      const spots = rows.filter((r) => r.contact);
+      const traced = rows.filter((r) => r.a.path.length > 1);
+      const landed = rows.filter((r) => r.zone9 != null);
+      const avg = ui_.routes === 'avg' && traced.length > 1;
 
-      const map = court.make({ px: 380, view: { x0: -1.8, x1: 10.8, y0: -8.6, y1: 10.6 }, label: `Route map for ${title}` });
-      court.drawRoutes(map, rows, { onplay: play, typical: ui_.routes === 'avg', faint: ui_.routes === 'avg', r: 4.2 });
+      const map = court.make({ px: 380, view: { x0: -1.8, x1: 10.8, y0: traced.length ? -8.6 : -6.6, y1: 10.6 }, label: `Route map for ${title}` });
+      court.drawRoutes(map, rows, { onplay: play, typical: avg, faint: avg, r: 4.2 });
       const shotRows = S.mix(rows, (r) => r.shot);
       const tells = S.attackerTells(all, num, title).filter((t) => t.z >= 1).slice(0, 4);
       const types = S.mix(rows, (r) => r.type);
@@ -99,8 +108,10 @@
         VB.views.kpis(rows, title, cfg.minN),
         rows.length ? [
           h('div', { class: 'maps' },
-            h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), ui.segmented([{ value: 'all', label: 'Every run' }, { value: 'avg', label: 'Average by set' }], ui_.routes, (v) => { ui_.routes = v; paint(); }, 'Route map detail')),
-              court.resultLegend(), map.svg, traced.length < rows.length ? h('p', { class: 'muted small' }, `${rows.length - traced.length} attacks have no trace.`) : null),
+            h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), traced.length < 2 ? null : ui.segmented([{ value: 'all', label: 'Every run' }, { value: 'avg', label: 'Average by set' }], ui_.routes, (v) => { ui_.routes = v; paint(); }, 'Route map detail')),
+              court.resultLegend(rows), map.svg,
+              spots.length > traced.length ? h('p', { class: 'muted small' }, `${ui.count(spots.length - traced.length, 'attack')} came from a stats file, which has no approach. `, h('a', { href: `#/room/${spots.find((r) => r.a.path.length < 2).m.id}/${spots.find((r) => r.a.path.length < 2).id}` }, 'Trace them in the film room')) : null,
+              spots.length < rows.length ? h('p', { class: 'muted small' }, `${ui.count(rows.length - spots.length, 'attack')} not on the map: no trace.`) : null),
             h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Hit chart'), ui.segmented([{ value: 'share', label: 'Where' }, { value: 'kill', label: 'Kill %' }], ui_.metric, (v) => { ui_.metric = v; paint(); }, 'Hit chart measure'),
               ui.segmented([{ value: 9, label: '9 zones' }, { value: 6, label: '6' }], ui_.zones, (v) => { ui_.zones = v; paint(); }, 'Number of zones')),
               h('p', { class: 'muted small' }, 'Seen from behind the attacker. Zone numbers are the defense\'s.'),

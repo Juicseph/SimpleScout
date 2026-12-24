@@ -102,7 +102,8 @@
     ]);
   }
 
-  const contactOf = (a) => (a.path && a.path.length ? a.path[a.path.length - 1] : null);
+  // A traced run ends at contact. Attacks from a stats file have the contact but no run.
+  const contactOf = (a) => (a.path && a.path.length ? a.path[a.path.length - 1] : a.contact || null);
 
   VB.geo = { DIR, toScreen, fromScreen, GRID9, GRID6, landingZone, contactLane, simplify, resample, meanPath, contactOf, dist };
 })(typeof window !== 'undefined' ? window : globalThis);

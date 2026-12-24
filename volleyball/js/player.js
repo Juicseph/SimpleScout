@@ -114,7 +114,8 @@
       if (!src.url) {
         loaded = null;
         video.removeAttribute('src'); video.load();
-        if (src.need === 'permission') showCover('Reopen the video', `The browser needs your OK to read ${v.name} again.`, current, 'Open ' + v.name);
+        if (v.pending) showCover('Add the film for this match', 'The stats file has every attack but not the video. Show the app where the video is on this computer, and each stat plays its clips.', current, 'Choose video');
+        else if (src.need === 'permission') showCover('Reopen the video', `The browser needs your OK to read ${v.name} again.`, current, 'Open ' + v.name);
         else showCover('Video not linked', `Show the app where ${v.name} is on this computer. Your tags are safe either way.`, current, 'Find ' + v.name);
         return false;
       }
@@ -190,7 +191,8 @@
       VB.court.drawRoutes(ct, [r], { still: true, r: 4 });
       info.replaceChildren(ct.svg, h('dl', {},
         ...[['Attacker', a.num ? `#${a.num} ${a.pos || ''}` : '–'], ['Set', a.type || '–'], ['Shot', VB.label(VB.SHOTS, a.shot) || '–'], ['Result', VB.label(VB.RESULTS, a.result) || '–'],
-          ['Score', `Set ${a.set}, ${r.own}–${r.opp}`], ['Rotation', a.rot || '–'], ['Pass', a.pass == null ? '–' : a.pass], ['Setter', a.setter ? VB.label(VB.SETTER_ROWS, a.setter) + ' row' : '–']]
+          ['Score', `Set ${a.set}, ${r.own}–${r.opp}`], ['Rotation', a.rot || '–'], ['Phase', VB.label(VB.PHASES, r.phase) || '–'], ['Pass', a.pass == null ? '–' : a.pass],
+          ['Setter', [a.setterNo ? '#' + a.setterNo : '', a.setter ? VB.label(VB.SETTER_ROWS, a.setter).toLowerCase() + ' row' : ''].filter(Boolean).join(', ') || '–']]
           .flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
       const c = clipOf(r);
       player.cue(c).then(() => player.paintTicks([{ t: a.t }]));

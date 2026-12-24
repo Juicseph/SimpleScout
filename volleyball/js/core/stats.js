@@ -15,8 +15,25 @@
     return hi >= late ? 'late' : hi >= mid ? 'middle' : 'early';
   }
 
+  /*
+   * First ball or transition, for a match's attacks in order. The first attack
+   * of a rally by the team that received serve is first ball; everything after
+   * is transition. A rally is one score in one set of one file. The coach's own
+   * tag, or a stats file's, wins over this.
+   */
+  function phases(attacks) {
+    const out = new Map();
+    let prev = null;
+    for (const a of attacks) {
+      const same = prev && prev.set === a.set && prev.scoreA === a.scoreA && prev.scoreB === a.scoreB && prev.videoId === a.videoId;
+      out.set(a.id, a.phase || (same ? 'trans' : !a.serve ? null : a.team === a.serve ? 'trans' : 'first'));
+      prev = a;
+    }
+    return out;
+  }
+
   // Attach everything the reports group by, so grouping is a plain key lookup.
-  function enrich(attack, match, setTypes) {
+  function enrich(attack, match, setTypes, phase) {
     const us = attack.team === 'A';
     const own = us ? attack.scoreA : attack.scoreB;
     const opp = us ? attack.scoreB : attack.scoreA;
@@ -28,14 +45,18 @@
       a: attack, m: match, id: attack.id,
       teamId: us ? match.teamA : match.teamB,
       num: attack.num, pos: attack.pos, type: attack.type, shot: attack.shot, result: attack.result,
-      pass: attack.pass, setter: attack.setter, rot: attack.rot, set: attack.set,
+      pass: attack.pass, setter: attack.setter, setNo: attack.setterNo || null, rot: attack.rot, set: attack.set,
+      phase: attack.phase || phase || null,
       own, opp, margin: own - opp,
       stage: stageOf(hi, VB.rally.setTarget(attack.set, match.bestOf)),
       shotGroup: group ? group.id : null,
       lane: (type && type.lane) || G.contactLane(contact),
-      contact, zone9: G.landingZone(attack.land, 9), zone6: G.landingZone(attack.land, 6),
+      contact, zone9: zoneOf(attack, 9), zone6: zoneOf(attack, 6),
     };
   }
+  // A stats file says a ball was blocked back without saying where it came down.
+  const zoneOf = (a, n) => G.landingZone(a.land, n) || (a.result === 'blocked' && a.touch ? 'net' : null);
+  const enrichAll = (attacks, match, setTypes) => { const ph = phases(attacks); return attacks.map((a) => enrich(a, match, setTypes, ph.get(a.id))); };
 
   /*
    * Kill % = kills / attempts.
@@ -73,6 +94,12 @@
       .sort((p, q) => q.n - p.n);
   }
 
+  // Everyone who set at least `min` of these balls, busiest first, and the rest together.
+  function setters(rows, min = 10) {
+    const all = mix(rows, (r) => r.setNo);
+    return { main: all.filter((m) => m.n >= min), others: all.filter((m) => m.n < min).flatMap((m) => m.rows) };
+  }
+
   const pct = (v) => (v == null ? '–' : Math.round(v * 100) + '%');
   function eff(v) {
     if (v == null) return '–';
@@ -94,12 +121,14 @@
       const inside = rows.filter(cond.test);
       if (inside.length < MIN_TELL) continue;
       for (const oc of outcomes) {
-        const known = inside.filter((r) => oc.key(r) != null);
-        if (known.length < MIN_TELL) continue;
         const ids = new Set(inside.map((r) => r.id));
-        const rest = (all || rows).filter((r) => !ids.has(r.id) && oc.key(r) != null);
-        if (rest.length < MIN_TELL) continue;
-        for (const { id, rows: hit, n, share } of mix(known, oc.key)) {
+        for (const { id, rows: hit, n } of mix(inside, oc.key)) {
+          // Compare like with like: only balls where this outcome could have been recorded.
+          const could = (r) => oc.key(r) != null && (!oc.could || oc.could(r, id));
+          const known = inside.filter(could);
+          const rest = (all || rows).filter((r) => !ids.has(r.id) && could(r));
+          if (!could(hit[0]) || known.length < MIN_TELL || rest.length < MIN_TELL) continue;
+          const share = n / known.length;
           const base = rest.filter((r) => oc.key(r) === id).length / rest.length;
           if (share < 0.5 || share - base < 0.15) continue;
           const pool = (n + base * rest.length) / (known.length + rest.length);
@@ -115,11 +144,14 @@
   }
 
   const shotWords = { line: 'hits line', cross: 'hits cross', off: 'goes off-speed', tool: 'swings off the block' };
-  const SHOT_OUTCOME = { key: (r) => r.shotGroup, say: (id) => shotWords[id] };
+  // A hard ball of unknown direction counts against tips and tools, never for or against line and cross.
+  const SHOT_OUTCOME = { key: (r) => r.shotGroup, say: (id) => shotWords[id], could: (r, id) => r.shotGroup !== 'hard' || id === 'off' || id === 'tool' };
 
   const SITUATIONS = [
     { id: 'pass3', family: 'pass', label: 'on a 3 pass', test: (r) => r.pass === 3 },
     { id: 'pass01', family: 'pass', label: 'on a 0 or 1 pass', test: (r) => r.pass === 0 || r.pass === 1 },
+    { id: 'first', family: 'phase', label: 'on first ball', test: (r) => r.phase === 'first' },
+    { id: 'trans', family: 'phase', label: 'in transition', test: (r) => r.phase === 'trans' },
     { id: 'late', family: 'score', label: 'late in sets', test: (r) => r.stage === 'late' },
     { id: 'behind', family: 'score', label: 'when behind by 3+', test: (r) => r.margin <= -3 },
     { id: 'sf', family: 'setter', label: 'with the setter front row', test: (r) => r.setter === 'F' },
@@ -145,6 +177,9 @@
     // Rotation decides who is front row, so "goes to #7" there is not a habit. Where it goes is.
     const byRot = SITUATIONS.filter((c) => c.family === 'rotation' || c.family === 'setter');
     const rest = SITUATIONS.filter((c) => !byRot.includes(c));
+    // Same for two setters: each plays with a different front row.
+    const { main } = setters(rows);
+    if (main.length > 1) byRot.push(...main.map((m) => ({ id: 'by' + m.id, family: 'who', label: `when ${nameOf(m.id)} sets`, test: (r) => r.setNo === m.id })));
     return [...tellsFrom(rows, rest, [toWhom, toWhere]), ...tellsFrom(rows, byRot, [toWhere])].map((t) => ({ ...t, who: 'Setter' })).sort((p, q) => q.z - p.z);
   }
 
@@ -190,5 +225,5 @@
     return a.t - b.t;
   }
 
-  VB.stats = { STAGES, stageOf, enrich, summary, groupBy, mix, pct, eff, attackerTells, setterTells, teamTells, goBack, order, SITUATIONS };
+  VB.stats = { STAGES, stageOf, phases, enrich, enrichAll, setters, summary, groupBy, mix, pct, eff, attackerTells, setterTells, teamTells, goBack, order, SITUATIONS };
 })(typeof window !== 'undefined' ? window : globalThis);

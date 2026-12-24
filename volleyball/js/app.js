@@ -40,7 +40,7 @@
 
   function rows() {
     const types = store.settings().setTypes;
-    return scopeMatches().flatMap((m) => store.attacksOf(m.id).map((a) => VB.stats.enrich(a, m, types))).filter((r) => r.teamId === scope.teamId);
+    return scopeMatches().flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, types)).filter((r) => r.teamId === scope.teamId);
   }
   function who(num) {
     const p = team().roster.find((x) => x.num === num);
@@ -78,10 +78,10 @@
       '-',
       { label: 'Settings', run: () => VB.views.settingsDialog() },
       { label: 'Back up everything', run: () => { ui.download(`side-out-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup())); ui.toast('Backup saved to your downloads. Video files are not inside it.'); } },
-      { label: 'Import a backup or match', run: importFile },
+      { label: 'Import a stats file, match or backup', run: importFile },
       '-',
-      store.data.workspaces.has(VB.SAMPLE.workspace.id)
-        ? { label: 'Remove sample data', run: () => ui.confirm('Remove the sample team?', 'Its two matches and tags go away. You can bring them back from this menu.', 'Remove sample', async () => { await store.deleteWorkspace(VB.SAMPLE.workspace.id); go('#/film'); }) }
+      store.data.matches.has(VB.SAMPLE.matches[0].id) || store.data.matches.has(VB.SAMPLE.matches[1].id)
+        ? { label: 'Remove sample data', run: () => ui.confirm('Remove the sample data?', 'Its two matches and tags go away. Anything you added stays. You can bring the sample back from this menu.', 'Remove sample', async () => { await store.removeSample(); go('#/film'); }) }
         : { label: 'Bring back sample data', run: async () => { await store.addSample(); setScope({ wsId: VB.SAMPLE.workspace.id, teamId: null, matchIds: null }); go('#/film'); } },
     ]);
   }
@@ -97,8 +97,11 @@
   });
   const renameTeam = () => nameDialog('Rename team', ws().name, 'Save', async (name) => { const w = ws(); w.name = name; await store.put('workspaces', w); render(); });
   async function importFile() {
-    const [f] = await ui.pickFile('.json,application/json', false);
-    if (!f) return;
+    const files = await ui.pickFile('.json,.dvw,.xml', true);
+    if (!files.length) return;
+    const stats = files.filter((x) => VB.importer.isStats(x.name));
+    if (stats.length) return VB.views.importStats(stats);
+    const [f] = files;
     try {
       const n = await store.restore(JSON.parse(await f.text()));
       ui.toast(`Imported ${n.matches} matches and ${n.attacks} attacks`);
