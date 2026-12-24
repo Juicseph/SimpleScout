@@ -55,12 +55,16 @@
     { id: 'DS', label: 'DS/L', key: 'd', name: 'Back row', plural: 'Back row' },
   ];
 
+  // One color each, wherever a lane or the players who hit there show up. Picked so they stay apart for color-blind readers too.
   VB.LANES = [
-    { id: 'left', label: 'Left' },
-    { id: 'middle', label: 'Middle' },
-    { id: 'right', label: 'Right' },
-    { id: 'back', label: 'Back row' },
+    { id: 'left', label: 'Left', color: '#009c82' },
+    { id: 'middle', label: 'Middle', color: '#6a45c2' },
+    { id: 'right', label: 'Right', color: '#d99a00' },
+    { id: 'back', label: 'Back row', color: '#b83280' },
   ];
+  VB.NO_LANE = '#7d746c';
+  VB.laneColor = (id) => (VB.LANES.find((l) => l.id === id) || { color: VB.NO_LANE }).color;
+  VB.posColor = (pos) => VB.laneColor({ OH: 'left', MB: 'middle', OPP: 'right', DS: 'back', L: 'back' }[pos]);
 
   VB.DEFAULT_SET_TYPES = [
     { id: '4', key: '4', name: 'High outside', lane: 'left' },

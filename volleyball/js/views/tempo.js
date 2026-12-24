@@ -28,11 +28,12 @@
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
     const avg = (rs) => T.mean(rs.map((r) => r.sec));
     const { secs } = VB.views;
+    const laneOf = (m) => VB.views.laneOf(m.rows) || '';
     const byType = S.mix(rows, (r) => r.type || null).map((m) => ({ ...m, avg: avg(m.rows) }));
     const untimed = (who ? sets.filter((r) => r.setNo === who) : sets).length - rows.length;
 
     root.append(h('p', { class: 'lede' }, `Seconds from the setter's hands to the hitter, for ${rows.length} of ${subject}'s sets.${untimed ? ` ${untimed} have no exact time.` : ''} Click anything to watch it.`),
-      VB.views.numbers(byType.slice(0, 5).map((m) => [setName(m.id), secs(m.avg), ui.count(m.n, 'set'), m.rows, m.n]), play, cfg.minN));
+      VB.views.numbers(byType.slice(0, 5).map((m) => [setName(m.id), secs(m.avg), ui.count(m.n, 'set'), m.rows, m.n, 'lane:' + laneOf(m)]), play, cfg.minN), VB.views.laneKey());
 
     root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Every set')), strip(byType.slice().sort((a, b) => a.avg - b.avg), play), court.resultLegend(rows.map((r) => ({ a: { path: [] } })))));
 
@@ -41,11 +42,11 @@
       const [q, w] = [S.summary(quick), S.summary(slow)];
       const gap = q.killPct == null || w.killPct == null ? null : Math.round((q.killPct - w.killPct) * 100);
       const part = (rs, x, say) => ({ text: `${S.pct(x.killPct)} (${x.k} of ${x.ta})`, rows: rs, say });
-      return { label: setName(m.id), n: Math.min(q.ta, w.ta), rows: m.rows, cells: [String(m.n), secs(m.avg), secs(mid), part(quick, q, 'quicker half'), part(slow, w, 'slower half'), gap == null ? '–' : gap > 0 ? `+${gap} for quicker` : gap < 0 ? `+${-gap} for slower` : 'even'] };
+      return { label: setName(m.id), dot: VB.laneColor(laneOf(m)), n: Math.min(q.ta, w.ta), rows: m.rows, cells: [String(m.n), secs(m.avg), secs(mid), part(quick, q, 'quicker half'), part(slow, w, 'slower half'), gap == null ? '–' : { text: gap > 0 ? `+${gap} for quicker` : gap < 0 ? `+${-gap} for slower` : 'even', tone: VB.views.hitTone.kill(quick, slow) }] };
     });
     root.append(h('section', {}, h('h2', {}, 'Does quicker help?'),
       VB.views.sheet('Set', ['Sets', 'Average', 'Middle time', 'Kill %, quicker half', 'Kill %, slower half', 'Points apart'], compare, play, cfg.minN),
-      h('p', { class: 'muted small' }, `Each kind of set is split at its own middle time, so quicks are never compared with high balls. Faded rows have fewer than ${cfg.minN} swings in a half.`)));
+      h('p', { class: 'muted small' }, `Each kind of set is split at its own middle time, so quicks are never compared with high balls. Blue: quicker was better by more than a coin flip would explain. Red: slower was. Faded rows have fewer than ${cfg.minN} swings in a half.`)));
 
     const hitters = [];
     for (const { id: num, rows: rs } of S.mix(rows, (r) => r.num || null)) {
@@ -55,10 +56,10 @@
         const x = m.rows.map((r) => r.sec);
         const usual = byType.find((b) => b.id === m.id).avg;
         const d = avg(m.rows) - usual;
-        hitters.push({ label: VB.app.who(num), hint: setName(m.id), n: m.n, rows: m.rows, cells: [String(m.n), secs(avg(m.rows)), `${T.quantile(x, 0.1).toFixed(2)} to ${T.quantile(x, 0.9).toFixed(2)}`, Math.abs(d) < 0.005 ? 'same' : `${Math.abs(d).toFixed(2)} s ${d < 0 ? 'quicker' : 'slower'}`, S.pct(q.killPct), S.eff(q.eff)] });
+        hitters.push({ label: VB.app.who(num), hint: setName(m.id), n: m.n, rows: m.rows, cells: [String(m.n), secs(avg(m.rows)), `${T.quantile(x, 0.1).toFixed(2)} to ${T.quantile(x, 0.9).toFixed(2)}`, Math.abs(d) < 0.005 ? 'same' : `${Math.abs(d).toFixed(2)} s ${d < 0 ? 'quicker' : 'slower'}`, { text: S.pct(q.killPct), tone: VB.views.hitTone.kill(m.rows, rows) }, { text: S.eff(q.eff), tone: VB.views.hitTone.eff(m.rows, rows) }] });
       }
     }
-    if (hitters.length) root.append(h('section', {}, h('h2', {}, 'By hitter'), VB.views.sheet('Hitter and set', ['Sets', 'Average', 'Most fall between', 'Against team average', 'Kill %', 'Eff'], hitters, play, cfg.minN)));
+    if (hitters.length) root.append(h('section', {}, h('h2', {}, 'By hitter'), VB.views.sheet('Hitter and set', ['Sets', 'Average', 'Most fall between', 'Against team average', 'Kill %', 'Eff'], hitters, play, cfg.minN), VB.views.toneKey('the average of all their sets')));
 
     if (!who && setters.length > 1) {
       const cols = byType.slice(0, 7);
@@ -87,7 +88,9 @@
     }
     types.forEach((t, i) => {
       const y0 = TOP + i * ROW + ROW / 2;
-      const label = s('text', { x: 0, y: y0 + 5, class: 'st-name' }, setName(t.id));
+      const color = VB.laneColor(VB.views.laneOf(t.rows));
+      svg.append(s('rect', { x: 0, y: y0 - 15, width: 5, height: 30, rx: 2, fill: color }), s('rect', { x: x(Math.min(...t.rows.map((r) => r.sec))) - 9, y: y0 - 20, width: x(Math.max(...t.rows.map((r) => r.sec))) - x(Math.min(...t.rows.map((r) => r.sec))) + 18, height: 40, rx: 8, fill: color, class: 'st-band' }));
+      const label = s('text', { x: 13, y: y0 + 5, class: 'st-name' }, setName(t.id));
       svg.append(s('line', { x1: 0, x2: W, y1: y0 + ROW / 2, y2: y0 + ROW / 2, class: 'st-rule' }), ui.clickable(label, `${setName(t.id)}, ${t.n} sets. Watch.`, () => play(t.rows, setName(t.id))));
       svg.append(s('line', { x1: x(t.avg), x2: x(t.avg), y1: y0 - 19, y2: y0 + 19, class: 'st-avg' }), s('text', { x: W - R + 12, y: y0 + 5, class: 'st-val' }, t.avg.toFixed(2) + ' s'));
       const taken = [];

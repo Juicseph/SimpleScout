@@ -19,7 +19,7 @@
     const play = (rs, t) => VB.watch(rs, `${title}: ${t}`);
     const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who);
 
-    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN));
+    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN, who ? all.filter((r) => r.num !== who) : VB.app.against()), VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced in this film'));
     if (tells.length) {
       root.append(h('section', {}, h('h2', {}, 'Strongest tells'),
         VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${t.who}: ${t.cond}, ${t.outcome}`), true),
@@ -37,6 +37,7 @@
       }));
     }
     const total = rows.length || 1;
+    const toned = (text, rs, f) => { const t = rs.length < cfg.minN ? '' : f(rs, rows); return h('td', { class: t ? 'tone ' + t : '' }, h('span', {}, text)); };
     const shareBar = (rs) => h('div', { class: 'sharebar' }, h('i', { style: { width: (rs.length / total) * 100 + '%' } }), h('span', {}, S.pct(rs.length / total)));
     function table(name, lines, share) {
       const used = lines.filter((l) => l.rows.length);
@@ -45,7 +46,7 @@
         h('thead', {}, h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Att'), h('th', { scope: 'col', class: 'mixcol' }, share ? 'Share' : 'Shot'), h('th', { scope: 'col' }, 'Kill %'), h('th', { scope: 'col' }, 'Eff'))),
         h('tbody', {}, used.map((l) => {
           const q = S.summary(l.rows);
-          const tr = h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, l.label, l.hint ? h('small', {}, l.hint) : null), h('td', {}, String(q.n)), h('td', { class: 'mixcol' }, share ? shareBar(l.rows) : bar(l.rows, l.label)), h('td', {}, S.pct(q.killPct)), h('td', {}, S.eff(q.eff)));
+          const tr = h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, VB.views.named(l.label), l.hint ? h('small', {}, l.hint) : null), h('td', {}, String(q.n)), h('td', { class: 'mixcol' }, share ? shareBar(l.rows) : bar(l.rows, l.label)), toned(S.pct(q.killPct), l.rows, VB.views.hitTone.kill), toned(S.eff(q.eff), l.rows, VB.views.hitTone.eff));
           ui.tip(tr.firstChild, () => [h('strong', {}, l.label), h('div', {}, `${q.k} kills, ${q.e} errors, ${q.b} blocked, ${q.d} dug`), q.ta < cfg.minN ? h('div', { class: 'tip-dim' }, `Small sample: under ${cfg.minN}`) : null]);
           return ui.clickable(tr, `${l.label}, ${q.n} attacks. Watch.`, () => play(l.rows, l.label.toLowerCase()));
         })))));

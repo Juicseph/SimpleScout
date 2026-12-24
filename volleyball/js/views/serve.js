@@ -25,6 +25,12 @@
     if (!got.all.length) return root.append(VB.app.noTouches('serves or passes'));
     root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'serve', label: 'Serving' }, { value: 'pass', label: 'Passing' }], tab, (v) => { tab = v; who = ''; VB.app.render(); }, 'Serving or passing')));
     const rows = who ? every.filter((r) => r.num === who) : every;
+    // To compare with: the rest of the team for one player, the other side for a team.
+    const base = who ? every.filter((r) => r.num !== who) : (isServe ? T.serves(got.all) : T.passes(got.all)).filter((r) => !mine(r));
+    const than = VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced, or in the tables, their own average');
+    const vs = (f, low, a = rows, b = base) => VB.tone.versus(a.filter(f).length, a.length, b.filter(f).length, b.length, low);
+    const graded = (rs) => rs.filter((r) => r.pass != null);
+    const marks = (rs) => graded(rs).map((r) => r.pass);
     if (!rows.length) return root.append(h('p', { class: 'blank-line' }, isServe ? 'No serves by this team in this film.' : 'No passes by this team in this film.'));
     const subject = who ? VB.app.who(who) : team.name;
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
@@ -41,12 +47,12 @@
       const won = rows.filter((r) => r.won);
       root.append(h('p', { class: 'lede' }, `${ui.count(rows.length, 'serve')} by ${subject}.${VB.views.leftOut(got.without)} Click anything to watch it.`),
         VB.views.numbers([
-          ['Aces', String(aces.length), `${S.pct(aces.length / rows.length)} of serves`, aces, rows.length],
-          ['Errors', String(errs.length), `${S.pct(errs.length / rows.length)} of serves`, errs, rows.length],
-          ['Pass allowed', VB.views.avg(T.passAvg(live)), `on ${live.length} in play`, live, live.length],
-          ['Poor passes forced', S.pct(ratio(live, (r) => r.pass <= 1)), `${bad.length} of ${live.length}, aces included`, bad, live.length],
-          ['Points won serving', S.pct(won.length / rows.length), `${won.length} of ${rows.length}`, won, rows.length],
-        ], play, cfg.minN));
+          ['Aces', String(aces.length), `${S.pct(aces.length / rows.length)} of serves`, aces, rows.length, vs((r) => r.ace)],
+          ['Errors', String(errs.length), `${S.pct(errs.length / rows.length)} of serves`, errs, rows.length, vs((r) => r.err, true)],
+          ['Pass allowed', VB.views.avg(T.passAvg(live)), `on ${live.length} in play`, live, live.length, VB.tone.mean(marks(rows), marks(base), true)],
+          ['Poor passes forced', S.pct(ratio(live, (r) => r.pass <= 1)), `${bad.length} of ${live.length}, aces included`, bad, live.length, vs((r) => r.pass <= 1, false, live, graded(base))],
+          ['Points won serving', S.pct(won.length / rows.length), `${won.length} of ${rows.length}`, won, rows.length, vs((r) => r.won)],
+        ], play, cfg.minN), than);
 
       const placed = rows.filter((r) => r.zone);
       const top = Math.max(...S.mix(placed, (r) => r.zone).map((m) => m.share), 0.2);
@@ -56,19 +62,19 @@
           label: 'Serves by zone', edge: 'Out', onplay: play,
           cell: (rs) => { const a = T.passAvg(rs); return view === 'pass' ? { big: VB.views.avg(a), sub: ui.count(rs.length, 'serve'), t: rs.length < 4 ? 0.1 : (3 - a) / 2.4, ramp: 'kill', tip: tips(rs) } : { big: S.pct(rs.length / placed.length), sub: `${VB.views.avg(a)} pass`, t: rs.length / placed.length / top, tip: tips(rs) }; },
         });
-      const lines = S.mix(rows, (r) => r.num).map(({ id, rows: rs }) => line(VB.app.who(id), rs));
+      const lines = S.mix(rows, (r) => r.num).map(({ id, rows: rs }) => line(VB.app.who(id), rs, rows));
       root.append(h('div', { class: 'maps' },
         h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Where they go'), ui.segmented([{ value: 'zones', label: 'Share' }, { value: 'pass', label: 'Pass allowed' }, { value: 'spots', label: 'Every serve' }], view, (v) => { view = v; VB.app.render(); }, 'Show')), map,
           view === 'spots' ? key([['kill', 'Ace'], ['blocked', '0 or 1 pass'], ['dug', '2 or 3 pass']]) : null,
           h('p', { class: 'muted small' }, `Seen from behind the server. Zone numbers are the receivers'.${view === 'pass' ? ' Darker means a worse pass.' : ''}`)),
-        h('section', {}, h('h2', {}, who ? 'By serve and target' : 'By server'), VB.views.sheet(who ? 'Serve' : 'Server', COLS, who ? S.mix(rows, (r) => r.type).map((m) => line(m.id, m.rows)) : lines, play, cfg.minN))));
+        h('section', {}, h('h2', {}, who ? 'By serve and target' : 'By server'), VB.views.sheet(who ? 'Serve' : 'Server', COLS, who ? S.mix(rows, (r) => r.type).map((m) => line(m.id, m.rows, rows)) : lines, play, cfg.minN))));
 
       const trouble = S.mix(live.filter((r) => r.zone && r.zone !== 'out' && r.zone !== 'net'), (r) => (who ? '' : r.num + '|') + r.zone)
         .filter((m) => m.n >= 4).map((m) => ({ ...m, avg: T.passAvg(m.rows) })).sort((a, b) => a.avg - b.avg || b.n - a.n).slice(0, 8);
-      const targets = S.mix(live, (r) => r.passer).map((m) => line(`#${m.id}`, m.rows)).sort((a, b) => b.n - a.n);
+      const targets = S.mix(live, (r) => r.passer).map((m) => ({ ...line(`#${m.id}`, m.rows, rows), other: true })).sort((a, b) => b.n - a.n);
       root.append(h('div', { class: 'maps' },
-        h('section', {}, h('h2', {}, 'Serves that cause trouble'), trouble.length ? VB.views.sheet(who ? 'Target' : 'Server and target', ['Serves', 'Pass allowed', 'Poor passes'], trouble.map((m) => ({ label: who ? `To zone ${m.id}` : `${VB.app.who(m.id.split('|')[0])} to zone ${m.id.split('|')[1]}`, n: m.n, rows: m.rows, cells: [String(m.n), VB.views.avg(m.avg), S.pct(ratio(m.rows, (r) => r.pass <= 1))] })), play, cfg.minN) : h('p', { class: 'muted' }, 'Needs four or more serves to the same zone.')),
-        h('section', {}, h('h2', {}, 'Who they served'), VB.views.sheet('Passer', ['Serves', 'Pass allowed', 'Poor passes', 'Aces'], targets.map((l) => ({ ...l, cells: [String(l.rows.length), VB.views.avg(T.passAvg(l.rows)), S.pct(ratio(l.rows, (r) => r.pass <= 1)), String(l.rows.filter((r) => r.ace).length)] })), play, cfg.minN))));
+        h('section', {}, h('h2', {}, 'Serves that cause trouble'), trouble.length ? VB.views.sheet(who ? 'Target' : 'Server and target', ['Serves', 'Pass allowed', 'Poor passes'], trouble.map((m) => ({ label: who ? `To zone ${m.id}` : `${VB.app.who(m.id.split('|')[0])} to zone ${m.id.split('|')[1]}`, n: m.n, rows: m.rows, cells: [String(m.n), avgCell(m.rows, live, true), poorCell(m.rows, live, true)] })), play, cfg.minN) : h('p', { class: 'muted' }, 'Needs four or more serves to the same zone.')),
+        h('section', {}, h('h2', {}, 'Who they served'), VB.views.sheet('Passer', ['Serves', 'Pass allowed', 'Poor passes', 'Aces'], targets.map((l) => ({ ...l, cells: [String(l.rows.length), avgCell(l.rows, live, true), poorCell(l.rows, live, true), String(l.rows.filter((r) => r.ace).length)] })), play, cfg.minN))));
     }
 
     function passing() {
@@ -79,12 +85,12 @@
       const perfect = rows.filter((r) => r.pass === 3);
       root.append(h('p', { class: 'lede' }, `${ui.count(rows.length, 'pass')} by ${subject}.`.replace('passs', 'passes') + `${VB.views.leftOut(got.without)} Click anything to watch it.`),
         VB.views.numbers([
-          ['Pass average', VB.views.avg(T.passAvg(rows)), `on ${rows.length}`, rows, rows.length],
-          ['3 passes', S.pct(perfect.length / rows.length), `${perfect.length} of ${rows.length}`, perfect, rows.length],
-          ['Good passes', S.pct(good.length / rows.length), `${good.length} graded 2 or 3`, good, rows.length],
-          ['Aced', String(aced.length), `${poor.length} graded 0 or 1`, aced, rows.length],
-          ['Side-out', S.pct(won.length / rows.length), `${won.length} of ${rows.length} rallies won`, won, rows.length],
-        ], play, cfg.minN));
+          ['Pass average', VB.views.avg(T.passAvg(rows)), `on ${rows.length}`, rows, rows.length, VB.tone.mean(marks(rows), marks(base))],
+          ['3 passes', S.pct(perfect.length / rows.length), `${perfect.length} of ${rows.length}`, perfect, rows.length, vs((r) => r.pass === 3)],
+          ['Good passes', S.pct(good.length / rows.length), `${good.length} graded 2 or 3`, good, rows.length, vs((r) => r.pass >= 2)],
+          ['Aced', String(aced.length), `${poor.length} graded 0 or 1`, aced, rows.length, vs((r) => r.ace, true)],
+          ['Side-out', S.pct(won.length / rows.length), `${won.length} of ${rows.length} rallies won`, won, rows.length, vs((r) => r.won)],
+        ], play, cfg.minN), than);
       const placed = rows.filter((r) => r.zone);
       const top = Math.max(...S.mix(placed, (r) => r.zone).map((m) => m.share), 0.2);
       const v = view === 'pass' ? 'zones' : view;
@@ -96,19 +102,22 @@
           v === 'spots' ? key([['kill', '3 pass'], ['dug', '2 pass'], ['blocked', '0 or 1 pass']]) : null,
           h('p', { class: 'muted small' }, `Their own court, net at the top.${v === 'zones' ? ' The number is the pass average. Darker means they pass there more.' : ''}`)),
         h('section', {}, h('h2', {}, who ? 'By serve' : 'By passer'), VB.views.sheet(who ? 'Serve faced' : 'Passer', ['Passes', 'Average', '3 passes', 'Poor', 'Aced', 'Side-out'],
-          S.mix(rows, (r) => (who ? r.type : r.num)).map((m) => ({ label: who ? m.id : VB.app.who(m.id), n: m.n, rows: m.rows, cells: [String(m.n), VB.views.avg(T.passAvg(m.rows)), S.pct(ratio(m.rows, (r) => r.pass === 3)), S.pct(ratio(m.rows, (r) => r.pass <= 1)), String(m.rows.filter((r) => r.ace).length), S.pct(ratio(m.rows, (r) => r.won))] })), play, cfg.minN)),
+          S.mix(rows, (r) => (who ? r.type : r.num)).map((m) => ({ label: who ? m.id : VB.app.who(m.id), n: m.n, rows: m.rows, cells: [String(m.n), avgCell(m.rows, rows), rateCell(m.rows, rows, (r) => r.pass === 3), poorCell(m.rows, rows), String(m.rows.filter((r) => r.ace).length), rateCell(m.rows, rows, (r) => r.won)] })), play, cfg.minN)),
       ));
       const servers = S.mix(rows, (r) => r.server).slice(0, 8);
       root.append(h('div', { class: 'maps' },
-        h('section', {}, h('h2', {}, 'What each pass leads to'), VB.views.sheet('Pass', ['Passes', 'First ball swing', 'First ball kill', 'Side-out'], BANDS.map(([p, label]) => rows.filter((r) => r.pass === p)).map((rs, i) => ({ label: BANDS[i][1], n: rs.length, rows: rs, cells: [String(rs.length), S.pct(ratio(rs, (r) => r.swing)), S.pct(ratio(rs, (r) => r.kill)), S.pct(ratio(rs, (r) => r.won))] })).filter((l) => l.n), play, cfg.minN)),
-        h('section', {}, h('h2', {}, 'Against each server'), VB.views.sheet('Server faced', ['Passes', 'Average', 'Poor', 'Side-out'], servers.map((m) => ({ label: `#${m.id}`, n: m.n, rows: m.rows, cells: [String(m.n), VB.views.avg(T.passAvg(m.rows)), S.pct(ratio(m.rows, (r) => r.pass <= 1)), S.pct(ratio(m.rows, (r) => r.won))] })), play, cfg.minN))));
+        h('section', {}, h('h2', {}, 'What each pass leads to'), VB.views.sheet('Pass', ['Passes', 'First ball swing', 'First ball kill', 'Side-out'], BANDS.map(([p, label]) => rows.filter((r) => r.pass === p)).map((rs, i) => ({ label: BANDS[i][1], n: rs.length, rows: rs, cells: [String(rs.length), rateCell(rs, rows, (r) => r.swing), rateCell(rs, rows, (r) => r.kill), rateCell(rs, rows, (r) => r.won)] })).filter((l) => l.n), play, cfg.minN)),
+        h('section', {}, h('h2', {}, 'Against each server'), VB.views.sheet('Server faced', ['Passes', 'Average', 'Poor', 'Side-out'], servers.map((m) => ({ label: `#${m.id}`, other: true, n: m.n, rows: m.rows, cells: [String(m.n), avgCell(m.rows, rows), poorCell(m.rows, rows), rateCell(m.rows, rows, (r) => r.won)] })), play, cfg.minN))));
     }
   };
 
   const COLS = ['Serves', 'Aces', 'Errors', 'Pass allowed', 'Poor passes', 'Points won'];
-  function line(label, rs) {
-    const live = rs.filter((r) => r.pass != null);
-    return { label, n: rs.length, rows: rs, cells: [String(rs.length), String(rs.filter((r) => r.ace).length), String(rs.filter((r) => r.err).length), VB.views.avg(T.passAvg(rs)), S.pct(ratio(live, (r) => r.pass <= 1)), S.pct(ratio(rs, (r) => r.won))] };
+  // Cells colored against all of the rows on the page. serving: a poor pass is good news.
+  const rateCell = (rs, all, f, low) => ({ text: S.pct(ratio(rs, f)), tone: VB.tone.rate(rs.filter(f).length, rs.length, ratio(all, f), low) });
+  const poorCell = (rs, all, serving) => rateCell(rs.filter((r) => r.pass != null), all.filter((r) => r.pass != null), (r) => r.pass <= 1, !serving);
+  const avgCell = (rs, all, serving) => { const [a, b] = [rs, all].map((x) => x.filter((r) => r.pass != null).map((r) => r.pass)); return { text: VB.views.avg(T.passAvg(rs)), tone: VB.tone.mean(a, b, serving) }; };
+  function line(label, rs, all) {
+    return { label, n: rs.length, rows: rs, cells: [String(rs.length), String(rs.filter((r) => r.ace).length), { text: String(rs.filter((r) => r.err).length), tone: rateCell(rs, all, (r) => r.err, true).tone }, avgCell(rs, all, true), poorCell(rs, all, true), rateCell(rs, all, (r) => r.won)] };
   }
   const tips = (rs) => [`${ui.count(rs.length, 'ball')}, ${VB.views.avg(T.passAvg(rs))} pass average`, BANDS.map(([p, l]) => [rs.filter((r) => r.pass === p).length, l]).filter(([n]) => n).map(([n, l]) => `${n} × ${l}`).join(', ')];
   const key = (list) => h('div', { class: 'legend' }, list.map(([k, text]) => h('span', {}, VB.s('svg', { width: 14, height: 12, 'aria-hidden': 'true' }, court.landMark([7, 6], k, 4)), text)));

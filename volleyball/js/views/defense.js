@@ -36,15 +36,20 @@
     const touched = faced.filter((r) => r.touched);
     const past = faced.filter((r) => r.fate !== 'stuffed' && r.fate !== 'error');
     const kept = pick('kept');
+    // What the other side did with this team's attacks, to compare with.
+    const other = T.defended(got.matches.flatMap((m) => S.enrichAll(store.attacksOf(m.id), m, types)).filter((r) => r.teamId === team.id), store.ralliesOf);
+    const vs = (f, low, a = faced, b = other) => VB.tone.versus(a.filter(f).length, a.length, b.filter(f).length, b.length, low);
+    const notStopped = (r) => r.fate !== 'stuffed' && r.fate !== 'error';
+    const rateCell = (rs, all, f, low) => ({ text: S.pct(ratio(rs, f)), tone: VB.tone.rate(rs.filter(f).length, rs.length, ratio(all, f), low) });
 
     root.append(h('p', { class: 'lede' }, `What ${team.name} did with ${faced.length} attacks.${VB.views.leftOut(got.without)} Click anything to watch it.`),
       VB.views.numbers([
-        ['Stuff blocks', String(stuffed.length), `${S.pct(stuffed.length / faced.length)} of attacks`, stuffed, faced.length],
-        ['Block touches', S.pct(touched.length / faced.length), `${touched.length} of ${faced.length} attacks`, touched, faced.length],
+        ['Stuff blocks', String(stuffed.length), `${S.pct(stuffed.length / faced.length)} of attacks`, stuffed, faced.length, vs((r) => r.fate === 'stuffed')],
+        ['Block touches', S.pct(touched.length / faced.length), `${touched.length} of ${faced.length} attacks`, touched, faced.length, vs((r) => r.touched)],
         ['Digs', String(up.length), `${digs.length - up.length} more touched, not kept up`, up, null],
-        ['Kept in play', S.pct(kept.length / (past.length || 1)), `${kept.length} of ${past.length} on target, not stuffed`, kept, past.length],
-        ['Never touched', String(clean.length), `${S.pct(clean.length / faced.length)} of attacks`, clean, faced.length],
-      ], play, cfg.minN));
+        ['Kept in play', S.pct(kept.length / (past.length || 1)), `${kept.length} of ${past.length} on target, not stuffed`, kept, past.length, vs((r) => r.fate === 'kept', false, past, other.filter(notStopped))],
+        ['Never touched', String(clean.length), `${S.pct(clean.length / faced.length)} of attacks`, clean, faced.length, vs((r) => r.fate === 'clean', true)],
+      ], play, cfg.minN), VB.views.toneKey('the teams they faced, or in the tables, their own average'));
 
     const placed = digs.filter((r) => r.zone);
     const top = Math.max(...S.mix(placed, (r) => r.zone).map((m) => m.share), 0.2);
@@ -55,7 +60,7 @@
       h('section', {}, h('h2', {}, 'Where untouched kills land'), court.spots(clean, { own: true, label: 'Kills nobody touched', point: (r) => (r.floor ? T.flip(r.floor) : null), mark: () => 'kill', onplay: play }),
         h('p', { class: 'muted small' }, `${clean.filter((r) => r.floor).length} kills that hit the floor with no block touch and no dig. Gaps between defenders show up as clusters.`))));
 
-    const digLine = (rs) => [String(rs.length), String(rs.filter((r) => r.up).length), S.pct(ratio(rs, (r) => r.up)), S.pct(ratio(rs, (r) => r.good))];
+    const digLine = (rs) => [String(rs.length), String(rs.filter((r) => r.up).length), rateCell(rs, digs, (r) => r.up), rateCell(rs, digs, (r) => r.good)];
     const coverCell = (num) => { const rs = covers.filter((r) => r.num === num); return rs.length ? { text: `${rs.filter((r) => r.up).length} of ${rs.length}`, rows: rs, say: 'covers' } : '·'; };
     const fateOf = (rs, f) => String(rs.filter((r) => r.fate === f).length);
     const faults = blocks.some((r) => r.fate === 'fault');
@@ -74,8 +79,8 @@
       shot: () => S.mix(faced, (r) => r.shot || null).map((m) => [VB.label(VB.SHOTS, m.id), m.rows]),
     };
     const lines = groups[by]().filter(([, rs]) => rs.length).map(([label, rs]) => ({
-      label, n: rs.length, rows: rs,
-      cells: [String(rs.length), bar(rs, label), S.pct(ratio(rs, (r) => r.fate === 'clean')), S.pct(ratio(rs, (r) => r.touched)), S.pct(S.summary(rs).killPct)],
+      label, n: rs.length, rows: rs, other: true, dot: by === 'type' || by === 'lane' ? VB.laneColor(VB.views.laneOf(rs)) : null,
+      cells: [String(rs.length), bar(rs, label), rateCell(rs, faced, (r) => r.fate === 'clean', true), rateCell(rs, faced, (r) => r.touched), rateCell(rs, faced, (r) => r.result === 'kill', true)],
     }));
     function bar(rs, label) {
       return h('div', { class: 'mix' }, FATES.map((f) => {

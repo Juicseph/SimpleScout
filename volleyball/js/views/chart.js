@@ -8,7 +8,6 @@
   const WHO = { S: 'Who served?', R: 'Who passed it?', E: 'Who set it?', A: 'Who hit it?', B: 'Who blocked it?', D: 'Who dug it?', F: 'Who played it?' };
   const NAME = Object.fromEntries(chart.SKILLS.map((x) => [x.id, x.label.toLowerCase()]));
   const KEY = { p: 'R', s: 'E', h: 'A', b: 'B', d: 'D', f: 'F' };
-  const LETTER = Object.fromEntries(Object.entries(KEY).map(([k, v]) => [v, k.toUpperCase()]));
 
   VB.views.charter = function charter(room) {
     const { match, teams, player } = room;

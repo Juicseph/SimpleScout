@@ -186,7 +186,7 @@ const ok = (m) => console.log('ok  ' + m);
   assert.equal(await p.locator('.cliplist li').count(), 1);
   await p.keyboard.press('Escape');
   await p.locator('.filters select[aria-label="Whoever passed"]').selectOption('own');
-  assert.match(await p.locator('.main-head .muted').textContent(), new RegExp(` ${split.own} of `));
+  assert.match(await p.locator('.main-head .muted').textContent(), new RegExp(`^${split.own} of `));
   await p.locator('.filters .linkbtn').click();
   ok(`first ball splits by who passed (#7: ${split.own} after passing it, ${split.mate} after a teammate), and each mark plays its clip`);
 

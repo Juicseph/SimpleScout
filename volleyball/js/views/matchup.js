@@ -10,11 +10,10 @@
   let good = false; // plays off good passes only
 
   VB.views.matchup = function matchup(root) {
-    const cfg = store.settings();
     const ws = VB.app.ws().id;
     const film = store.matchesOf(ws);
     const teams = [...new Set(film.flatMap((m) => [m.teamA, m.teamB]))].map((id) => store.data.teams.get(id));
-    const head = (...more) => h('div', { class: 'page-head' }, h('h1', {}, 'Matchup'), h('span', { class: 'grow' }), ...more);
+    const head = (you, they) => h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Matchup'), you), h('div', {}, they));
     if (teams.length < 2) return root.append(head(), h('div', { class: 'blank-state' }, h('h2', {}, 'Two teams are needed'), h('p', {}, 'Add a match, then come back to plan your rotations against theirs.')));
 
     /* What the coach chose, kept for each pair of teams. */
@@ -31,7 +30,8 @@
     const write = (patch) => { store.setKV(KEEP, { ...all, ...patch }); VB.app.render(); };
     const keep = (patch) => write({ pairs: { ...(all.pairs || {}), [key]: { ...my, ...patch } } });
     const picker = (label, value, no, on) => ui.select(teams.filter((t) => t !== no).map((t) => ({ value: t.id, label: t.name })), value.id, on, { 'aria-label': label });
-    root.append(head(h('span', { class: 'muted' }, 'You'), picker('Your team', us, null, (id) => write({ [ws]: { us: id, them: id === them.id ? us.id : them.id } })), h('span', { class: 'muted' }, 'against'), picker('Their team', them, us, (id) => write({ [ws]: { us: us.id, them: id } }))));
+    VB.app.wear(root, us, them);
+    root.append(head(picker('Your team', us, null, (id) => write({ [ws]: { us: id, them: id === them.id ? us.id : them.id } })), [h('span', {}, 'against'), picker('Their team', them, us, (id) => write({ [ws]: { us: us.id, them: id } }))]));
 
     /* The film of both teams, wherever they played. */
     const side = (team) => {
@@ -47,6 +47,7 @@
     const [U, X] = [side(us), side(them)];
     const name = (x, n) => { const p = x.team.roster.find((q) => q.num === n); return `#${n}${p && p.name ? ' ' + p.name : ''}`; };
     const tagOf = (x, n) => `#${n}${x.posOf(n) ? ' ' + x.posOf(n) : ''}`;
+    const chipOf = (x, n) => [h('span', { class: 'shirt' + (x === X ? ' b' : '') }, n), VB.views.pos(x.posOf(n))];
 
     root.append(h('p', { class: 'lede' }, `Lines your six rotations up against theirs, from ${ui.count(U.points.length, 'rally', 'rallies')} of ${us.name} and ${X.points.length} of ${them.name} in your film.`));
 
@@ -55,7 +56,7 @@
       const L = x.line;
       const note = !L ? 'No line-up in this film yet. Type it in to plan the match-up.'
         : x.typed ? 'Typed in by you. It turns as it is, without subs.' : L.n[rot] ? `The six they used in ${L.n[rot]} of ${ui.count(L.of[rot], 'rally', 'rallies')} in this rotation.` : 'Worked out from the rotation next to it.';
-      return h('figure', { class: 'heatfig mu-line' }, h('figcaption', {}, h('b', {}, who), rot ? h('span', { class: 'muted small' }, `starting in ${rot}`) : null, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'linkbtn', onclick: () => editLine(x) }, L ? 'Change' : 'Type it in'), x.typed && x.film ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { const lines = { ...saved }; delete lines[x.team.id]; write({ lines }); } }, 'Use the film') : null),
+      return h('figure', { class: 'heatfig mu-line' + (x === X ? ' b' : '') }, h('figcaption', {}, h('b', {}, who), rot ? h('span', { class: 'muted small' }, `starting in ${rot}`) : null, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'linkbtn', onclick: () => editLine(x) }, L ? 'Change' : 'Type it in'), x.typed && x.film ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { const lines = { ...saved }; delete lines[x.team.id]; write({ lines }); } }, 'Use the film') : null),
         L ? sixCourt(L.by[rot], x, rot) : null, h('p', { class: 'muted small' }, who === us.name ? note.replace('they used', 'you used') : note));
     };
     function editLine(x) {
@@ -95,7 +96,7 @@
 
     root.append(h('section', { class: 'mu-top' }, lines(chosen.start, themStart), h('div', { class: 'mu-ask' },
       h('label', {}, h('span', {}, 'Their hitter to stop'), ui.select(theirHitters.map(hitOpt(X)), target, (v) => keep({ target: v }), { 'aria-label': 'Their hitter to stop' })),
-      h('div', { role: 'group', 'aria-label': `Your blockers to put in front of #${target}` }, h('span', { class: 'mu-q' }, `Your blockers to put in front of #${target}`), h('div', { class: 'chips' }, ourBlock.map((b) => { const on = picks.includes(b.num); const el = h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { const next = on ? picks.filter((n) => n !== b.num) : [...picks, b.num]; if (next.length) keep({ picks: next }); } }, tagOf(U, b.num)); return ui.tip(el, () => [h('strong', {}, name(U, b.num)), h('div', {}, b.faced ? `${ui.count(b.stuffs, 'stuff block')} and ${ui.count(b.touches - b.stuffs, 'other touch', 'other touches')} on ${b.faced} attacks while up front` : 'No blocks in your film')]) || el; }))),
+      h('div', { role: 'group', 'aria-label': `Your blockers to put in front of #${target}` }, h('span', { class: 'mu-q' }, `Your blockers to put in front of #${target}`), h('div', { class: 'chips' }, ourBlock.map((b) => { const on = picks.includes(b.num); const el = h('button', { type: 'button', class: 'chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { const next = on ? picks.filter((n) => n !== b.num) : [...picks, b.num]; if (next.length) keep({ picks: next }); } }, chipOf(U, b.num)); return ui.tip(el, () => [h('strong', {}, name(U, b.num)), h('div', {}, b.faced ? `${ui.count(b.stuffs, 'stuff block')} and ${ui.count(b.touches - b.stuffs, 'other touch', 'other touches')} on ${b.faced} attacks while up front` : 'No blocks in your film')]) || el; }))),
       h('label', {}, h('span', {}, 'Your hitter to free up'), ui.select(ourHitters.map(hitOpt(U)), avoid.hitter, (v) => keep({ hitter: v }), { 'aria-label': 'Your hitter to free up' })),
       h('label', {}, h('span', {}, 'Their blocker to stay away from'), ui.select(theirBlock.map(blockOpt(X)), avoid.blocker, (v) => keep({ blocker: v }), { 'aria-label': 'Their blocker to stay away from' })),
       h('label', {}, h('span', {}, 'They start with the setter in'), ui.select(M.ORDER.map((n) => ({ value: String(n), label: `Rotation ${n}` })), String(themStart), (v) => keep({ themStart: +v }), { 'aria-label': 'Their starting rotation' }), X.film && X.film.sets ? h('small', { class: 'muted' }, `Rotation ${X.film.start} in ${X.film.startN} of ${ui.count(X.film.sets, 'set')} here`) : null),
@@ -119,7 +120,7 @@
         : `Start with your setter in rotation ${top.start}. ${list(picks)} is then in front of #${target} for ${pct(top.share)} of the rallies #${target} is up front. From rotation ${low.start} it is ${pct(low.share)}.`),
       swing > 0.12 ? h('p', { class: 'mu-also' }, `Their #${avoid.blocker} is in front of your #${avoid.hitter} least when you start in rotation ${calm.start} (${pct(calm.trouble)}), and most in rotation ${rough.start} (${pct(rough.trouble)}).`) : null,
       h('div', { class: 'tablewrap' }, h('table', { class: 'plain rots mu-starts' }, h('thead', {}, h('tr', {}, h('th', {}, 'Start in'), h('th', { class: 'rb' }, `${list(picks)} in front of #${target}`), h('th', { class: 'rb' }, `#${avoid.blocker} in front of your #${avoid.hitter}`), h('th', { class: 'rb' }, 'You serve, then they serve'))),
-        h('tbody', {}, ranked.map((e) => h('tr', { class: e === chosen ? 'on' : '' }, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'linkbtn', 'aria-pressed': String(e === chosen), onclick: () => keep({ start: e.start }) }, `Rotation ${e.start}`), e === top && !flat ? h('small', {}, 'best') : null), bar(e.share, 'plus'), bar(e.trouble, 'minus'), dots(e)))))),
+        h('tbody', {}, ranked.map((e) => h('tr', { class: e === chosen ? 'on' : '' }, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'linkbtn', 'aria-pressed': String(e === chosen), onclick: () => keep({ start: e.start }) }, `Rotation ${e.start}`), e === top && !flat ? h('small', {}, 'best') : null), bar(e.share, 'good2'), bar(e.trouble, 'bad2'), dots(e)))))),
       h('div', { class: 'mu-key' }, h('span', {}, h('i', { class: 'two' }), 'two of your picks in front'), h('span', {}, h('i', { class: 'one' }), 'one'), h('span', {}, h('i', { class: 'none' }), 'none'), h('span', {}, h('i', { class: 'back' }), `#${target} in the back row`)),
       h('p', { class: 'muted small' }, `Counted over the rallies a 25-point set is expected to have in each rotation, with both teams switching to their usual spots and using the line-ups they usually do. No start can win every rotation, because the two teams turn at different moments. If they start one rotation later than you planned, start one later too and the match-ups stay the same.`)));
 
@@ -128,24 +129,24 @@
     const zone = (p) => VB.geo.landingZone(T.flip(p), 9);
     const watch = (rows, t) => VB.watch(rows, t);
     const cellRows = (label, rows, t) => { const el = h('span', { class: 'mu-link' }, label); return rows.length ? ui.clickable(el, `${t}. Watch ${rows.length}.`, () => watch(rows, t)) : el; };
-    const threeLane = (spots, x, mark = []) => h('span', { class: 'mu-front' }, ['left', 'middle', 'right'].map((k) => h('b', { class: mark.includes(spots[k]) ? 'mark' : '' }, tagOf(x, spots[k]))));
+    const threeLane = (spots, x, mark = []) => h('span', { class: 'mu-front' }, ['left', 'middle', 'right'].map((k) => h('b', { class: mark.includes(spots[k]) ? 'mark' : '' }, chipOf(x, spots[k]))));
     const serveRow = (r) => {
       const v = M.serveAt(P, r.them);
       const F = M.plays(X.rows, { rot: r.them });
       const [p] = F.list;
       const who = U.line.by[r.us][0];
-      return h('tr', {}, h('th', { scope: 'row' }, `${r.us} against ${r.them}`), h('td', {}, tagOf(U, who)),
-        h('td', { class: 'wrap' }, v.best ? [cellRows(`#${v.best.num}`, v.best.rows, `${them.name} #${v.best.num} passing`), ` ${v.best.raw.toFixed(2)} on ${v.best.n}`, h('small', {}, [v.spot ? `passes near zone ${zone(v.spot)}` : '', v.clear ? 'clearly the weakest there' : v.next ? `about even with #${v.next.num} (${v.next.raw.toFixed(2)} on ${v.next.n})` : 'the only one who passed there'].filter(Boolean).join(', '))] : h('span', { class: 'muted' }, 'No passes in your film')),
+      return h('tr', {}, h('th', { scope: 'row' }, `${r.us} against ${r.them}`), h('td', {}, chipOf(U, who)),
+        h('td', { class: 'wrap' }, v.best ? [cellRows(h('span', { class: 'shirt b' }, v.best.num), v.best.rows, `${them.name} #${v.best.num} passing`), ` ${v.best.raw.toFixed(2)} on ${v.best.n}`, v.clear ? h('span', { class: 'mu-clear' }, 'Weakest there') : null, h('small', {}, [v.spot ? `passes near zone ${zone(v.spot)}` : '', v.clear ? `next is #${v.next.num} (${v.next.raw.toFixed(2)} on ${v.next.n})` : v.next ? `about even with #${v.next.num} (${v.next.raw.toFixed(2)} on ${v.next.n})` : 'the only one who passed there'].filter(Boolean).join(', '))] : h('span', { class: 'muted' }, 'No passes in your film')),
         h('td', { class: 'wrap' }, r.lane ? [threeLane({ left: null, middle: null, right: null, ...r.mine }, U, r.inFront.filter((n) => picks.includes(n))), h('small', {}, `#${target} hits on their ${r.lane}`)] : h('span', { class: 'muted' }, `#${target} is in the back row`)),
-        h('td', { class: 'wrap' }, p ? [cellRows(`#${p.num}, ${setName(p.type)}`, p.rows, `${them.name} rotation ${r.them}, #${p.num} ${setName(p.type)}`), ` ${p.n} of ${F.of}`] : h('span', { class: 'muted' }, 'None in your film')));
+        h('td', { class: 'wrap' }, p ? [cellRows([h('span', { class: 'shirt b' }, p.num), h('span', {}, setName(p.type))], p.rows, `${them.name} rotation ${r.them}, #${p.num} ${setName(p.type)}`), ` ${p.n} of ${F.of}`] : h('span', { class: 'muted' }, 'None in your film')));
     };
     const turns = (srv) => chosen.rows.filter((r) => r.serve === srv);
     root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, `Rotation by rotation, starting in ${chosen.start}`)),
       h('h3', {}, 'When you serve'),
       h('div', { class: 'tablewrap' }, h('table', { class: 'plain mu-turns' }, h('thead', {}, h('tr', {}, ['Rotations', 'Your server', 'Serve at', `Your front row, left to right`, 'Their usual first ball'].map((c) => h('th', { scope: 'col' }, c)))), h('tbody', {}, turns('us').map(serveRow)))),
       h('h3', {}, 'When they serve'),
-      h('div', { class: 'tablewrap' }, h('table', { class: 'plain mu-turns' }, h('thead', {}, h('tr', {}, ['Rotations', 'Their server', 'Your front row, left to right', 'Their front row, left to right', `In front of your #${avoid.hitter}`].map((c) => h('th', { scope: 'col' }, c)))), h('tbody', {}, turns('them').map((r) => h('tr', {}, h('th', { scope: 'row' }, `${r.us} against ${r.them}`), h('td', {}, tagOf(X, X.line.by[r.them][0])), h('td', { class: 'wrap' }, threeLane(r.mine, U, [avoid.hitter])), h('td', { class: 'wrap' }, threeLane(r.theirs, X, r.bad ? [avoid.blocker] : [])), h('td', { class: 'wrap' }, r.own ? r.against.map((n) => tagOf(X, n)).join(' and ') : h('span', { class: 'muted' }, 'Back row'))))))),
-      h('p', { class: 'muted small' }, `Passes are out of 3 and count all of a player’s passes in your film, not only that rotation. “Clearly” means the gap to the next passer is bigger than luck usually makes it. With few passes, treat these as a place to look, not an answer.`)));
+      h('div', { class: 'tablewrap' }, h('table', { class: 'plain mu-turns' }, h('thead', {}, h('tr', {}, ['Rotations', 'Their server', 'Your front row, left to right', 'Their front row, left to right', `In front of your #${avoid.hitter}`].map((c) => h('th', { scope: 'col' }, c)))), h('tbody', {}, turns('them').map((r) => h('tr', {}, h('th', { scope: 'row' }, `${r.us} against ${r.them}`), h('td', {}, chipOf(X, X.line.by[r.them][0])), h('td', { class: 'wrap' }, threeLane(r.mine, U, [avoid.hitter])), h('td', { class: 'wrap' }, threeLane(r.theirs, X, r.bad ? [avoid.blocker] : [])), h('td', { class: 'wrap' }, r.own ? h('span', { class: 'mu-front' }, r.against.map((n) => h('b', { class: n === avoid.blocker ? 'mark' : '' }, chipOf(X, n)))) : h('span', { class: 'muted' }, 'Back row'))))))),
+      h('p', { class: 'muted small' }, `Passes are out of 3 and count all of a player’s passes in your film, not only that rotation. “Weakest there” means the gap to the next passer is bigger than luck usually makes it. With few passes, treat these as a place to look, not an answer.`)));
     plays();
 
     /* ---------- the plays they run first ---------- */
@@ -159,11 +160,11 @@
           const t = `${them.name} rotation ${rot}, #${p.num} ${setName(p.type)}`;
           // The 3D holds one match: the one this play was run most in.
           const best = S.mix(p.rows.filter((r) => VB.replay.ready(r)), (r) => r.m.id)[0];
-          return h('div', { class: 'mu-play' }, ui.clickable(h('div', { class: 'mu-go' }, h('strong', {}, `#${p.num}, ${setName(p.type)}`), h('div', { class: 'sharebar' }, h('i', { style: { width: (p.n / F.of) * 70 + '%' } }), h('span', {}, `${p.n} of ${F.of}`)), h('small', { class: 'muted' }, [ui.count(p.kills, 'kill'), secs.length ? `${T.quantile(secs, 0.5).toFixed(2)} s set` : ''].filter(Boolean).join(', '))), `${t}. Watch ${p.n}.`, () => watch(p.rows, t)),
+          return h('div', { class: 'mu-play' }, ui.clickable(h('div', { class: 'mu-go' }, h('strong', {}, h('span', { class: 'shirt b' }, p.num), h('span', {}, setName(p.type))), h('div', { class: 'sharebar' }, h('i', { style: { width: (p.n / F.of) * 70 + '%', background: VB.laneColor(VB.views.laneOf(p.rows)) } }), h('span', {}, `${p.n} of ${F.of}`)), h('small', { class: 'muted' }, [ui.count(p.kills, 'kill'), secs.length ? `${T.quantile(secs, 0.5).toFixed(2)} s set` : ''].filter(Boolean).join(', '))), `${t}. Watch ${p.n}.`, () => watch(p.rows, t)),
             best ? h('button', { type: 'button', class: 'btn small', onclick: () => VB.replay.openPlay(best.rows, t) }, 'Face it in 3D') : null);
         }));
       root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'What they run first'), ui.segmented([{ value: '', label: 'Every pass' }, { value: 'good', label: 'Good passes only' }], good ? 'good' : '', (v) => { good = !!v; VB.app.render(); }, 'Which passes')),
-        order.length ? h('div', { class: 'mu-cards' }, order.map(card)) : h('p', { class: 'muted' }, `No first-ball attacks by ${them.name} with a set type in your film.`),
+        VB.views.laneKey(), order.length ? h('div', { class: 'mu-cards' }, order.map(card)) : h('p', { class: 'muted' }, `No first-ball attacks by ${them.name} with a set type in your film.`),
         h('p', { class: 'muted small' }, 'Their first attack after passing a serve, by hitter and set. “Face it in 3D” plays every time they ran it, over and over, through the eyes of the player defending middle back. Pick another player in the 3D view. It is a reconstruction from the stats, not video.')));
     }
   };

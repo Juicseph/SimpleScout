@@ -86,14 +86,15 @@
     const cell = (t, d, label) => {
       const x = t && t.list.find((p) => p.m === d.m);
       if (!x) return h('td', {}, '–');
-      const td = h('td', { class: 'own' + (x.few ? ' few' : '') + (x.out ? ' out' : '') }, t.metric.fmt(x.v), h('small', {}, x.out ? (x.good ? 'better' : 'worse') : String(x.n)));
+      const tone = t.ranges && !x.few ? VB.tone.grade(((x.v - t.mean) / (x.hi - x.lo)) * 5.15, !t.metric.up) : ''; // the range is 99% wide
+      const td = h('td', { class: 'own' + (x.few ? ' few' : '') + (x.out ? ' out' : '') + (tone ? ' tone ' + tone : '') }, h('span', {}, t.metric.fmt(x.v)), h('small', {}, x.out ? (x.good ? 'better' : 'worse') : String(x.n)));
       ui.tip(td, () => tipFor(t, x));
       return ui.clickable(td, `${label}, ${t.metric.label} ${t.metric.fmt(x.v)} against ${versus(d.m)}. Watch.`, () => play(x.rows, `${label}: ${t.metric.label.toLowerCase()}, ${versus(d.m)}`));
     };
     const whole = (t, label) => ui.clickable(h('td', { class: 'own all' + (t.n < cfg.minN ? ' few' : '') }, t.metric.fmt(t.mean), h('small', {}, String(t.n))), `${label}, ${t.metric.label} ${t.metric.fmt(t.mean)} over all of them. Watch.`, () => play(t.rows, `${label}: ${t.metric.label.toLowerCase()}`));
     const table = (first, lines) => h('div', { class: 'tablewrap' }, h('table', { class: 'plain season' },
       h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, first), h('th', { scope: 'col' }, 'All'), heads().map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, lines)));
-    root.append(h('section', {}, h('h2', {}, 'Every match'), table(name(), tracks.map((t) => h('tr', {}, h('th', { scope: 'row' }, t.metric.label), whole(t, name()), data.map((d) => cell(t, d, name())))))));
+    root.append(h('section', {}, h('h2', {}, 'Every match'), table(name(), tracks.map((t) => h('tr', {}, h('th', { scope: 'row' }, t.metric.label), whole(t, name()), data.map((d) => cell(t, d, name()))))), many ? VB.views.toneKey('their own average') : ''));
 
     const forPlayers = Q.METRICS.filter((k) => k.player && data.some((d) => k.rows(d, null).length));
     if (!forPlayers.some((k) => k.key === sheet)) sheet = forPlayers[0].key;
@@ -102,6 +103,6 @@
     root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Every player'), h('span', { class: 'grow' }),
       ui.segmented(forPlayers.map((q) => ({ value: q.key, label: q.label.replace(', 0 to 3', '') })), sheet, (v) => { sheet = v; VB.app.render(); }, 'What to compare')),
       h('p', { class: 'muted' }, `The small number is how many ${k.of}. Gray means fewer than ${cfg.minN}.`),
-      table('Player', lines.map(({ n, t }) => h('tr', { class: n === who ? 'on' : '' }, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'linkbtn', onclick: () => { who = n; VB.app.render(); scrollTo(0, 0); } }, VB.app.who(n))), whole(t, VB.app.who(n)), data.map((d) => cell(t, d, VB.app.who(n))))))));
+      table('Player', lines.map(({ n, t }) => h('tr', { class: n === who ? 'on' : '' }, h('th', { scope: 'row' }, h('button', { type: 'button', class: 'linkbtn', onclick: () => { who = n; VB.app.render(); scrollTo(0, 0); } }, VB.views.named(VB.app.who(n)))), whole(t, VB.app.who(n)), data.map((d) => cell(t, d, VB.app.who(n))))))));
   };
 })();

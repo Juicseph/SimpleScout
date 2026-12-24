@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -624,4 +624,41 @@ test('a team that subs for its setter keeps the line-up it really used in each r
   const pts = VB.points.list(VB.touches.list(SAMPLE.matches[0], SAMPLE.rallies['sample-m1'], SAMPLE.attacks.filter((a) => a.matchId === 'sample-m1')), SAMPLE.matches[0].teamA);
   const S1 = MU.usual(pts);
   for (const r of MU.ORDER) assert.deepEqual(S1.by[r], MU.turnTo(S1.by[1], 1, r));
+});
+
+/* ---------- color ---------- */
+const TN = VB.tone;
+test('better and worse need more than a few swings', () => {
+  assert.equal(TN.rate(2, 3, 0.4), ''); // two of three says nothing yet
+  assert.equal(TN.rate(20, 30, 0.4), 'good2');
+  assert.equal(TN.rate(15, 30, 0.4), 'good1');
+  assert.equal(TN.rate(20, 30, 0.4, true), 'bad2'); // when less is better
+  assert.equal(TN.rate(4, 30, 0.4), 'bad2');
+  assert.deepEqual([TN.rate(0, 0, 0.4), TN.rate(1, 2, 0), TN.versus(0, 5, 0, 5)], ['', '', '']);
+  assert.equal(TN.versus(60, 100, 40, 100), 'good2');
+  assert.equal(TN.versus(6, 10, 4, 10), '');
+  assert.equal(TN.mean([3, 3, 2, 3, 3, 3, 2, 3, 3, 3], [1, 2, 3, 0, 2, 1, 3, 2, 1, 2]), 'good2');
+  assert.equal(TN.mean([3], [1, 2, 3, 0, 2, 1]), 'good1');
+  assert.equal(TN.mean([], [1, 2]), '');
+});
+
+test('any kit gives a page that can be read', () => {
+  const kits = [['#ffffff', '#c8102e'], ['#000000', '#ffffff'], ['#ffd100', '#1b1b1b'], ['#b8112b', '#13264f'], ['#f4f4f4', '#eeeeee'], ['#101820', '#0b1a2a'], ['#7ec8e3', '#ffffff'], ['bad', null]];
+  for (const [main, second] of kits) {
+    const c = TN.team({ main, second });
+    assert.ok(TN.contrast(c.band, c.ink) >= 4.5, `title on ${main}`);
+    assert.ok(TN.contrast(c.deep, '#f5f2ef') >= 4.5, `marks for ${main}: ${c.deep}`);
+    assert.ok(TN.contrast(c.band, c.stripe) >= 1.2, `stripe of ${main}`);
+    for (let t = 0; t <= 1; t += 0.02) { const bg = TN.shade(c.hue, t); assert.ok(TN.contrast(bg, TN.inkOn(bg)) >= 4.5, `number on ${bg}`); }
+  }
+  assert.ok(TN.team(null).band);
+});
+
+test('the same share is equally dark in every lane color, and darker means more', () => {
+  for (const t of [0.1, 0.4, 0.8]) {
+    const L = VB.LANES.map((l) => TN.toLch(TN.shade(l.color, t))[0]);
+    assert.ok(Math.max(...L) - Math.min(...L) < 0.02, `${t}: ${L}`);
+  }
+  for (const l of VB.LANES) { const L = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => TN.toLch(TN.shade(l.color, t))[0]); assert.ok(L.every((x, i) => !i || x < L[i - 1])); }
+  for (const hex of ['#009c82', '#1f5f9e', '#ffffff', '#000000']) assert.equal(TN.fromLch(TN.toLch(hex)), hex);
 });

@@ -25,7 +25,7 @@
     };
     const yb = half ? 0 : Math.max(-9, v.y0);
     const yt = Math.min(9, v.y1);
-    const svg = s('svg', { viewBox: `0 0 ${f1(W * u)} ${f1(H * u)}`, class: 'court', role: 'img', 'aria-label': label || 'Court', style: { 'max-width': px + 'px' } },
+    const svg = s('svg', { viewBox: `0 0 ${f1(W * u)} ${f1(H * u)}`, class: 'court' + (half ? ' half' : ''), role: 'img', 'aria-label': label || 'Court', style: { 'max-width': px + 'px' } },
       rect(0, yb, 9, yt, 'ct-floor'),
       yb < -3 ? line([0, -3], [9, -3], 'ct-line') : null,
       v.y1 > 3 ? line([0, 3], [9, 3], 'ct-line') : null,
@@ -131,14 +131,19 @@
   const hasRuns = (rows) => rows.some((r) => r.a.path.length > 1);
 
   const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
-  const RAMPS = { share: ['#efeae5', '#3a332f'], kill: ['#fbe6dc', '#b32d06'] };
-  const heat = (name, t) => mixHex(RAMPS[name][0], RAMPS[name][1], Math.max(0, Math.min(1, t)));
-  // White or near-black, whichever contrasts more with the fill.
-  function inkOn(hex) {
-    const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-    const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    return 1.05 / (L + 0.05) > (L + 0.05) / 0.06 ? '#ffffff' : '#1f1a17';
+  /*
+   * Shades: 'kill' is orange, a lane has its own color, and 'share', how often, is the color of the team on the page.
+   */
+  const KILL = ['#fde9df', '#b32d06'];
+  const made = new Map();
+  function heat(name, t) {
+    if (name === 'kill') return mixHex(KILL[0], KILL[1], Math.max(0, Math.min(1, t)));
+    const hue = name === 'share' ? VB.court.hue : VB.laneColor(name);
+    const k = hue + Math.round(Math.max(0, Math.min(1, t)) * 100);
+    if (!made.has(k)) made.set(k, VB.tone.shade(hue, t));
+    return made.get(k);
   }
+  const { inkOn } = VB.tone; // white or near-black, whichever reads better on the fill
 
   /*
    * Where the ball lands, by zone, drawn from the attacker's end. Zone numbers
@@ -304,5 +309,5 @@
     return h('span', {}, g, text);
   }), rows && !hasRuns(rows) ? null : h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-run' })), 'Approach'));
 
-  VB.court = { hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, zones, spots, heatmap, heatLegend, resultLegend, describe, routeTip, heat, inkOn, COLORS };
+  VB.court = { hue: '#3d5a80', hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, zones, spots, heatmap, heatLegend, resultLegend, describe, routeTip, heat, inkOn, COLORS };
 })();

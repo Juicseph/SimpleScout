@@ -7,7 +7,19 @@
   const ui_ = { zones: 9, metric: 'share', routes: 'all', f: {} };
 
   // Six headline numbers. Each one opens its clips.
-  VB.views.kpis = function kpis(rows, title, minN) {
+  const isKill = (r) => r.result === 'kill';
+  const isMiss = (r) => r.result === 'error' || r.result === 'blocked';
+  const worth = (r) => (isKill(r) ? 1 : isMiss(r) ? -1 : 0);
+  // Colors for hitting: kill rate and efficiency of some swings against others.
+  VB.views.hitTone = {
+    kill: (rs, base) => VB.tone.versus(rs.filter(isKill).length, rs.length, base.filter(isKill).length, base.length),
+    miss: (rs, base) => VB.tone.versus(rs.filter(isMiss).length, rs.length, base.filter(isMiss).length, base.length, true),
+    eff: (rs, base) => VB.tone.mean(rs.map(worth), base.map(worth)),
+  };
+
+  // base: the swings to compare with, such as the other side's.
+  VB.views.kpis = function kpis(rows, title, minN, base = []) {
+    const tone = VB.views.hitTone;
     const q = S.summary(rows);
     const off = rows.filter((r) => r.shotGroup === 'off');
     const shots = rows.filter((r) => r.shotGroup);
@@ -15,21 +27,17 @@
     const outSys = rows.filter((r) => r.pass != null && r.pass < 2);
     const [first, trans] = ['first', 'trans'].map((p) => rows.filter((r) => r.phase === p));
     const [qi, qo, qf, qt] = [inSys, outSys, first, trans].map(S.summary);
-    const flag = (n) => (n && n < minN ? h('em', { class: 'flag' }, 'small sample') : null);
     const items = [
-      ['Kill %', S.pct(q.killPct), `${q.k} of ${q.ta}`, rows.filter((r) => r.result === 'kill'), q.ta],
-      ['Hitting efficiency', S.eff(q.eff), `${q.k} K, ${q.errs} E, ${q.ta} att`, rows, q.ta],
-      ['Errors', S.pct(q.errPct), `${q.e} hit, ${q.b} blocked`, rows.filter((r) => r.result === 'error' || r.result === 'blocked'), q.ta],
-      ['First ball kill %', S.pct(qf.killPct), `${qf.k} of ${qf.ta}, eff ${S.eff(qf.eff)}`, first, qf.ta],
-      ['Transition kill %', S.pct(qt.killPct), `${qt.k} of ${qt.ta}, eff ${S.eff(qt.eff)}`, trans, qt.ta],
-      ['2–3 pass kill %', S.pct(qi.killPct), `${qi.k} of ${qi.ta}`, inSys, qi.ta],
-      ['0–1 pass kill %', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, outSys, qo.ta],
+      ['Kill %', S.pct(q.killPct), `${q.k} of ${q.ta}`, rows.filter(isKill), q.ta, tone.kill(rows, base)],
+      ['Hitting efficiency', S.eff(q.eff), `${q.k} K, ${q.errs} E, ${q.ta} att`, rows, q.ta, tone.eff(rows, base)],
+      ['Errors', S.pct(q.errPct), `${q.e} hit, ${q.b} blocked`, rows.filter(isMiss), q.ta, tone.miss(rows, base)],
+      ['First ball kill %', S.pct(qf.killPct), `${qf.k} of ${qf.ta}, eff ${S.eff(qf.eff)}`, first, qf.ta, tone.kill(first, base.filter((r) => r.phase === 'first'))],
+      ['Transition kill %', S.pct(qt.killPct), `${qt.k} of ${qt.ta}, eff ${S.eff(qt.eff)}`, trans, qt.ta, tone.kill(trans, base.filter((r) => r.phase === 'trans'))],
+      ['2–3 pass kill %', S.pct(qi.killPct), `${qi.k} of ${qi.ta}`, inSys, qi.ta, tone.kill(inSys, base.filter((r) => r.pass >= 2))],
+      ['0–1 pass kill %', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, outSys, qo.ta, tone.kill(outSys, base.filter((r) => r.pass != null && r.pass < 2))],
       ['Tips and rolls', S.pct(shots.length ? off.length / shots.length : null), `${off.length} of ${shots.length}`, off, shots.length],
     ];
-    return h('div', { class: 'kpis' }, items.map(([label, big, sub, rs, n]) => {
-      const el = h('div', { class: 'kpi' }, h('span', { class: 'kpi-label' }, label), h('strong', {}, big), h('span', { class: 'kpi-sub' }, sub, flag(n)));
-      return rs.length ? ui.clickable(el, `${label} ${big}. Watch ${rs.length} clips.`, () => VB.watch(rs, `${title}: ${label.toLowerCase()}`)) : el;
-    }));
+    return VB.views.numbers(items, (rs, t) => VB.watch(rs, `${title}: ${t}`), minN, '');
   };
 
   /*
@@ -86,28 +94,28 @@
 
     const nums = [...by].sort((a, b) => b[1].length - a[1].length);
     const posOf = (n) => { const p = team.roster.find((x) => x.num === n); return (p && p.pos) || (by.get(n)[0] || {}).pos || ''; };
-    const link = (href, label, n, on) => h('a', { href, class: on ? 'on' : '', 'aria-current': on ? 'page' : null }, h('span', {}, label), h('span', { class: 'n' }, String(n)));
+    const link = (href, label, n, on) => h('a', { href, class: on ? 'on' : '', 'aria-current': on ? 'page' : null }, h('span', {}, VB.views.named(label)), h('span', { class: 'n' }, String(n)));
     const side = h('nav', { class: 'sidelist', 'aria-label': 'Attackers' }, link('#/attackers', 'Everyone', all.length, !num),
       VB.POSITIONS.map((p) => {
         const mine = nums.filter(([n]) => posOf(n) === p.id);
-        return mine.length ? [h('h3', {}, p.plural), mine.map(([n, rs]) => link(`#/attackers/${n}`, VB.app.who(n), rs.length, n === num))] : null;
+        return mine.length ? [h('h3', { style: { '--lane': VB.posColor(p.id) }, class: 'laned' }, p.plural), mine.map(([n, rs]) => link(`#/attackers/${n}`, VB.app.who(n), rs.length, n === num))] : null;
       }),
       (() => { const rest = nums.filter(([n]) => !posOf(n)); return rest.length ? [h('h3', {}, 'No position'), rest.map(([n, rs]) => link(`#/attackers/${n}`, VB.app.who(n), rs.length, n === num))] : null; })());
     const main = h('div', { class: 'split-main' });
     root.append(h('div', { class: 'split' }, side, main));
 
-    const card = (rows, title, sub, open) => {
+    const card = (rows, title, sub, open, color) => {
       const q = S.summary(rows);
       const small = q.ta < cfg.minN;
-      const el = h('article', { class: 'rcard' }, h('div', { class: 'rcard-art' }, court.mini(rows, { px: 200, view: { x0: -1.8, x1: 10.8, y0: court.hasRuns(all) ? -8.4 : -4.8, y1: 10.6 } })),
-        h('div', { class: 'rcard-text' }, h('h3', {}, title), h('p', {}, sub),
-          h('p', { class: small ? 'dim' : '' }, h('b', {}, S.pct(q.killPct)), ' kill  ', h('b', {}, S.eff(q.eff)), ' eff'), small ? h('em', { class: 'flag' }, 'small sample') : null));
+      const el = h('article', { class: 'rcard', style: { '--lane': color } }, h('div', { class: 'rcard-art' }, court.mini(rows, { px: 200, view: { x0: -1.8, x1: 10.8, y0: court.hasRuns(all) ? -8.4 : -4.8, y1: 10.6 } })),
+        h('div', { class: 'rcard-text' }, h('h3', {}, VB.views.named(title)), h('p', {}, sub),
+          h('p', { class: small ? 'dim' : '' }, h('b', { class: small ? '' : VB.views.hitTone.kill(rows, all) }, S.pct(q.killPct)), ' kill  ', h('b', { class: small ? '' : VB.views.hitTone.eff(rows, all) }, S.eff(q.eff)), ' eff'), small ? h('em', { class: 'flag' }, 'small sample') : null));
       return ui.clickable(el, `${title}, ${sub}`, open);
     };
 
     if (!num) {
       main.append(h('div', { class: 'main-head' }, h('h2', {}, team.name), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Contact and landing of each attack. Trace runs in the film room to add approaches.')), court.resultLegend(all),
-        h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`)))));
+        h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`), VB.posColor(posOf(n))))), VB.views.toneKey(`${team.name}’s average`));
       return;
     }
 
@@ -133,13 +141,14 @@
       const shotRows = S.mix(rows, (r) => r.shot);
       const tells = S.attackerTells(all, num, title).filter((t) => t.z >= 1).slice(0, 4);
       const types = S.mix(rows, (r) => r.type);
+      const toned = (text, rs, f) => { const t = rs.length < cfg.minN ? '' : f(rs, rows); return h('td', { class: t ? 'tone ' + t : '' }, h('span', {}, text)); };
 
       ui.swap(body,
-        h('div', { class: 'main-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${(VB.byId(VB.POSITIONS, posOf(num)) || { name: '' }).name}, ${active ? `${rows.length} of ` : ''}${ui.count(base.length, 'attack')}`), VB.replay.testButton(rows, `Against ${title}`),
+        h('div', { class: 'main-head' }, h('h2', {}, VB.views.named(title)), VB.views.pos(posOf(num), (VB.byId(VB.POSITIONS, posOf(num)) || {}).name), h('span', { class: 'muted' }, `${active ? `${rows.length} of ` : ''}${ui.count(base.length, 'attack')}`), VB.replay.testButton(rows, `Against ${title}`),
           h('span', { class: 'grow' }), rows.length ? h('button', { type: 'button', class: 'btn', onclick: () => play(rows, 'all attacks') }, ui.icon('play', 14), 'Watch all') : null),
         h('div', { class: 'filters' }, defs.map(([k, label, opts]) => ui.select([{ value: '', label }, ...opts], ui_.f[k], (v) => { ui_.f[k] = v; paint(); }, { class: ui_.f[k] ? 'set' : '', 'aria-label': label })),
           active ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { ui_.f = {}; paint(); } }, 'Clear') : null),
-        VB.views.kpis(rows, title, cfg.minN),
+        VB.views.kpis(rows, title, cfg.minN, all.filter((r) => r.num !== num)), VB.views.toneKey('the rest of the team'),
         rows.length ? [
           h('div', { class: 'maps' },
             h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), traced.length < 2 ? null : ui.segmented([{ value: 'all', label: 'Every run' }, { value: 'avg', label: 'Average by set' }], ui_.routes, (v) => { ui_.routes = v; paint(); }, 'Route map detail')),
@@ -152,10 +161,10 @@
               court.hitChart(rows, { zones: ui_.zones, metric: ui_.metric, minN: cfg.minN, px: 360, onplay: play }),
               landed.length < cfg.minN && landed.length ? h('p', { class: 'muted small' }, `Counts, not percentages: only ${landed.length} attacks here.`) : null,
               h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Shot', 'Att', 'Share', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
-                h('tbody', {}, shotRows.map((m) => { const q = S.summary(m.rows); return ui.clickable(h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, VB.label(VB.SHOTS, m.id)), h('td', {}, String(m.n)), h('td', {}, S.pct(m.share)), h('td', {}, S.pct(q.killPct)), h('td', {}, S.eff(q.eff))), null, () => play(m.rows, VB.label(VB.SHOTS, m.id).toLowerCase())); }))))),
+                h('tbody', {}, shotRows.map((m) => { const q = S.summary(m.rows); return ui.clickable(h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, VB.label(VB.SHOTS, m.id)), h('td', {}, String(m.n)), h('td', {}, S.pct(m.share)), toned(S.pct(q.killPct), m.rows, VB.views.hitTone.kill), toned(S.eff(q.eff), m.rows, VB.views.hitTone.eff)), null, () => play(m.rows, VB.label(VB.SHOTS, m.id).toLowerCase())); }))))),
           whoPassed({ rows, title, play, minN: cfg.minN, passes: active ? 0 : T.passes(VB.app.touches().all).filter((r) => r.teamId === team.id && r.num === num).length }),
           tells.length ? h('section', {}, h('h3', {}, 'Strongest tells'), VB.views.tellList(tells, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : null,
-          h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, m.id, `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, m.id)))))]
+          h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, m.id, `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, m.id), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]
           : h('p', { class: 'blank-line' }, 'No attacks match these filters.'));
     }
     paint();

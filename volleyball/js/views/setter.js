@@ -40,7 +40,7 @@
       const box = l.id === 'back' ? { x: 0, y: 109, w: W, h: 80 } : { x: (i * W) / 3, y: 16, w: W / 3, h: 91 };
       const t = l.rows.length / top;
       const q = S.summary(l.rows);
-      const bg = court.heat('share', t * 0.9);
+      const bg = court.heat(l.id, t * 0.9);
       const ink = court.inkOn(bg);
       const g = s('g', { class: 'hz-cell' }, s('rect', { x: box.x + 1, y: box.y, width: box.w - 2, height: box.h, fill: bg, class: 'hz' }),
         s('text', { x: box.x + box.w / 2, y: box.y + box.h / 2 + 4, 'font-size': 26, fill: ink, class: 'hz-num' }, S.pct(l.rows.length / laned)),
@@ -56,10 +56,12 @@
     if (by === 'lane') cols = VB.LANES.map((l) => cols.find((c) => c.id === l.id)).filter(Boolean);
     const extra = cols.length > 9 ? cols.splice(8) : [];
 
-    const head = h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Sets'), cols.map((c) => h('th', { scope: 'col', class: 'col-name' }, nameOf(c.id))), extra.length ? h('th', { scope: 'col', class: 'col-name' }, 'Others') : null);
-    const cell = (label, name, hit, n) => {
+    const teamPos = (n) => { const p = team.roster.find((q) => q.num === n); return p && p.pos; };
+    const hue = { num: (id) => ({ OH: 'left', MB: 'middle', OPP: 'right', DS: 'back' }[teamPos(id)]) || 'none', type: (id) => VB.views.laneOf(rows.filter((r) => r.type === id)) || 'none', lane: (id) => id }[by];
+    const head = h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Sets'), cols.map((c) => h('th', { scope: 'col', class: 'col-name', style: { '--lane': VB.laneColor(hue(c.id)) } }, VB.views.named(nameOf(c.id)), by === 'num' ? VB.views.pos(teamPos(c.id)) : null)), extra.length ? h('th', { scope: 'col', class: 'col-name' }, 'Others') : null);
+    const cell = (label, name, hit, n, lane = 'none') => {
       const share = n ? hit.length / n : 0;
-      const bg = court.heat('share', share / 0.7);
+      const bg = court.heat(lane, share / 0.7);
       const td = h('td', { class: 'heat' }, h('span', { style: hit.length ? { background: bg, color: court.inkOn(bg) } : null }, hit.length ? (n >= cfg.minN ? S.pct(share) : String(hit.length)) : '·'));
       if (!hit.length) return td;
       const q = S.summary(hit);
@@ -70,21 +72,22 @@
       lines.filter(([, rs]) => rs.length).map(([label, rs]) => {
         const known = rs.filter((r) => keyOf(r) != null);
         return h('tr', { class: known.length < cfg.minN ? 'small-n' : '' }, ui.clickable(h('th', { scope: 'row' }, label), `${label}. Watch ${rs.length}.`, () => play(rs, label.toLowerCase())), h('td', {}, String(known.length)),
-          cols.map((c) => cell(label, nameOf(c.id), known.filter((r) => keyOf(r) === c.id), known.length)),
+          cols.map((c) => cell(label, nameOf(c.id), known.filter((r) => keyOf(r) === c.id), known.length, hue(c.id))),
           extra.length ? cell(label, 'Others', known.filter((r) => extra.some((x) => x.id === keyOf(r))), known.length) : null);
       })));
 
+    const toned = (text, rs, f) => { const t = rs.length < cfg.minN ? '' : f(rs, rows); return h('td', { class: t ? 'tone ' + t : '' }, h('span', {}, text)); };
     // Setters side by side: same lanes, one row each.
     const compare = !only && main.length > 1 ? h('section', {}, h('h2', {}, 'Setter by setter'),
       h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' },
-        h('thead', {}, h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Sets'), VB.LANES.map((l) => h('th', { scope: 'col', class: 'col-name' }, l.label)), ['Off first ball', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
+        h('thead', {}, h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Sets'), VB.LANES.map((l) => h('th', { scope: 'col', class: 'col-name', style: { '--lane': l.color } }, l.label)), ['Off first ball', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
         h('tbody', {}, [...main.map((m) => [VB.app.who(m.id), m.rows]), others.length ? ['Anyone else', others] : null].filter(Boolean).map(([label, rs]) => {
           const known = rs.filter((r) => r.lane);
           const q = S.summary(rs);
-          return h('tr', { class: rs.length < cfg.minN ? 'small-n' : '' }, ui.clickable(h('th', { scope: 'row' }, label), `${label}. Watch ${rs.length}.`, () => play(rs, `set by ${label}`)), h('td', {}, String(rs.length)),
-            VB.LANES.map((l) => cell(`Set by ${label}`, l.label, known.filter((r) => r.lane === l.id), known.length)),
+          return h('tr', { class: rs.length < cfg.minN ? 'small-n' : '' }, ui.clickable(h('th', { scope: 'row' }, VB.views.named(label)), `${label}. Watch ${rs.length}.`, () => play(rs, `set by ${label}`)), h('td', {}, String(rs.length)),
+            VB.LANES.map((l) => cell(`Set by ${label}`, l.label, known.filter((r) => r.lane === l.id), known.length, l.id)),
             h('td', {}, S.pct(rs.length ? rs.filter((r) => r.phase === 'first').length / rs.length : null)),
-            h('td', {}, S.pct(q.killPct)), h('td', {}, S.eff(q.eff)));
+            toned(S.pct(q.killPct), rs, VB.views.hitTone.kill), toned(S.eff(q.eff), rs, VB.views.hitTone.eff));
         })))),
       h('p', { class: 'muted small' }, 'Kill % and efficiency are the hitters\' on that setter\'s sets.')) : '';
 
@@ -109,6 +112,6 @@
       top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),
-        h('p', { class: 'muted small' }, `Share of sets in each row. Rows with fewer than ${cfg.minN} sets are faded and show counts.`)));
+        VB.views.laneKey(), h('p', { class: 'muted small' }, `Share of sets in each row. The color is where the player or set usually hits, and darker is more. Rows with fewer than ${cfg.minN} sets are faded and show counts.`)));
   };
 })();

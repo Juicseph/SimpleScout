@@ -42,6 +42,8 @@
     const types = store.settings().setTypes;
     return scopeMatches().flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, types)).filter((r) => r.teamId === scope.teamId);
   }
+  // Attacks by the teams this one faced, in the chosen film.
+  const against = () => scopeMatches().flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, store.settings().setTypes)).filter((r) => r.teamId !== scope.teamId);
   // The same for any team, over all the film it is in.
   const matchesWith = (teamId) => store.matchesOf(scope.wsId).filter((m) => m.teamA === teamId || m.teamB === teamId);
   const rowsOf = (teamId) => matchesWith(teamId).flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, store.settings().setTypes)).filter((r) => r.teamId === teamId);
@@ -124,6 +126,16 @@
     }
   }
 
+  // A report wears the colors of the team it is about.
+  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'season', 'report'];
+  function wear(el, t, against) {
+    const c = VB.tone.team(t.colors);
+    const d = against && VB.tone.team(against.colors);
+    VB.court.hue = c.hue;
+    el.classList.add('team');
+    for (const [k, v] of Object.entries({ team: c.band, 'team-ink': c.ink, 'team-2': c.stripe, 'team-deep': c.deep, 'team-tint': c.tint, 'team-b': d ? d.band : c.band, 'team-b-ink': d ? d.ink : c.ink, 'team-b-2': d ? d.stripe : c.stripe, 'team-2-ink': VB.tone.inkOn(c.stripe), 'team-b-2-ink': VB.tone.inkOn(d ? d.stripe : c.stripe) })) el.style.setProperty('--' + k, v);
+  }
+
   function render() {
     if (leave) { leave(); leave = null; }
     ui.hideTip();
@@ -138,6 +150,7 @@
       return;
     }
     const main = h('main', { class: 'page ' + page });
+    if (REPORTS.includes(page) && team()) wear(main, team());
     const inRoom = page === 'room';
     const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
       h('nav', { 'aria-label': 'Main' }, NAV.map(([id, label]) => h('a', { href: '#/' + id, class: page === id ? 'on' : '', 'aria-current': page === id ? 'page' : null }, label))),
@@ -156,7 +169,7 @@
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
   VB.pages = ['film', 'room', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'season', 'report', 'reels'];
-  VB.app = { ws, team, go, render, setScope, rows, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches };
+  VB.app = { ws, team, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches };
 
   store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };

@@ -3,29 +3,44 @@
   const VB = window.VB;
   const { h, ui } = VB;
 
-  // items: [label, value, note, rows to play, sample size]
-  VB.views.numbers = function numbers(items, play, minN) {
-    return h('div', { class: 'kpis n5' }, items.map(([label, value, sub, rows, n]) => {
-      const el = h('div', { class: 'kpi' }, h('span', { class: 'kpi-label' }, label), h('strong', {}, value),
-        h('span', { class: 'kpi-sub' }, sub, n != null && n < minN ? h('em', { class: 'flag' }, 'small sample') : null));
+  // items: [label, value, note, rows to play, sample size, tone]. A tone is what VB.tone says: good1, good2, bad1, bad2 or nothing; or 'lane:left' and so on.
+  VB.views.numbers = function numbers(items, play, minN, cls = 'n5') {
+    return h('div', { class: 'kpis ' + cls }, items.map(([label, value, sub, rows, n, tone]) => {
+      const few = n != null && n < minN;
+      const lane = /^lane:/.test(tone || '') && VB.laneColor(tone.slice(5));
+      const el = h('div', { class: 'kpi' + (lane ? ' laned' : tone && !few ? ' ' + tone : ''), style: lane ? { '--lane': lane } : null }, h('span', { class: 'kpi-label' }, label), h('strong', {}, value),
+        h('span', { class: 'kpi-sub' }, sub, few ? h('em', { class: 'flag' }, 'small sample') : null));
       return rows && rows.length ? ui.clickable(el, `${label} ${value}. Watch.`, () => play(rows, label.toLowerCase())) : el;
     }));
   };
+  // What the blue and the red stand for here.
+  VB.views.toneKey = (than) => h('p', { class: 'tonekey' }, h('span', {}, h('i', { class: 'good1' }), h('i', { class: 'good2' }), `Better than ${than}`), h('span', {}, h('i', { class: 'bad1' }), h('i', { class: 'bad2' }), 'Worse'), h('span', { class: 'muted' }, 'The stronger the color, the less likely it is luck. No color: too close to call.'));
+
+  // "#7 M. Reyes" as a shirt number and a name. other: not on the team this page is about.
+  VB.views.named = function named(label, other) {
+    const m = typeof label === 'string' && /^#(\d+)(?:\s+(.*))?$/.exec(label);
+    return m ? [h('span', { class: 'shirt' + (other ? ' other' : '') }, h('span', { class: 'sr' }, '#'), m[1]), m[2] ? [' ', h('span', { class: 'shirt-name' }, m[2])] : null] : label;
+  };
+  VB.views.pos = (pos, text) => (pos ? h('span', { class: 'pos-tag', style: { '--lane': VB.posColor(pos) } }, text || VB.label(VB.POSITIONS, pos) || pos) : null);
+  // The lane these swings share, if nearly all of them do.
+  VB.views.laneOf = (rows) => { const [top] = VB.stats.mix(rows, (r) => r.lane || null); return top && top.n >= rows.length * 0.8 ? top.id : null; };
+  VB.views.laneKey = () => h('div', { class: 'legend' }, VB.LANES.map((l) => h('span', {}, h('i', { class: 'sw', style: { background: l.color } }), l.label)));
 
   /*
-   * cols: column names after the first. lines: { label, hint, n, rows, cells }, where a cell is text,
-   * an element, or { text, rows, say } to play its own clips.
+   * cols: column names after the first. lines: { label, hint, n, rows, cells, other, dot }, where a cell is text,
+   * an element, or { text, rows, say, tone } to play its own clips. dot: a color to put before the label.
    */
   VB.views.sheet = function sheet(first, cols, lines, play, minN, cls = '') {
     const cell = (c, line) => {
       if (c == null || typeof c !== 'object' || c.nodeType) return h('td', { class: c && c.nodeType ? 'mixcol' : null }, c == null ? '–' : c);
-      const td = h('td', { class: 'own' }, c.text);
+      const tone = c.tone && !(line.n < minN) ? ' tone ' + c.tone : '';
+      const td = h('td', { class: (c.rows ? 'own' : '') + tone }, tone ? h('span', {}, c.text) : c.text);
       return c.rows && c.rows.length ? ui.clickable(td, `${line.label}, ${c.say}. Watch ${c.rows.length}.`, () => play(c.rows, `${line.label}, ${c.say}`)) : td;
     };
     return h('div', { class: 'tablewrap' }, h('table', { class: 'plain ' + cls },
       h('thead', {}, h('tr', {}, h('th', {}, first), cols.map((c) => h('th', { scope: 'col' }, c)))),
       h('tbody', {}, lines.map((l) => {
-        const tr = h('tr', { class: l.n < minN ? 'small-n' : '' }, h('th', { scope: 'row' }, l.label, l.hint ? h('small', {}, l.hint) : null), l.cells.map((c) => cell(c, l)));
+        const tr = h('tr', { class: l.n < minN ? 'small-n' : '' }, h('th', { scope: 'row' }, l.dot ? h('i', { class: 'sw', style: { background: l.dot } }) : null, VB.views.named(l.label, l.other), l.hint ? h('small', {}, l.hint) : null), l.cells.map((c) => cell(c, l)));
         return l.rows && l.rows.length ? ui.clickable(tr, `${l.label}, ${l.rows.length}. Watch.`, () => play(l.rows, l.label)) : tr;
       }))));
   };

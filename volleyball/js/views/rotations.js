@@ -33,16 +33,20 @@
 
     root.append(h('p', { class: 'lede' }, `${all.length} rallies, ${total.won} won and ${total.lost} lost.${VB.views.leftOut(got.without)} Click any number or bar to watch those rallies.`),
       VB.views.numbers([
-        ['Side-out', S.pct(total.sideOut), `won ${won(total.receive).length} of ${total.receive.length} receiving`, won(total.receive), total.receive.length],
-        ['Points on serve', S.pct(total.scoring), `won ${won(total.serve).length} of ${total.serve.length} serving`, won(total.serve), total.serve.length],
-        ['Best rotation', String(best.n), `${net(best.net)} over ${best.rows.length} rallies`, best.rows, best.rows.length],
-        ['Weakest rotation', String(worst.n), `${net(worst.net)} over ${worst.rows.length} rallies`, worst.rows, worst.rows.length],
+        ['Side-out', S.pct(total.sideOut), `won ${won(total.receive).length} of ${total.receive.length} receiving`, won(total.receive), total.receive.length, VB.tone.versus(won(total.receive).length, total.receive.length, lost(total.serve).length, total.serve.length)],
+        ['Points on serve', S.pct(total.scoring), `won ${won(total.serve).length} of ${total.serve.length} serving`, won(total.serve), total.serve.length, VB.tone.versus(won(total.serve).length, total.serve.length, lost(total.receive).length, total.receive.length)],
+        ['Best rotation', String(best.n), `${net(best.net)} over ${best.rows.length} rallies`, best.rows, best.rows.length, VB.tone.rate(best.won, best.rows.length, total.won / all.length)],
+        ['Weakest rotation', String(worst.n), `${net(worst.net)} over ${worst.rows.length} rallies`, worst.rows, worst.rows.length, VB.tone.rate(worst.won, worst.rows.length, total.won / all.length)],
         ['Longest run given up', runs.length ? String(runs[0].rows.length) : 'None', runs.length ? `rotation ${runs[0].rot}, set ${runs[0].set}, ${score(runs[0])}` : 'never 3 in a row', runs.length ? runs[0].rows : null, null],
-      ], play, cfg.minN));
+      ], play, cfg.minN), VB.views.toneKey('the teams they faced, or for a rotation, their own average'));
+
+    const graded = passes.filter((r) => r.pass != null);
+    rots.forEach((x) => { x.got = graded.filter((r) => r.rot === x.n); });
+    const toned = (text, n, t) => h('td', { class: t && n >= cfg.minN ? 'tone ' + t : '' }, h('span', {}, text));
 
     /* All six side by side. The thin line is the team's own average. */
     const bar = (v, rows, avg, say) => {
-      const td = h('td', { class: 'rb' + (rows.length < cfg.minN ? ' few' : '') }, h('div', { class: 'rb-in' }, h('span', { class: 'rb-track' }, h('i', { style: { width: (v || 0) * 100 + '%' } }), avg == null ? null : h('b', { style: { left: avg * 100 + '%' } })),
+      const td = h('td', { class: 'rb' + (rows.length < cfg.minN ? ' few' : '') }, h('div', { class: 'rb-in' }, h('span', { class: 'rb-track' }, h('i', { class: rows.length < cfg.minN ? '' : VB.tone.rate(won(rows).length, rows.length, avg), style: { width: (v || 0) * 100 + '%' } }), avg == null ? null : h('b', { style: { left: avg * 100 + '%' } })),
         h('span', { class: 'rb-num' }, rows.length ? S.pct(v) : '–'), h('span', { class: 'rb-n' }, rows.length ? `${won(rows).length} of ${rows.length}` : '')));
       if (!rows.length) return td;
       ui.tip(td, () => [h('strong', {}, `${say}: ${S.pct(v)}`), h('div', {}, `${won(rows).length} won, ${lost(rows).length} lost`), h('div', {}, `All six rotations: ${S.pct(avg)}`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
@@ -50,7 +54,7 @@
     };
     const most = Math.max(...rots.map((x) => Math.abs(x.net)), 1);
     const netBar = (x) => {
-      const td = h('td', { class: 'rb net' + (x.rows.length < cfg.minN ? ' few' : '') }, h('div', { class: 'rb-in' }, h('span', { class: 'rb-track two' }, h('i', { class: x.net < 0 ? 'minus' : 'plus', style: { width: (Math.abs(x.net) / most) * 50 + '%', [x.net < 0 ? 'right' : 'left']: '50%' } })), h('span', { class: 'rb-num' }, net(x.net))));
+      const td = h('td', { class: 'rb net' + (x.rows.length < cfg.minN ? ' few' : '') }, h('div', { class: 'rb-in' }, h('span', { class: 'rb-track two' }, h('i', { class: x.net < 0 ? 'bad2' : 'good2', style: { width: (Math.abs(x.net) / most) * 50 + '%', [x.net < 0 ? 'right' : 'left']: '50%' } })), h('span', { class: 'rb-num' }, net(x.net))));
       ui.tip(td, () => [h('strong', {}, `Rotation ${x.n}: ${net(x.net)}`), h('div', {}, `${x.won} points won, ${x.lost} lost`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
       return ui.clickable(td, `Rotation ${x.n}, ${x.won} won and ${x.lost} lost. Watch.`, () => play(x.rows, `rotation ${x.n}`));
     };
@@ -58,8 +62,8 @@
       h('thead', {}, h('tr', {}, h('th', {}, 'Rotation'), ['Pass', 'Side-out', 'First-swing kill', 'Points on serve', 'Points won minus lost'].map((c, i) => h('th', { scope: 'col', class: i === 1 || i > 2 ? 'rb' : null }, c)))),
       h('tbody', {}, rots.map((x) => h('tr', { class: x.n === pick ? 'on' : '' },
         h('th', { scope: 'row' }, h('button', { type: 'button', class: 'linkbtn', 'aria-pressed': String(x.n === pick), onclick: () => { pick = x.n; VB.app.render(); } }, `Rotation ${x.n}`)),
-        h('td', {}, VB.views.avg(x.pass)), bar(x.sideOut, x.receive, total.sideOut, `Rotation ${x.n} receiving`),
-        h('td', {}, x.receive.length ? `${S.pct(x.first)}` : '–'), bar(x.scoring, x.serve, total.scoring, `Rotation ${x.n} serving`), netBar(x)))))),
+        toned(VB.views.avg(x.pass), x.got.length, VB.tone.mean(x.got.map((r) => r.pass), graded.map((r) => r.pass))), bar(x.sideOut, x.receive, total.sideOut, `Rotation ${x.n} receiving`),
+        toned(x.receive.length ? S.pct(x.first) : '–', x.receive.length, VB.tone.rate(Math.round(x.first * x.receive.length), x.receive.length, total.first)), bar(x.scoring, x.serve, total.scoring, `Rotation ${x.n} serving`), netBar(x)))))),
     h('p', { class: 'muted small' }, `The rotation is the position the setter is in, as the stats file marks it. The thin line on each bar is the average of all six. Pass is out of 3. Faded bars have fewer than ${cfg.minN} rallies.`)));
 
     /* One rotation up close */
@@ -83,11 +87,11 @@
       h('section', {}, h('h3', {}, 'Who swings at the first ball'), attacks.length ? VB.views.sheet('Hitter', ['Swings', 'Share', 'Kill %', 'Eff', 'Most used set'], S.mix(attacks, (r) => r.num || null).map((m) => {
         const q = S.summary(m.rows);
         const [set] = S.mix(m.rows, (r) => r.type || null);
-        return { label: VB.app.who(m.id), n: q.ta, rows: m.rows, cells: [String(m.n), S.pct(m.n / attacks.length), S.pct(q.killPct), S.eff(q.eff), set ? { text: `${set.id} (${set.n})`, rows: set.rows, say: set.id } : '–'] };
+        return { label: VB.app.who(m.id), n: q.ta, rows: m.rows, cells: [String(m.n), S.pct(m.n / attacks.length), { text: S.pct(q.killPct), tone: VB.views.hitTone.kill(m.rows, attacks) }, { text: S.eff(q.eff), tone: VB.views.hitTone.eff(m.rows, attacks) }, set ? { text: `${set.id} (${set.n})`, rows: set.rows, say: set.id } : '–'] };
       }), (rs, t) => play(rs, `${name} first ball, ${t}`), cfg.minN) : h('p', { class: 'muted small' }, 'No first-ball swings in this film.')),
       h('section', {}, h('h3', {}, 'Who serves'), x.serve.length ? VB.views.sheet('Server', ['Serves', 'Points won', 'Aces', 'Errors'], S.mix(x.serve, (r) => r.server).map((m) => {
         const [aces, errs] = [m.rows.filter((r) => r.end === 'won-ace'), m.rows.filter((r) => !r.won && r.R.hits.length === 1)];
-        return { label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [String(m.n), { text: `${S.pct(won(m.rows).length / m.n)} (${won(m.rows).length})`, rows: won(m.rows), say: 'points won' }, { text: String(aces.length), rows: aces, say: 'aces' }, { text: String(errs.length), rows: errs, say: 'errors' }] };
+        return { label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [String(m.n), { text: `${S.pct(won(m.rows).length / m.n)} (${won(m.rows).length})`, rows: won(m.rows), say: 'points won', tone: VB.tone.rate(won(m.rows).length, m.n, total.scoring) }, { text: String(aces.length), rows: aces, say: 'aces' }, { text: String(errs.length), rows: errs, say: 'errors' }] };
       }), (rs, t) => play(rs, `${name} serving, ${t}`), cfg.minN) : h('p', { class: 'muted small' }, 'None in this film.'))),
     h('p', { class: 'muted small' }, mine.length ? `Gave up 3 or more in a row ${mine.length === 1 ? 'once' : mine.length + ' times'} in this rotation.` : 'Never gave up 3 in a row in this rotation.')));
 
