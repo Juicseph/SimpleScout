@@ -1576,7 +1576,7 @@ async function main() {
       e.preventDefault();
       return void parent.postMessage({ type: 'side-out-3d', do: 'key', key: e.key, shift: e.shiftKey }, '*');
     }
-    if ($('#about').open || F_.open || e.ctrlKey || e.metaKey || e.altKey || !D) return;
+    if ($('#about').open || $('#photo').open || F_.open || e.ctrlKey || e.metaKey || e.altKey || !D) return;
     const k = e.key;
     const cams = Object.keys(SHOTS).filter((k) => !SHOTS[k].hidden);
     if (ink.busy) {
@@ -1621,6 +1621,64 @@ async function main() {
   addEventListener('resize', () => D && marks());
   addEventListener('message', (e) => {
     if (inside && e.source === window.parent && e.data && e.data.type === 'side-out-3d' && e.data.go !== undefined) open(e.data.go, e.data.at).then(() => play(true));
+  });
+
+  // A game controller, read by the app around this page (js/pad.js) and passed on.
+  let squeezed = null;
+  function pad({ x, y, rx, ry, lt, rt, dt, hit }) {
+    if (!D || $('#photo').open || ink.busy) return;
+    const cams = Object.keys(SHOTS).filter((k) => !SHOTS[k].hidden);
+    const swing = Math.abs(x) >= Math.abs(y) ? x : 0;
+    if (swing) {
+      play(false);
+      seek(t + swing * Math.abs(swing) * 2.4 * dt);
+    }
+    if (rx || ry || (!swing && y)) {
+      if (shot !== 'free') {
+        toFree();
+        setShot('free');
+      }
+      const off = cam.position.clone().sub(orbit.target);
+      const s = new THREE.Spherical().setFromVector3(off);
+      s.theta -= rx * 2.1 * dt;
+      s.phi = clamp(s.phi + ry * 1.3 * dt, 0.12, orbit.maxPolarAngle);
+      if (!swing) s.radius = clamp(s.radius * (1 + y * 1.4 * dt), orbit.minDistance, orbit.maxDistance);
+      cam.position.copy(orbit.target).add(off.setFromSpherical(s));
+      dirty = true;
+    }
+    if (lt || rt) {
+      if (!squeezed) {
+        squeezed = { rate, playing };
+        play(true);
+      }
+      rate = lt >= rt ? Math.max(0.1, 1 - 0.9 * lt) : 1 + 2 * rt;
+    } else if (squeezed) {
+      rate = squeezed.rate;
+      if (!squeezed.playing) play(false);
+      squeezed = null;
+    }
+    for (const k of hit) {
+      if (k === 'a' || k === 'x') play(!playing);
+      if (k === 'lb') $('#prev').click();
+      if (k === 'rb') $('#next').click();
+      if (k === 'left' || k === 'right') {
+        play(false);
+        seek(t + (k === 'right' ? 1 : -1) / 30);
+      }
+      if (k === 'up' || k === 'down') {
+        const i = cams.indexOf(shot);
+        document.querySelector(`[data-cam="${cams[(i + (k === 'down' ? 1 : -1) + cams.length) % cams.length]}"]`).click();
+      }
+      if (k === 'b') {
+        if ($('#about').open) $('#about').close();
+        else if (!$('#list').hidden) panel(false);
+        else if (moving) move(false);
+        else $('#close').click();
+      }
+    }
+  }
+  addEventListener('message', (e) => {
+    if (inside && e.source === window.parent && e.data && e.data.type === 'side-out-3d' && e.data.pad) pad(e.data.pad);
   });
 
   setShot(SHOTS[HASH.cam] ? HASH.cam : M.drawn && M.drawn.serves ? 'end' : 'tv');

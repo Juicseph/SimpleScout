@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck or folder
+ *   node volleyball/test/pages.cjs reels     one part: rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d or cards
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -389,9 +389,225 @@ async function folder(b) {
   server.close();
 }
 
+// Wristband cards: filled from film, changed by the coach, and printed at the size asked for.
+async function cards(b) {
+  const p = await open(b, '#/cards');
+  await p.waitForSelector('.wc');
+  const say = () => p.evaluate(() => [...document.querySelectorAll('.wb-band .wc-calls li')].map((x) => x.querySelector('b').textContent + ' ' + x.querySelector('span').textContent));
+  const first = await say();
+  eq(first.slice(0, 3), ['1 #15 in 6', '2 #1 in 5', '3 Deep 1'], 'the card starts with the passers to serve at, then the zones');
+  ok(first.some((x) => /^11 .+ to #\d+$/.test(x)), 'and plays start at 11', first);
+  const best = await p.evaluate(() => { const M = VB.matchup; const t = [...VB.store.data.teams.values()].find((x) => x.name === 'Copper Valley'); return M.serveAt(M.passers(VB.touches.passes(VB.app.touchesOf(t.id).filter((r) => r.teamId === t.id))), 1).best.num; });
+  eq(best, '15', 'the same passer as on the Matchup page');
+  await p.locator('.wb-list tr', { hasText: 'passes' }).first().locator('.clickable, [role=button]').first().click();
+  await p.waitForSelector('dialog.watch');
+  console.log('ok  what is behind a call plays its clips');
+  await p.keyboard.press('Escape');
+
+  // The playbook, the coach's words, another number, and mixed-up numbers.
+  await p.locator('.wb-zones button', { hasText: '9' }).click();
+  await p.getByLabel('Your own call').fill('Double the left side');
+  await button(p, 'Add').click();
+  await p.getByLabel('Number for Double the left side').fill('1');
+  await p.keyboard.press('Tab');
+  await p.waitForFunction(() => /^1Double the left side/.test(document.querySelector('.wb-band li').textContent));
+  const now = await say();
+  eq([now.length, now.filter((x) => / #15 in 6$/.test(x))[0].split(' ')[0] !== '1'], [first.length + 2, true], 'a number typed over another trades places with it');
+  await p.getByLabel('Words for 2', { exact: true }).fill('Short on 1');
+  await p.keyboard.press('Tab');
+  ok(await p.locator('.wb-adds .chip.on', { hasText: '#1 in 5' }).count(), 'a call the coach reworded is still that call');
+  await button(p, 'Mix up the numbers').click();
+  const mix = await say();
+  eq(mix.filter((x) => now.includes(x) && !/Short on 1/.test(x)), [], 'mixed up, no call keeps its number');
+  await p.reload();
+  await p.waitForSelector('.wc');
+  eq(await say(), mix, 'and it is kept');
+
+  // On paper.
+  await p.evaluate(() => { window.print = () => { window.printed = document.querySelector('.wb-paper').dataset.print; }; });
+  await p.getByLabel('Copies').fill('5');
+  await p.keyboard.press('Tab');
+  await button(p, 'Print the cards').click();
+  await p.waitForFunction(() => window.printed === 'cards');
+  await p.emulateMedia({ media: 'print' });
+  const page = () => p.evaluate(() => ({ cards: [...document.querySelectorAll('.wb-paper .wc')].map((x) => x.getBoundingClientRect()).filter((r) => r.width).map((r) => [+(r.width / 96).toFixed(2), +(r.height / 96).toFixed(2)]), sheet: document.querySelector('.wb-sheet').getBoundingClientRect().height > 0, rest: document.querySelector('.wb-main').getBoundingClientRect().height, cut: [...document.querySelectorAll('.wb-paper .wc-calls li')].filter((x) => x.scrollWidth > x.clientWidth + 1).length }));
+  eq(await page(), { cards: Array(5).fill([4.25, 2.5]), sheet: false, rest: 0, cut: 0 }, 'five cards, each 4.25 by 2.5 inches, with nothing cut off');
+  await p.emulateMedia({ media: 'screen' });
+  await button(p, 'Print your call sheet').click();
+  await p.waitForFunction(() => window.printed === 'sheet');
+  await p.emulateMedia({ media: 'print' });
+  const s = await page();
+  ok(s.sheet && !s.cards.length && (await p.locator('.wb-sheet tbody tr').count()) === 6, 'the call sheet prints alone, with a call for each of their rotations');
+  await p.emulateMedia({ media: 'screen' });
+  const back = await p.evaluate(async () => { const file = VB.store.backup(); await VB.store.setKV('cards', {}); await VB.store.restore(JSON.parse(JSON.stringify(file))); return Object.values(VB.store.kv.cards.pairs)[0].calls.length; });
+  eq(back, mix.length, 'a backup carries the cards');
+  await p.close();
+}
+
+// A made-up controller: the same shape the browser gives, moved by the test.
+const PAD = () => {
+  const g = { id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  let on = false;
+  navigator.getGamepads = () => (on ? [g] : [null]);
+  window.padOn = (id) => { on = true; if (id) g.id = id; dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: g })); };
+  const frame = () => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go)));
+  const B = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu: 9, up: 12, down: 13, left: 14, right: 15 };
+  window.padDown = (k, v = 1) => { g.buttons[B[k]] = { pressed: v > 0.5, value: v }; return frame(); };
+  window.padTap = async (k) => { await padDown(k, 1); await padDown(k, 0); await frame(); };
+  window.padStick = (i, v) => { g.axes[i] = v; return frame(); };
+};
+async function pad(b) {
+  const p = await open(b, '#/film');
+  await p.evaluate(PAD);
+  await p.evaluate(() => { location.hash = '#/room/sample-m1'; });
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  await p.evaluate(() => padOn());
+  ok(/Controller on.*Choose.*Tag this contact/.test(await p.locator('.pad-bar').textContent()), 'plugging one in says so, with what the buttons do');
+  const v = (q) => p.evaluate((x) => { const e = document.querySelector('.room video'); return x === 'all' ? [e.paused, e.playbackRate, e.currentTime] : e[x]; }, q);
+  const tap = (k) => p.evaluate((x) => padTap(x), k);
+
+  await p.evaluate(() => { const e = document.querySelector('.room video'); e.pause(); e.currentTime = 60; });
+  await p.waitForTimeout(200);
+  await p.evaluate(() => padStick(0, -1));
+  await p.waitForFunction(() => document.querySelector('.room video').currentTime < 57);
+  await p.evaluate(() => padStick(0, 0));
+  ok((await v('paused')) && (await v('playbackRate')) === 1, 'the left stick goes back through the film, and leaves it paused');
+  const t0 = await v('currentTime');
+  await p.evaluate(() => padStick(0, 0.3));
+  await p.waitForTimeout(500);
+  await p.evaluate(() => padStick(0, 0));
+  const moved = (await v('currentTime')) - t0;
+  ok(moved > 0.05 && moved < 0.25, 'a light push goes frame by frame', moved);
+  await p.evaluate(() => padDown('lt', 0.8));
+  const slow = await v('all');
+  await p.evaluate(() => padDown('lt', 0));
+  ok(!slow[0] && Math.abs(slow[1] - 0.28) < 0.01, 'the left trigger plays in slow motion', slow);
+  eq((await v('all')).slice(0, 2), [true, 1], 'and letting go stops there');
+  await tap('x');
+  ok(!(await v('paused')), 'X plays');
+
+  // A whole attack without touching the keyboard.
+  const n0 = await p.evaluate(() => VB.store.attacksOf('sample-m1').length);
+  await tap('y');
+  await p.waitForFunction(() => document.querySelector('.field.active') && document.querySelector('.field.active').contains(document.activeElement));
+  console.log('ok  Y starts an attack at this moment, with the first question highlighted');
+  const label = () => p.evaluate(() => document.querySelector('.field.active')?.getAttribute('aria-label') || (document.querySelector('.courtbox.active') ? 'Court' : null));
+  const asked = [];
+  for (let i = 0; i < 12; i++) {
+    const q = await label();
+    if (!q) break;
+    asked.push(q);
+    if (q === 'Court') {
+      ok(await p.evaluate(() => { const [d, c] = ['.pad-dot', '.courtbox.active svg'].map((x) => document.querySelector(x).getBoundingClientRect()); return d.left > c.left && d.right < c.right && d.top > c.top && d.bottom < c.bottom; }), 'at the court question a pointer waits on the court');
+      const box = await p.locator('.courtbox svg').boundingBox();
+      for (const [x, y] of [[0.3, 0.92], [0.35, 0.58], [0.7, 0.15]]) {
+        const to = [box.x + box.width * x, box.y + box.height * y];
+        await p.evaluate(async ([tx, ty]) => {
+          for (let k = 0; k < 400; k++) {
+            const d = document.querySelector('.pad-dot');
+            const m = d && /translate\(([-\d.]+)px, ([-\d.]+)px/.exec(d.style.transform);
+            const [dx, dy] = m ? [tx - m[1], ty - m[2]] : [100, 0];
+            if (Math.hypot(dx, dy) < 7) break;
+            const far = Math.min(1, Math.hypot(dx, dy) / 200 + 0.28);
+            padStick(2, (dx / Math.hypot(dx, dy)) * far); await padStick(3, (dy / Math.hypot(dx, dy)) * far);
+          }
+          padStick(2, 0); await padStick(3, 0); await padTap('a');
+        }, to);
+      }
+    } else { if (i % 2) await tap('right'); await tap('a'); }
+    await p.waitForTimeout(80);
+  }
+  const made = await p.evaluate(() => VB.store.attacksOf('sample-m1').filter((a) => !a.id.startsWith('sample')).map((a) => [a.pass != null, !!a.num, !!a.type, !!a.shot, !!a.result, a.path.length, !!a.land]));
+  eq([await p.evaluate(() => VB.store.attacksOf('sample-m1').length) - n0, made.slice(-1)[0]], [1, [true, true, true, true, true, 2, true]], `a whole attack tagged from the controller: ${asked.join(', ')}`);
+  await tap('view');
+  eq(await p.evaluate(() => VB.store.attacksOf('sample-m1').length), n0, 'View takes it back');
+
+  await tap('menu');
+  ok(await p.locator('dialog.pad-guide').isVisible(), 'Menu shows what every button does');
+  await tap('b');
+  eq(await p.locator('dialog[open]').count(), 0, 'B closes it');
+  // The rest of the app, by the highlight alone.
+  await p.evaluate(() => { document.activeElement.blur(); location.hash = '#/attackers'; });
+  await p.waitForSelector('.page.attackers');
+  await tap('rb');
+  await p.waitForSelector('.page.tendencies');
+  for (let i = 0; i < 3; i++) await tap('down');
+  ok(await p.evaluate(() => !!document.activeElement.closest('main') && getComputedStyle(document.activeElement).outlineWidth === '3px'), 'on other pages the d-pad moves a highlight, and RB turns the page');
+  await p.evaluate(() => { document.querySelector('.page-head select').focus(); return padTap('a'); });
+  ok(await p.locator('.menu button').count() >= 2, 'a drop-down opens as a list');
+  await tap('b');
+  await p.evaluate(() => padOn('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)'));
+  ok(/✕/.test(await p.locator('.pad-bar').textContent()), 'a PlayStation controller gets its own symbols');
+
+  // Every touch: Y at each contact, A for the answers.
+  await p.evaluate(async () => {
+    const s = VB.store;
+    const c = JSON.parse(JSON.stringify(s.data.matches.get('sample-m1')));
+    const six = JSON.parse(JSON.stringify(s.ralliesOf('sample-m1').rallies[0].six));
+    Object.assign(c, { id: 'mine', title: 'Charted by hand', tagging: 'touches', liberos: { A: '8', B: '1' }, ctx: { ...VB.rally.freshCtx('end'), six, rotA: 1, rotB: 2, serve: 'B' } });
+    c.videos[0].id = 'mine-v';
+    await s.put('matches', c);
+    await s.saveSettings({ chartSpots: true });
+    location.hash = '#/room/mine';
+  });
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  const hits = () => p.evaluate(() => ((VB.store.ralliesOf('mine') || { rallies: [] }).rallies[0] || { hits: [] }).hits.map((x) => x.skill + (x.num ? 1 : 0) + (x.q == null ? '' : 'q')).join(' '));
+  for (const at of [20, 21.2, 22.4, 23.4]) {
+    await p.evaluate((x) => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = x; }, at);
+    await p.waitForTimeout(150);
+    await tap('y');
+    for (let i = 0; i < 6 && (await label()); i++) { await tap('a'); await p.waitForTimeout(60); }
+  }
+  eq(await hits(), 'S1 R1q E1 A1', 'every touch charted from the controller: serve, pass, set, hit');
+  ok(await p.evaluate(() => document.activeElement.textContent.startsWith('Touch')), 'between touches the highlight waits on the next one');
+  for (const k of ['down', 'left', 'left', 'a']) await tap(k);
+  eq(await p.evaluate(() => { const r = VB.store.ralliesOf('mine').rallies[0]; return [r.won, r.hits.at(-1).end]; }), ['A', 'win'], 'and the d-pad reaches Kill, which ends the rally');
+
+  // Clips, then the same rally in 3D.
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.watch(VB.stats.enrichAll(VB.store.attacksOf(m.id), m, VB.store.settings().setTypes).filter((r) => r.a.rally && r.a.result === 'kill').slice(0, 3), 'Kills'); });
+  await p.waitForFunction(() => document.querySelector('dialog.watch video')?.readyState > 1);
+  const n = () => p.evaluate(() => [...document.querySelectorAll('dialog.watch li button')].findIndex((x) => x.closest('.on, [aria-current=true]')));
+  await tap('rb');
+  await p.waitForTimeout(200);
+  eq(await n(), 1, 'RB goes to the next clip');
+  await tap('b');
+  eq(await p.locator('dialog[open]').count(), 0, 'B closes the clips');
+  await p.close();
+}
+
+// The same controller in the 3D viewer, which gets its sticks and buttons from the app around it.
+async function pad3d(b) {
+  const p = await open(b, '#/film');
+  await p.evaluate(PAD);
+  await p.evaluate(() => { padOn(); VB.replay.open(VB.store.data.matches.get('sample-m1'), 0); });
+  const tap = (k) => p.evaluate((x) => padTap(x), k);
+  const f = await (await p.waitForSelector('dialog.replay iframe')).contentFrame();
+  await f.waitForFunction(() => window.APP && APP.D && document.querySelector('#busy').hidden, null, { timeout: 40000 });
+  const see = () => f.evaluate(() => ({ t: APP.t, shot: APP.shot(), a: Math.atan2(APP.cam.position.x - APP.orbit.target.x, APP.cam.position.z - APP.orbit.target.z), on: document.querySelector('#play').classList.contains('on') }));
+  if ((await see()).on) await tap('x');
+  await f.waitForFunction(() => !document.querySelector('#play').classList.contains('on'));
+  const s0 = await see();
+  await tap('right');
+  await f.waitForFunction((t) => Math.abs(APP.t - t - 1 / 30) < 0.002, s0.t);
+  console.log('ok  in 3D the d-pad steps one frame');
+  await tap('down');
+  await f.waitForFunction((k) => APP.shot() !== k, s0.shot);
+  console.log('ok  and changes the camera');
+  await p.evaluate(() => padStick(2, 1));
+  await f.waitForFunction(() => APP.shot() === 'free');
+  const a0 = (await see()).a;
+  await p.waitForTimeout(600);
+  await p.evaluate(() => padStick(2, 0));
+  ok(Math.abs((await see()).a - a0) > 0.1, 'the right stick flies around the court');
+  await tap('b');
+  await p.waitForFunction(() => !document.querySelector('dialog[open]'));
+  console.log('ok  B closes it');
+  await p.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder };
+  const parts = { rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d, cards };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

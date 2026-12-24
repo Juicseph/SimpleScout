@@ -92,6 +92,7 @@
     await del('workspaces', id);
     if (kv.plays) await setKV('plays', kv.plays.filter((p) => p.wsId !== id));
     if (kv.receive) await setKV('receive', Object.fromEntries(Object.entries(kv.receive).filter(([t]) => !gone.includes(t))));
+    if (kv.cards && kv.cards.pairs) await setKV('cards', { ...kv.cards, pairs: Object.fromEntries(Object.entries(kv.cards.pairs).filter(([k]) => !k.split('|').some((t) => gone.includes(t)))) });
   }
 
   // Takes away only what the sample brought, so film a coach added beside it stays.
@@ -153,6 +154,7 @@
       out.reels = kv.reels || [];
       out.plays = kv.plays || [];
       out.receive = kv.receive || {};
+      out.cards = kv.cards || {};
     }
     out.rallies = Object.fromEntries(out.matches.filter((m) => ralliesOf(m.id)).map((m) => [m.id, ralliesOf(m.id)]));
     return out;
@@ -189,6 +191,10 @@
       const mine = { ...(kv.receive || {}) };
       for (const [team, byRot] of Object.entries(json.receive)) mine[team] = { ...(mine[team] || {}), ...Object.fromEntries(Object.entries(byRot || {}).filter(([rot, f]) => /^[1-6]$/.test(rot) && VB.receive.valid(f))) };
       await setKV('receive', mine);
+    }
+    if (json.cards && json.cards.pairs && typeof json.cards.pairs === 'object') {
+      const mine = kv.cards || {};
+      await setKV('cards', { ...mine, pairs: { ...(mine.pairs || {}), ...Object.fromEntries(Object.entries(json.cards.pairs).filter(([, d]) => VB.cards.valid(d))) } });
     }
     return { matches: json.matches.length, attacks: json.attacks.length };
   }

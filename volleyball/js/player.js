@@ -9,6 +9,7 @@
    * opts: onprev, onnext (buttons), modes [{value,label}], scope 'file' | 'clip'
    * (what the scrubber spans), bare (no stops at drawings), ontime(t), instead() (a second button for when there is no film).
    */
+  VB.players = new Set(); // those on screen, for the controller
   function Player(opts) {
     let clip = null; // { match, video, start, end, mark }
     let loaded = null; // video id in the element
@@ -240,8 +241,9 @@
       get ready() { return !!loaded; },
       get at() { return current; },
       showCover,
-      destroy() { if (api.floor) api.floor.destroy(); if (api.angle) api.angle.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
+      destroy() { VB.players.delete(api); if (api.floor) api.floor.destroy(); if (api.angle) api.angle.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
     };
+    VB.players.add(api);
     // Court lines, landing spots, set speed and the arc, drawn over the picture.
     api.floor = VB.floor(api, opts.floor);
     bar.querySelector('.floor-slot').replaceWith(api.floor.button);

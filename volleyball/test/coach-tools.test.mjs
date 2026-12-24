@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const near = (a, b, by = 1e-6, what = '') => assert.ok(Math.abs(a - b) <= by, `${what} ${a} is not ${b}`);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'lens', 'check', 'pairing']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'lens', 'check', 'pairing', 'plays', 'cards']) require(`../js/core/${f}.js`);
 const { VB } = globalThis;
 
 /* An ordinary camera at p looking at `at` ([x, y, height]), tipped by roll. Gives the picture point of a court point. */
@@ -246,4 +246,40 @@ test('a folder for each match, and a film for each set', () => {
   // A set is missing: not taken as one film for each set.
   assert.deepEqual(paired([S[0]], [film('Hill/set 1.mp4'), film('Hill/set 3.mp4')])[2], [false]);
   assert.deepEqual(paired([], [film('a.mp4')]), [[], ['a.mp4'], []]);
+});
+
+test('wristband cards: numbers, sizes and what goes on them', () => {
+  const C = VB.cards;
+  const calls = C.suggest({ sets: [{ num: '2', type: 'Go' }, { num: '9', type: '1' }] });
+  assert.deepEqual(calls.map((c) => [c.n, c.say]), [[1, 'Deep 1'], [2, 'Deep 6'], [3, 'Deep 5'], [4, 'Short 2'], [5, 'Short 3'], [6, 'Short 4'], [11, 'Go set to #2'], [12, '1 set to #9']]);
+  for (const c of calls.filter((x) => x.at)) assert.equal(VB.geo.landingZone(c.at), +c.src.split('|')[1]); // the mark on the little court is in the zone it names
+  assert.ok(C.valid({ calls }));
+  const plays = C.suggest({ plays: [{ id: 'p1', name: 'A play with a name that goes on and on' }], sets: [{ num: '2', type: 'Go' }] }).filter((c) => c.kind === 'play');
+  assert.deepEqual(plays.map((c) => c.src), ['play|p1']); // the coach's own plays instead of sets from film
+  assert.ok(plays[0].say.length <= C.LONG);
+
+  const m = C.mixed(calls);
+  assert.deepEqual(m.map((c) => c.n).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8]);
+  const again = C.mixed(m);
+  assert.equal(again.filter((c, i) => c.n === m[i].n).length, 0); // no call keeps its number
+  assert.deepEqual(C.inOrder(m).map((c) => c.n), calls.map((c) => c.n));
+
+  const more = C.add(calls, { id: 'x', ...C.zone(9) });
+  assert.equal(more.at(-1).n, 7);
+  const swap = C.renumber(more, 'x', 11);
+  assert.deepEqual([swap.find((c) => c.id === 'x').n, swap.find((c) => c.say === 'Go set to #2').n], [11, 7]);
+  assert.equal(C.renumber(more, 'x', 0), more);
+  assert.ok(!C.valid({ calls: [calls[0], calls[0]] })); // the same number twice
+
+  // Everything fits the window, whatever its size, and the type is as big as it can be.
+  const wide = (t) => t.length * 0.42;
+  for (const size of [{ w: 3.5, h: 2 }, { w: 4.75, h: 2.75 }, { w: 2, h: 1 }]) for (const windows of [1, 2, 3]) for (const n of [1, 8, 25, 60]) {
+    const list = Array.from({ length: n }, (_, i) => ({ id: 'c' + i, n: i + 1, say: i % 3 ? 'Short 4' : 'Double the left side', at: i % 2 ? [1, 7] : null }));
+    const L = C.layout(list, { ...size, windows }, wide);
+    assert.equal(L.cells.flat().length, n);
+    assert.ok(L.cells.every((c) => c.length <= L.rows * L.cols));
+    assert.ok(L.rows * L.pt * C.LINE <= size.h * 72 - 16 && list.every((c) => L.pt * (C.TILE + (c.at ? C.ART : 0) + wide(c.say)) <= (size.w * 72) / L.cols));
+  }
+  assert.ok(C.layout(calls, { w: 4.25, h: 2.5 }, wide).pt > 12);
+  assert.ok(C.layout(Array.from({ length: 60 }, (_, i) => ({ id: 'c' + i, n: i + 1, say: 'Double the left side', at: null })), { w: 3.5, h: 2 }, wide).small);
 });

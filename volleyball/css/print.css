@@ -9,3 +9,15 @@ html, body { background: #fff !important; }
 .sheet { outline: 0; margin: 0 auto; width: 7.4in; min-height: 0; height: 9.95in; overflow: hidden; break-after: avoid; break-inside: avoid; }
 .sheet-notes:empty::before { content: ""; }
 .cut, .rcard, .maps, tr { break-inside: avoid; }
+
+/* Wristbands: the cards at their real size with lines to cut along, or the coach's sheet. */
+.page.cards > :not(.wb-paper) { display: none; }
+.wb-paper { display: block; } .wb-paper[data-print=cards] .wb-sheet, .wb-paper[data-print=sheet] .wb-cards { display: none; }
+@page wristbands { size: auto; margin: .28in; }
+.wb-cards { page: wristbands; font-size: 0; } .wb-cut { display: inline-flex; flex-wrap: wrap; gap: .1in; margin: 0 .1in .1in 0; vertical-align: top; break-inside: avoid; }
+.wb-paper .wc { --u: 1in; border-radius: 0; outline: 1px dashed #8a827b; outline-offset: -1px; break-inside: avoid; }
+.wb-sheet h1 { font: 800 30px/1 var(--head); margin: 0; } .wb-sheet > p { margin: 2px 0 12px; font-size: 15px; }
+.wb-groups { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 26px; } .wb-sheet h3 { margin: 0 0 4px; font: 800 20px var(--head); border-bottom: 2px solid #14110f; }
+.wb-sheet ul { margin: 0; padding: 0; list-style: none; } .wb-sheet li { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid #ddd6cf; font-size: 15px; break-inside: avoid; } .wb-sheet li b { width: 30px; text-align: right; font: 800 21px/1 var(--head); }
+.wb-sheet .wb-fine { margin: 8px 0 0; font-size: 12px; color: #5a534d; }
+.wb-sheet table { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 14px; } .wb-sheet caption { text-align: left; font: 800 20px var(--head); padding-bottom: 4px; } .wb-sheet th, .wb-sheet td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid #ddd6cf; } .wb-sheet td b { font: 800 21px/1 var(--head); }
