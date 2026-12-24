@@ -122,7 +122,11 @@
       const add = mine ? mine.videos.filter((v) => !v.court && v.src && (m.videos.find((x) => x.id === v.id) || {}).court) : [];
       add.forEach((v) => { v.court = m.videos.find((x) => x.id === v.id).court; });
       const angle = mine && m.angles && !mine.angles && mine.videos.some((v) => v.id === m.angles[0].of && v.src);
-      if (angle) mine.angles = JSON.parse(JSON.stringify(m.angles));
+      if (angle) {
+        mine.angles = JSON.parse(JSON.stringify(m.angles));
+        const runs = s.attacks.filter((a) => a.steps && data.attacks.has(a.id)).map((a) => ({ steps: a.steps, ...data.attacks.get(a.id) }));
+        if (runs.length) await put('attacks', ...runs);
+      }
       if (add.length || angle) await put('matches', mine);
     }
     for (const [id, pack] of Object.entries((s && s.rallies) || {})) {

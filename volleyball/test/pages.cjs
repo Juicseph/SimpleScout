@@ -81,6 +81,14 @@ async function reports(b) {
   await button(p, 'Serve risk').click();
   await p.waitForSelector('main [class*="risk-"]');
   console.log('ok  serve risk is drawn');
+  const stray = [];
+  for (const hash of ['film', 'rallies', 'reels', 'attackers', 'attackers/11', 'tendencies', 'setter', 'tempo', 'serve', 'defense', 'rotations', 'oncourt', 'story', 'season', 'matchup', 'receive', 'playbook', 'report']) {
+    await p.evaluate((h) => { location.hash = '#/' + h; }, hash);
+    await p.waitForTimeout(250);
+    const got = await p.evaluate(() => (document.querySelector('main').innerText.match(/.{0,30}\b(null|undefined|NaN|Infinity)\b.{0,30}/) || [])[0]);
+    if (got) stray.push([hash, got]);
+  }
+  eq(stray, [], 'no page shows a stray null or NaN');
   for (const hash of ['#/story', '#/oncourt', '#/receive', '#/rallies', '#/reels', '#/attackers/11']) {
     await p.setViewportSize({ width: 400, height: 800 });
     await p.evaluate((h) => { location.hash = h; }, hash);
@@ -110,6 +118,10 @@ async function reels(b) {
   await p.reload();
   await p.waitForSelector('.reel-list li');
   ok(await length() < was, 'the trim is kept');
+  await p.locator('.reel-list .reel-go').nth(1).click();
+  await p.locator('.reel-edit').getByRole('button', { name: '3D' }).click();
+  await p.waitForFunction(() => /reconstruction/.test(document.querySelector('.reel-edit').innerText));
+  eq(/null|undefined/.test(await p.locator('.reel-edit').innerText()), false, 'a clip can be shown in 3D instead');
   // Asking again opens the same one, trims and all.
   const id = await p.evaluate(() => location.hash);
   await p.evaluate(() => { const r = VB.reels.get(location.hash.split('/')[2]); location.hash = '#/film'; return VB.views.playerReel(r.who.num); });

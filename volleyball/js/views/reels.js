@@ -269,7 +269,7 @@
           can3d && x.as === '3d' ? ui.select(R.CAMS.map(([value, label]) => ({ value, label })), x.cam, (v) => pick(() => { x.cam = v; }), { 'aria-label': 'Camera' }) : null,
           ui.segmented([{ value: '', label: 'Full speed' }, { value: 'slow', label: 'Half' }], x.slow ? 'slow' : '', (v) => pick(() => { x.slow = !!v; }), 'Speed'),
           trim('Before', 'start', -1), trim('After', 'end', 1)),
-        x.as === 'film' ? circle(x) : null,
+        ...(x.as === 'film' ? [circle(x)] : []),
         x.as === '3d' ? h('p', { class: 'muted' }, 'The video says on screen that this clip is a reconstruction, not film.') : '');
     }
     /* The still at the start, with a circle where the coach clicks. */
