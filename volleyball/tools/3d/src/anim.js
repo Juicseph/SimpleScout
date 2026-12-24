@@ -1666,12 +1666,13 @@ export class Actor {
     const i = Math.floor(x);
     const u = x - i;
     const { bones, skeleton, tail, S } = this.body;
+    const { x: sx, z: sz } = this.shift || NONE;
     const go = (arr, n, list, sc) => {
       for (let b = 0; b < n; b++) {
         const a = (i * n + b) * 7;
         const c = a + n * 7;
         let s = arr[a + 3] * arr[c + 3] + arr[a + 4] * arr[c + 4] + arr[a + 5] * arr[c + 5] + arr[a + 6] * arr[c + 6] < 0 ? -1 : 1;
-        _p.set(mix(arr[a], arr[c], u), mix(arr[a + 1], arr[c + 1], u), mix(arr[a + 2], arr[c + 2], u));
+        _p.set(mix(arr[a], arr[c], u) + sx, mix(arr[a + 1], arr[c + 1], u), mix(arr[a + 2], arr[c + 2], u) + sz);
         _q.set(mix(arr[a + 3], s * arr[c + 3], u), mix(arr[a + 4], s * arr[c + 4], u), mix(arr[a + 5], s * arr[c + 5], u), mix(arr[a + 6], s * arr[c + 6], u)).normalize();
         list[b].matrixWorld.compose(_p, _q, sc);
       }
@@ -1692,7 +1693,8 @@ export class Actor {
   at(t, bone) {
     const i = clamp(Math.round((t - this.t0) * FPS), 0, this.N - 1);
     const o = (i * this.nb + this.body.idx[bone]) * 7;
-    return V(this.frames[o], this.frames[o + 1], this.frames[o + 2]);
+    const s = this.shift || NONE;
+    return V(this.frames[o] + s.x, this.frames[o + 1], this.frames[o + 2] + s.z);
   }
   rot(t, bone) {
     const i = clamp(Math.round((t - this.t0) * FPS), 0, this.N - 1);
@@ -1701,6 +1703,7 @@ export class Actor {
     return new THREE.Quaternion(f[o + 3], f[o + 4], f[o + 5], f[o + 6]);
   }
 }
+const NONE = { x: 0, z: 0 }; // `shift` is how far someone is being dragged right now
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _one = new THREE.Vector3(1, 1, 1);

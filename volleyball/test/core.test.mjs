@@ -313,3 +313,12 @@ test('set times need both ends timed exactly', () => {
   assert.deepEqual([mid, quick.length, slow.length], [3, 3, 2]);
   assert.equal(touches.quantile([], 0.5), null);
 });
+
+test('a coach’s 3D spots and drawings survive a newer copy of the file', () => {
+  const rally = (o = {}) => ({ set: 1, a: 2, b: 3, hits: [{ skill: 'S', team: 'A', num: '1' }, { skill: 'R', team: 'B', num: '9' }], ...o });
+  const old = { rallies: [rally({ fix: [{ who: 'A2', i: 1, dt: 0, x: 2, y: -4 }, { who: 'A2', i: 5, dt: 0, x: 2, y: -4 }], ink: [{ id: 'n', i: 0, dt: 0.5, marks: [] }] }), rally({ a: 9, fix: [{ who: 'A2', i: 0, dt: 0, x: 1, y: -1 }] })] };
+  const next = importer.carry({ rallies: [rally({ a: 1 }), rally()] }, old);
+  assert.equal(next.rallies[0].fix, undefined);
+  assert.deepEqual([next.rallies[1].fix.length, next.rallies[1].fix[0].i, next.rallies[1].ink.length], [1, 1, 1]);
+  assert.equal(importer.carry(null, old), null);
+});

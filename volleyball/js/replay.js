@@ -27,6 +27,15 @@
     return out;
   }
 
+  // Spots and drawings a coach added to a rally in the viewer. They live with the rally, so backups carry them.
+  function keep(match, { index, fix, ink }) {
+    const saved = store.ralliesOf(match.id);
+    const r = saved && saved.rallies[index];
+    if (!r) return;
+    for (const [k, v] of [['fix', fix], ['ink', ink]]) { if (Array.isArray(v) && v.length) r[k] = v; else delete r[k]; }
+    store.saveRallies(match.id, saved);
+  }
+
   /* opts.start: rally to open. opts.at: touch in it to start from. opts.only: { title, list: [[rally, touch]] }, the clips behind a stat. */
   function open(match, opts = {}) {
     const last = document.activeElement;
@@ -36,6 +45,7 @@
       if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'side-out-3d') return;
       if (e.data.do === 'ready') { frame.contentWindow.postMessage({ type: 'side-out-3d', match: { ...pack(match), ...opts } }, '*'); frame.focus(); }
       if (e.data.do === 'close') close();
+      if (e.data.do === 'keep') keep(match, e.data);
     };
     function close() {
       window.removeEventListener('message', hear);

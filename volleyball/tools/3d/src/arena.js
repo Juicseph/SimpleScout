@@ -498,20 +498,25 @@ export function buildArena(scene, renderer, { home, colors }) {
     bg(hall);
     const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 7.1, 7.4) });
     const truss = new THREE.MeshLambertMaterial({ color: '#1d222b' });
+    out.roof = []; // out of the way when the camera looks straight down
+    const roof = (m) => {
+      bg(m);
+      out.roof.push(m);
+    };
     for (const x of [-9, -3, 3, 9]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.35, 44), truss);
       b.position.set(x, 14.6, 0);
-      bg(b);
+      roof(b);
       for (const z of [-15, -7.5, 0, 7.5, 15]) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.9), lamp);
         m.position.set(x, 14.2, z);
-        bg(m);
+        roof(m);
       }
     }
     for (const z of [-18, -9, 0, 9, 18]) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(44, 0.3, 0.2), truss);
       b.position.set(0, 15, z);
-      bg(b);
+      roof(b);
     }
   }
   return out;

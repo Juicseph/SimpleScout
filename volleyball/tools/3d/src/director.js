@@ -409,6 +409,16 @@ export function direct(R, opt) {
   const n = ev.length;
   const yaw = (team, dx, dy) => (team === 'A' ? yawOf(dx, dy) : yawOf(-dx, -dy));
 
+  /* where a coach put people: { who, i: nearest touch, dt: seconds from it, x, y on the floor } */
+  const fixes = (R.fix || []).map((f) => {
+    const e = ev.find((x) => x.i === f.i) || [...ev].reverse().find((x) => x.i <= f.i) || ev[0];
+    return { ...f, t: clamp(e.t + f.dt, T0, T1) };
+  });
+  const wish = (p, t, r) => {
+    const w = fixes.filter((f) => f.who === p.id && Math.abs(f.t - t) < r).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+    return w ? court(p.team, [w.x, w.y]) : null;
+  };
+
   const refly = () => {
     const toss = fl.legs.filter((l) => l.kind === 'toss');
     fl.legs.splice(0, fl.legs.length, ...toss, ...flight(ev).legs);
@@ -901,9 +911,10 @@ export function direct(R, opt) {
     void soft;
     const gap = (p) => Math.abs(p.at[0] - x) - (p.job === 'M' ? 0.9 : 0) + Math.max(0, -p.at[1] - 1.2) * 0.8 + Math.max(0, p.t - t0) * 3;
     const want = Math.max(nb, eBlk ? 1 : 0);
-    const near = F.filter((p) => !(eDig && eDig.p === p) || (eBlk && eBlk.p === p)).sort(
-      (a, b) => (a === (eBlk && eBlk.p) ? -9 : 0) - (b === (eBlk && eBlk.p) ? -9 : 0) || gap(a) - gap(b),
-    );
+    // someone the coach put at the net blocks before anyone else, and someone pulled off it does not
+    const put = (p) => wish(p, t, 0.6);
+    const first = (p) => (eBlk && eBlk.p === p ? -9 : put(p) ? -4 : 0);
+    const near = F.filter((p) => (!(eDig && eDig.p === p) && !(put(p) && put(p)[1] < -1.3)) || (eBlk && eBlk.p === p)).sort((a, b) => first(a) - first(b) || gap(a) - gap(b));
     const bl = near
       .slice(0, Math.min(3, want))
       .filter((p) => (eBlk && eBlk.p === p) || (free(p, t0) && Math.hypot(p.at[0] - x, p.at[1] + 0.6) < 0.7 + 3.4 * Math.max(0, t - 0.3 - Math.max(t0, p.t))));
@@ -912,6 +923,7 @@ export function direct(R, opt) {
     list.forEach((p, i) => {
       let bx = x + (i - (list.length - 1) / 2) * 0.62;
       if (mid === null) bx = court(team, eBlk.c)[0] + (i - list.indexOf(eBlk.p)) * 0.62;
+      if (put(p) && !(eBlk && eBlk.p === p)) bx = put(p)[0];
       doBlock({ p, t, x: clamp(bx, 0.35, 8.65), hit: x, eBlk: eBlk && eBlk.p === p ? eBlk : null, t0, quick });
       busy.set(p, t + 0.5);
     });
@@ -929,7 +941,7 @@ export function direct(R, opt) {
     for (const p of F)
       if (!list.includes(p) && when(p, t0, t) !== null) {
         const side = NETX[p.job];
-        const q = nb === 0 ? [side, -2.6] : [mix(side, 4.5, 0.25), -2.9];
+        const q = put(p) || (nb === 0 ? [side, -2.6] : [mix(side, 4.5, 0.25), -2.9]);
         within(p, q);
         go(p, when(p, t0, t) + 0.1, t - 0.08, q, { face: toward(team, q, h), pose: 'ready', ov: { h: 0.86 } });
       }
@@ -957,7 +969,7 @@ export function direct(R, opt) {
     for (const p of bb) {
       const s0 = when(p, t0, t);
       if (s0 === null) continue;
-      let q = [...slots[order[p.job]]];
+      const q = put(p) || [...slots[order[p.job]]];
       within(p, q);
       go(p, s0 + 0.1, t - 0.1, q, { face: toward(team, q, [h[0], h[1]]), pose: 'low', ov: { h: 0.8 } });
     }
@@ -1342,17 +1354,109 @@ export function direct(R, opt) {
     const tp = fl.legs[0].p;
     fl.held = (t) => mid(t).lerp(tp, smooth((t - tz + 0.35) / 0.35));
     const job = ordered.slice(1).map((a) => () => a.bake(T0, T1, fl.at, look));
-    return { actors: ordered, jobs: job, ev, fl, T0, T1, dead, P, win, server, rally: R };
+    return { actors: ordered, jobs: job, ev, fl, T0, T1, dead, P, win, server, fixes, rally: R };
+  }
+  /*
+   * Takes a player's planned path to the spots a coach gave them and back. While they play the ball they
+   * are where the file says, so the way there starts after one touch and is over before the next.
+   */
+  function moved(p, plan, dt) {
+    const a = p.a;
+    const locks = [];
+    for (const e of ev) if (e.p === p) locks.push([e.t - 0.4, e.t + 0.3]);
+    const loose = [];
+    for (const w of a.manual) (locks.some((l) => l[0] < w[1] && l[1] > w[0]) ? locks : loose).push([w[0] - 0.12, w[1] + 0.1]);
+    locks.sort((x, y) => x[0] - y[0]);
+    p.locks = locks;
+    p.put = plan.map(() => [0, 0]);
+    const mine = fixes.filter((f) => f.who === p.id).sort((x, y) => x.t - y.t);
+    if (!mine.length) return plan;
+    const at = (t) => {
+      const x = clamp((t - T0) / dt, 0, plan.length - 1.001);
+      const i = Math.floor(x);
+      return [0, 1].map((c) => mix(plan[i][c], plan[i + 1][c], x - i));
+    };
+    const FAST = 3.6;
+    const nodes = []; // { a, b, d }: off by d from a to b
+    for (const f of mine) {
+      if (locks.some((l) => f.t > l[0] && f.t < l[1])) {
+        f.stuck = true;
+        continue;
+      }
+      const [prev, next] = [[...locks].reverse().find((l) => l[1] <= f.t), locks.find((l) => l[0] >= f.t)];
+      const o = at(f.t);
+      let d = [f.x - o[0], f.y - o[1]];
+      const far = Math.hypot(...d);
+      const room = Math.min(prev ? (f.t - prev[1]) * FAST : 99, next ? (next[0] - f.t) * FAST : 99);
+      if (far > room) {
+        d = d.map((v) => (v * room) / far);
+        f.short = true;
+      }
+      const hold = loose.find((w) => f.t > w[0] && f.t < w[1]) || [f.t - 0.1, f.t + 0.25];
+      nodes.push({ a: Math.max(hold[0], prev ? prev[1] : -99), b: Math.min(hold[1], next ? next[0] : 99), d, lo: prev ? prev[1] : -99, hi: next ? next[0] : 99 });
+    }
+    const zero = [0, 0];
+    const run = (from, to, d) => clamp(d / 2.4, 0.35, Math.max(0.05, to - from));
+    const offAt = (t) => {
+      const j = nodes.findIndex((n) => t < n.a);
+      const next = j < 0 ? null : nodes[j];
+      const prev = j < 0 ? nodes[nodes.length - 1] : nodes[j - 1];
+      if (prev && t <= prev.b) return prev.d;
+      if (prev && next && next.lo < prev.b) {
+        const u = smooth((t - prev.b) / Math.max(0.05, next.a - prev.b));
+        return [mix(prev.d[0], next.d[0], u), mix(prev.d[1], next.d[1], u)];
+      }
+      const out = [0, 0];
+      if (prev) {
+        const k = 1 - smooth((t - prev.b) / run(prev.b, prev.hi, Math.hypot(...prev.d)));
+        out[0] += prev.d[0] * k;
+        out[1] += prev.d[1] * k;
+      }
+      if (next) {
+        // before the serve there is time to have stood there all along
+        const k = next.a < 0.9 && next.lo < 0 ? 1 : 1 - smooth((next.a - t) / run(next.lo, next.a, Math.hypot(...next.d)));
+        out[0] += next.d[0] * k;
+        out[1] += next.d[1] * k;
+      }
+      return out;
+    };
+    // a jump goes straight up and down, so its feet and hands all move by the same amount
+    const jump = loose.map((w) => ({ w, d: offAt(w[0]) }));
+    const full = (t) => {
+      const j = jump.find((x) => t > x.w[0] && t < x.w[1] + 0.4);
+      if (!j) return offAt(t);
+      const u = smooth((t - j.w[1]) / 0.4);
+      const o = offAt(t);
+      return [mix(j.d[0], o[0], u), mix(j.d[1], o[1], u)];
+    };
+    p.put = plan.map((_, k) => (nodes.length ? full(T0 + k * dt) : zero));
+    for (const { w, d } of jump) {
+      if (Math.hypot(...d) < 0.01) continue;
+      for (const s of a.plants)
+        if (s.t > w[0] && s.t < w[1] + 0.3) {
+          s.x += d[0];
+          s.y += d[1];
+        }
+      for (const r of a.reach)
+        if (r.f && r.a > w[0] - 0.2 && r.d < w[1] + 0.3) {
+          const f = r.f;
+          r.f = (t) => {
+            const c = f(t);
+            return [c[0] + d[0], c[1], c[2]];
+          };
+        }
+    }
+    return plan.map((q, k) => [q[0] + p.put[k][0], q[1] + p.put[k][1]]);
   }
   /* nobody walks through a teammate: whoever is not playing the ball gives way */
   function spread() {
-    const act = (p, t) => ev.some((e) => e.p === p && Math.abs(e.t - t) < 0.8) || p.a.manual.some(([a, b]) => t > a - 0.3 && t < b + 0.1);
+    const act = (p, t) => ev.some((e) => e.p === p && Math.abs(e.t - t) < 0.8) || p.a.manual.some(([a, b]) => t > a - 0.3 && t < b + 0.1) || fixes.some((f) => f.who === p.id && Math.abs(f.t - t) < 0.5);
     const dt = 0.08;
     const K = Math.ceil((T1 - T0) / dt) + 1;
     const pos = new Map();
     for (const p of all) {
       p.a.path.sort((a, b) => a[0] - b[0]);
-      pos.set(p, p.a.plan(T0, dt, K));
+      pos.set(p, moved(p, p.a.plan(T0, dt, K), dt));
       p.off = Array.from({ length: K }, () => [0, 0]);
     }
     for (const team of ['A', 'B'])
@@ -1424,6 +1528,7 @@ export function direct(R, opt) {
         }
       }
     }
+    for (const p of all) p.off = p.off.map((o, k) => [o[0] + p.put[k][0], o[1] + p.put[k][1]]);
     for (const p of all) p.a.nudge = { t0: T0, dt, off: p.off, lock: ev.filter((e) => e.p === p).map((e) => e.t) };
   }
   /* eyes: mostly the ball, but blockers read the hitter, and nobody looks back at their own server */

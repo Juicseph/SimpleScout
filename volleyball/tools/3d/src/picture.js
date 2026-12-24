@@ -158,9 +158,9 @@ export function makePicture(r, scene, arena, cam) {
 
   let q = 0;
   const out = { q: () => q, info: r.info };
-  out.size = (W, H, quality) => {
+  out.size = (W, H, quality, ratio) => {
     q = quality;
-    const pr = Math.min(window.devicePixelRatio || 1, QL[q][0]);
+    const pr = ratio || Math.min(window.devicePixelRatio || 1, QL[q][0]);
     r.setPixelRatio(pr);
     r.setSize(W, H, false);
     const [w, h] = [Math.max(2, Math.round(W * pr)), Math.max(2, Math.round(H * pr))];

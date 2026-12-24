@@ -199,7 +199,7 @@
     }
     await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));
     await store.put('attacks', ...attacks);
-    await store.saveRallies(match.id, importer.rallyPack(m));
+    await store.saveRallies(match.id, importer.carry(importer.rallyPack(m), store.ralliesOf(match.id)));
     await store.put('matches', match);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     return match;

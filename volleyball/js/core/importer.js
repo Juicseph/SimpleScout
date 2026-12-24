@@ -402,5 +402,22 @@
     return { teams: { A: side(m.teams.A), B: side(m.teams.B) }, rallies };
   }
 
-  VB.importer = { parse, build, rallyPack, decode, isStats, gridPoint, zoneMiddle, lineOrCross, PASS_GRADES, EXTRA_TYPES };
+  /*
+   * A coach's 3D spots and drawings, moved onto the rallies of a newer copy of the file. They hang on a
+   * touch, so they only move across when that rally still has the same touch in the same place.
+   */
+  function carry(pack, old) {
+    if (!pack || !old) return pack;
+    const id = (r) => `${r.set}:${r.a}:${r.b}`;
+    const now = new Map(pack.rallies.map((r) => [id(r), r]));
+    for (const r of old.rallies) {
+      const to = (r.fix || r.ink) && now.get(id(r));
+      if (!to) continue;
+      const same = (x) => { const [a, b] = [r.hits[x.i], to.hits[x.i]]; return a && b && a.skill === b.skill && a.team === b.team && a.num === b.num; };
+      for (const k of ['fix', 'ink']) { const kept = (r[k] || []).filter(same); if (kept.length) to[k] = kept; }
+    }
+    return pack;
+  }
+
+  VB.importer = { parse, build, rallyPack, carry, decode, isStats, gridPoint, zoneMiddle, lineOrCross, PASS_GRADES, EXTRA_TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);
