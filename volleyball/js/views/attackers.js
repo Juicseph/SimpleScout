@@ -135,7 +135,7 @@
       const types = S.mix(rows, (r) => r.type);
 
       ui.swap(body,
-        h('div', { class: 'main-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${(VB.byId(VB.POSITIONS, posOf(num)) || { name: '' }).name}, ${active ? `${rows.length} of ` : ''}${ui.count(base.length, 'attack')}`),
+        h('div', { class: 'main-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${(VB.byId(VB.POSITIONS, posOf(num)) || { name: '' }).name}, ${active ? `${rows.length} of ` : ''}${ui.count(base.length, 'attack')}`), VB.replay.testButton(rows, `Against ${title}`),
           h('span', { class: 'grow' }), rows.length ? h('button', { type: 'button', class: 'btn', onclick: () => play(rows, 'all attacks') }, ui.icon('play', 14), 'Watch all') : null),
         h('div', { class: 'filters' }, defs.map(([k, label, opts]) => ui.select([{ value: '', label }, ...opts], ui_.f[k], (v) => { ui_.f[k] = v; paint(); }, { class: ui_.f[k] ? 'set' : '', 'aria-label': label })),
           active ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { ui_.f = {}; paint(); } }, 'Clear') : null),

@@ -46,6 +46,7 @@
       if (e.data.do === 'ready') { frame.contentWindow.postMessage({ type: 'side-out-3d', match: { ...pack(match), ...opts } }, '*'); frame.focus(); }
       if (e.data.do === 'close') close();
       if (e.data.do === 'keep') keep(match, e.data);
+      if (e.data.do === 'setups' && Array.isArray(e.data.setups)) store.setKV('defenses', e.data.setups);
     };
     function close() {
       window.removeEventListener('message', hear);
@@ -69,7 +70,26 @@
     return open(m, { start: a.rally[0], at: a.rally[1], only: list.length > 1 ? { title, list } : null });
   }
 
+  /*
+   * Real swings against a defense the coach sets up. rows: attack rows by one side. The 3D view holds one
+   * match, so swings from other film are counted and drawn there but cannot be played.
+   */
+  function testDefense(rows, title) {
+    const { list, left } = VB.defense.swings(rows, store.ralliesOf);
+    const n = new Map();
+    for (const s of list) if (s.rally) n.set(s.matchId, (n.get(s.matchId) || 0) + 1);
+    const [top] = [...n].sort((a, b) => b[1] - a[1]);
+    if (!top) return VB.ui.toast('None of these swings can be tested. It takes attacks from a .dvw file that were on target and not touched by the block.');
+    const match = store.data.matches.get(top[0]);
+    const team = rows.find((r) => r.m === match).a.team;
+    const out = [left.missed && `${left.missed} errors and stuffs`, left.touched && `${left.touched} touched by the block`, left.noSpot && `${left.noSpot} with no spot`].filter(Boolean);
+    const away = list.length - top[1];
+    const about = (out.length ? `Left out: ${out.join(', ')}.` : '') + (away ? ` ${away} from other film are counted but cannot play here.` : '');
+    return open(match, { test: { title, team, about, swings: list.map((s) => ({ ...s, rally: s.matchId === match.id ? s.rally : null })), saved: (store.kv.defenses || []).filter(VB.defense.valid) } });
+  }
+  const testButton = (rows, title, cls = 'btn') => (VB.defense.swings(rows, store.ralliesOf).list.some((x) => x.rally) ? h('button', { type: 'button', class: cls, onclick: () => testDefense(rows, title) }, 'Test a defense in 3D') : null);
+
   const button = (run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, 'Watch in 3D');
 
-  VB.replay = { has, pack, open, openClips, button, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
+  VB.replay = { has, pack, open, openClips, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
 })();

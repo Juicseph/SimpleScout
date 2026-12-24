@@ -86,7 +86,7 @@
         return ui.clickable(seg, `${label}, ${f.label}, ${hit.length} of ${rs.length}. Watch.`, () => play(hit, `${label}, ${f.label.toLowerCase()}`));
       }));
     }
-    root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'What gets through'),
+    root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'What gets through'), VB.replay.testButton(faced, `Everyone against ${team.name}`),
       ui.segmented([{ value: 'type', label: 'Set type' }, { value: 'num', label: 'Hitter' }, { value: 'lane', label: 'Lane' }, { value: 'block', label: 'Blockers up' }, { value: 'pass', label: 'Their pass' }, { value: 'shot', label: 'Shot' }], by, (v) => { by = v; VB.app.render(); }, 'Group by')),
       h('div', { class: 'legend' }, FATES.map((f) => h('span', {}, h('i', { class: 'sw', style: { background: f.color } }), f.label))),
       VB.views.sheet('Attack', ['Att', 'What happened', 'Never touched', 'Block touch', 'Kill %'], lines, play, cfg.minN, 'fates'),

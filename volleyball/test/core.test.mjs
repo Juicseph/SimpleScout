@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -311,6 +311,36 @@ test('a first-ball swing knows who passed the serve', () => {
   // The swing after the covered block (x0-7) and the answer from the other side (x3-5) are not first ball.
   assert.deepEqual([...touches.passers(PACK, LINKED)], [['x0-3', '9'], ['x3-3', '2']]);
   assert.equal(touches.passers(null, LINKED).size, 0);
+});
+
+test('a defense is measured against real landing spots', () => {
+  const D = VB.defense;
+  const at = (land, o = {}) => ({ id: String(land), m: { id: 'm' }, num: '4', shot: 'cross', result: 'kill', ...o, a: { contact: [1, -0.8], land, rally: null, ...o.a } });
+  const { list, left } = D.swings([at([1, 7]), at([7, 3], { result: 'dug' }), at([1, 7], { result: 'error' }), at([4, 11]), at([4, -1]), at(null, { a: { land: null } })].map((r) => r), () => null);
+  assert.deepEqual([list.length, left], [2, { missed: 1, touched: 1, noSpot: 2 }]);
+  // Seen from the defenders' side, a ball down the hitter's own line lands on their right.
+  assert.deepEqual(list.map((s) => [s.lane, s.to]), [['left', [8, -7]], ['left', [2, -3]]]);
+  const per = D.SETUPS[0].lanes;
+  const r = D.test(list, per);
+  assert.deepEqual(r.all.map((x) => [x.slot, Math.round(x.d * 100) / 100, x.band]), [['RB', 1, 'near'], ['L', 0.61, 'near']]);
+  const pulled = D.copy(per);
+  pulled.left.RB = [8, -5];
+  assert.equal(D.test(list, pulled).all[0].band, 'step');
+  assert.equal(per.left.RB[1], -6);
+});
+
+test('setups mirror from side to side, and blockers follow the hitter', () => {
+  const D = VB.defense;
+  for (const s of D.SETUPS) {
+    assert.ok(D.valid(s), s.name);
+    for (const [k, m] of [['L', 'R'], ['LB', 'RB'], ['MB', 'MB']]) assert.deepEqual([9 - s.lanes.left[k][0], s.lanes.left[k][1]].map((v) => Math.round(v * 100) / 100), s.lanes.right[m]);
+  }
+  const swing = { from: [7.2, 0.8], to: [2, -6], lane: 'left' };
+  const spots = D.spotsFor(swing, D.SETUPS[0].lanes);
+  assert.ok(Math.abs(spots.R[0] - 7.2) < 1e-9);
+  assert.deepEqual(spots.RB, [8.1, -6]);
+  assert.ok(Math.abs(D.drawn(swing, spots.R)[0] - 8) < 1e-9);
+  assert.ok(!D.valid({ id: 'x', name: 'x', lanes: { left: {}, middle: {}, right: {} } }));
 });
 
 test('rallies become points for one team, with how each ended', () => {

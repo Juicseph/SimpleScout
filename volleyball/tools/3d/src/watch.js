@@ -12,6 +12,7 @@ import { makePicture, QL } from './picture.js';
 import { env, smooth, world } from './anim.js';
 import { film, frames, pickCodec } from './film.js';
 import '../../../js/core/points.js';
+import { makeDefend } from './defend.js';
 import '../../../js/ink.js';
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -269,7 +270,8 @@ async function main() {
         const b = avg(inCourt, tt, 1.0);
         const k = over(tt);
         const w = D.win === 'A' ? 1 : 0.25;
-        return { p: V3(b.x * 0.12, 5.0 - k * 1.2, 15.6 - k * 3 * w), at: V3(b.x * 0.22, 1.05, -1.2).lerp(party(), k * 0.7), fov: 42 * wide() };
+        const z = test ? test.side : 1; // behind the defense being tested
+        return { p: V3(b.x * 0.12, 5.0 - k * 1.2, (15.6 - k * 3 * w) * z), at: V3(b.x * 0.22, 1.05, -1.2 * z).lerp(party(), k * 0.7), fov: 42 * wide() };
       },
     },
     hit: {
@@ -317,6 +319,7 @@ async function main() {
     top: {
       name: 'From above',
       f: () => {
+        if (test) return { p: V3(0, 36, 4.3 * test.side), at: V3(0, 0, 4.3 * test.side), fov: (Math.atan(Math.max(6.6, 5.6 / cam.aspect) / 36) * 360) / Math.PI, up: V3(0, 0, -test.side) };
         const tall = cam.aspect < 1;
         const need = tall ? Math.max(10.6, 6.2 / cam.aspect) : Math.max(6.2, 10.9 / cam.aspect);
         return { p: V3(0, 36, 0), at: V3(0, 0, 0), fov: (Math.atan(need / 36) * 360) / Math.PI, up: tall ? V3(0, 0, -1) : V3(-1, 0, 0) };
@@ -401,6 +404,7 @@ async function main() {
     return s;
   };
 
+  let test = null; // the test-a-defense mode, when the app asks for it
   let live = null; // the set whose speed is on screen
   /* a drawing made on a wider picture is shown smaller here, so none of it is cut off */
   const squeeze = () => (held && held.src.cam.asp ? Math.max(1, held.src.cam.asp / cam.aspect) : 1);
@@ -567,7 +571,7 @@ async function main() {
       focus: foc,
       focusK: !held && !moving && SHOTS[shot].near ? 0.05 : 0,
       hide: self ? self.body.headParts || [] : [],
-      overlays: [trail, arc],
+      overlays: test ? [trail, arc, test.group] : [trail, arc],
       noise: (tt * 60) % 97,
     });
     if (moving) chips();
@@ -621,6 +625,13 @@ async function main() {
     D = N;
     ix = i;
     D.from = Math.max(D.T0, -2.1);
+    if (test) {
+      const hit = D.ev.find((e) => e.i === R.test.hi);
+      const last = D.ev[D.ev.length - 1];
+      D.hitAt = hit.t;
+      D.from = Math.max(D.T0, hit.t - 2.6);
+      D.T1 = R.test.end === 'dig' ? last.t + 0.05 : D.dead + 0.9; // what comes after is not part of the test
+    }
     D.attacks = D.ev.filter((e) => e.skill === 'A' && e.p);
     D.sets = [];
     D.ev.forEach((e, k) => {
@@ -661,12 +672,13 @@ async function main() {
     const tags = $('#tags');
     D.tags = D.actors.map((a) => el('i', { class: a.side_ || a.p.team }, a.p.num));
     tags.replaceChildren(...D.tags);
-    const E = ending(R);
+    const E = test ? { k: '', t: test.say(R), by: R.hits[R.test.hi] } : ending(R);
     D.end = E;
     people.officials(D);
     arena.say(`SET ${R.set}  •  ${R.a}–${R.b}`);
     $('#title').textContent = `Set ${R.set}, ${R.a}–${R.b}`;
-    $('#sub').textContent = `${nameOf(R.serve)} serving · ${E.t}${F.end === 'only' ? ` · ${M.only.title}` : ''}`;
+    $('#sub').textContent = test ? `Swing ${i + 1} of ${M.rallies.length} · ${E.t}` : `${nameOf(R.serve)} serving · ${E.t}${F.end === 'only' ? ` · ${M.only.title}` : ''}`;
+    if (test) test.shown(R);
     $('#sa').textContent = R.a;
     $('#sb').textContent = R.b;
     label();
@@ -698,11 +710,12 @@ async function main() {
   const save = () => {
     const R = M.rallies[ix];
     for (const k of ['fix', 'ink']) if (R[k] && !R[k].length) delete R[k];
-    if (inside) parent.postMessage({ type: 'side-out-3d', do: 'keep', index: ix, fix: R.fix || [], ink: R.ink || [] }, '*');
+    if (inside && !test) parent.postMessage({ type: 'side-out-3d', do: 'keep', index: ix, fix: R.fix || [], ink: R.ink || [] }, '*');
     label();
     rows();
   };
   const label = () => {
+    if (test) return void ($('#rec').textContent = 'What if: defenders placed by you. Not video');
     const n = yours ? (M.rallies[ix].fix || []).length : 0;
     $('#rec').textContent = `Reconstruction from match stats, not video${n ? ` · ${n} ${n === 1 ? 'spot' : 'spots'} set by coach` : ''}`;
   };
@@ -767,6 +780,7 @@ async function main() {
     say.textContent = text || HELP;
   };
   undo.onclick = async () => {
+    if (test) return test.undo();
     if (!past.length) return;
     M.rallies[ix].fix = past.pop();
     save();
@@ -790,7 +804,7 @@ async function main() {
       b.hidden = !(p.z < 1 && Math.abs(p.x) < 1.02 && Math.abs(p.y) < 1.05);
       b.style.transform = `translate(${(((p.x + 1) / 2) * W - 19).toFixed(1)}px,${(((1 - p.y) / 2) * H - 19).toFixed(1)}px)`;
       b.classList.toggle('lock', locked(a));
-      b.classList.toggle('mine', mineAt(a) || !!a.shift);
+      b.classList.toggle('mine', (!test && mineAt(a)) || !!a.shift);
     }
   };
   const busyText = (a) => `${a.p.num} is playing the ball here, so that spot comes from the file. Pause a bit earlier or later.`;
@@ -800,11 +814,13 @@ async function main() {
     const was = foot(a).sub(V3(a.shift ? a.shift.x : 0, 0, a.shift ? a.shift.z : 0));
     a.shift = { x: clamp(p.x, -7.4, 7.4) - was.x, z: s * clamp(p.z * s, 0.42, 13) - was.z };
     dirty = true;
+    if (test) test.live(a.p.num, foot(a));
   };
   const drop = async (a) => {
     if (!a.shift) return;
     const p = foot(a);
     const far = Math.hypot(a.shift.x, a.shift.z);
+    if (test && far >= 0.06) return void test.drop(a.p.num, p);
     if (far < 0.06) {
       a.shift = null;
       dirty = true;
@@ -822,8 +838,9 @@ async function main() {
   };
   const lay = () => {
     const had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.who : null;
-    D.chips = D.actors.map((a) => {
-      const b = el('button', { type: 'button', class: a.side, 'data-who': a.id, 'aria-label': `${nameOf(a.side)} ${a.p.num}. Arrow keys move.` }, a.p.num);
+    D.chips = D.actors.filter((a) => !test || (a.side === test.O && test.slotOf(a.p.num))).map((a) => {
+      const slot = test ? test.slotName(test.slotOf(a.p.num)) : null;
+      const b = el('button', { type: 'button', class: a.side, 'data-who': a.id, ...(slot && !test.blocking(test.slotOf(a.p.num)) ? { 'data-slot': slot } : {}), 'aria-label': `${slot || nameOf(a.side)} ${a.p.num}. Arrow keys move.` }, a.p.num);
       b.onpointerdown = (e) => {
         if (e.button) return;
         e.preventDefault();
@@ -865,10 +882,11 @@ async function main() {
     chipBox.replaceChildren(...D.chips.map((c) => c.b));
     if (had) D.chips.find((c) => c.a.id === had)?.b.focus({ preventScroll: true });
     const n = (M.rallies[ix].fix || []).length;
-    undo.disabled = !past.length;
+    undo.disabled = test ? !test.canUndo : !past.length;
     reset.disabled = !n;
+    reset.hidden = !!test;
     both.forEach((b, k) => b.setAttribute('aria-pressed', String(!!k === yours)));
-    mbar.querySelector('.cmp').hidden = !n;
+    mbar.querySelector('.cmp').hidden = !n || !!test;
     dirty = true;
   };
   let camWas = null;
@@ -880,13 +898,15 @@ async function main() {
       show(null);
       camWas = shot;
       setShot('top');
+      if (test && D) seek(D.hitAt - 0.2);
     }
     moving = on;
+    if (test) test.arcs.visible = on;
     chipBox.hidden = mbar.hidden = !on;
     stage.classList.toggle('tool', on);
     $('#omove').setAttribute('aria-pressed', on);
     if (on) {
-      say.textContent = HELP;
+      say.textContent = test ? 'Drag your defenders. Front-row players at the net block, and slide with the hitter.' : HELP;
       lay();
     } else {
       if (shot === 'top' && camWas) setShot(camWas);
@@ -1168,7 +1188,7 @@ async function main() {
     const box = $('#marks');
     const w = box.parentElement.clientWidth || 600;
     let free = -99;
-    const order = D.ev.map((e, i) => ({ e, i, x: (pct(e.t) / 100) * w }));
+    const order = D.ev.map((e, i) => ({ e, i, x: (pct(e.t) / 100) * w })).filter((o) => o.x >= 0 && o.x <= w);
     const names = new Set();
     for (const pr of ['SA', 'EB', 'RDFO']) for (const o of order) if (pr.includes(o.e.skill) && !order.some((z) => names.has(z.i) && Math.abs(z.x - o.x) < 44)) names.add(o.i);
     void free;
@@ -1180,6 +1200,7 @@ async function main() {
           {
             type: 'button',
             class: e.team,
+            'data-i': i,
             style: `left:${pct(e.t)}%`,
             title: `${e.num} ${nameOf(e.team)}: ${n}`,
             'aria-label': `${e.num} ${nameOf(e.team)}: ${n}`,
@@ -1231,7 +1252,8 @@ async function main() {
   const hud = () => {
     bar.value = t;
     bar.style.setProperty('--p', pct(t) + '%');
-    $('#time').textContent = (t < 0 ? '-' : '') + Math.abs(t).toFixed(1) + 's';
+    const clock = test ? t - T0() : t;
+    $('#time').textContent = (clock < 0 ? '-' : '') + Math.abs(clock).toFixed(1) + 's';
     let k = -1;
     D.ev.forEach((e, i) => {
       if (t >= e.t - 0.06) k = i;
@@ -1249,7 +1271,7 @@ async function main() {
           ? [el('b', { class: e.team }, e.num), nameEv(e, k)]
           : [el('b', { class: R.serve }, D.ev[0].num), 'Ready to serve']),
     );
-    document.querySelectorAll('#marks button').forEach((b, i) => b.classList.toggle('done', i <= k));
+    document.querySelectorAll('#marks button:not(.pin)').forEach((b) => b.classList.toggle('done', +b.dataset.i <= k));
     $('#sa').textContent = R.a + (done && D.win === 'A' ? 1 : 0);
     $('#sb').textContent = R.b + (done && D.win === 'B' ? 1 : 0);
   };
@@ -1376,6 +1398,7 @@ async function main() {
     $('#next').disabled = p < 0 ? ix >= M.rallies.length - 1 : p === l.length - 1;
   };
   const rows = () => {
+    if (test) return; // it has its own list
     const list = shown();
     const box = $('#rows');
     let set = 0;
@@ -1461,7 +1484,38 @@ async function main() {
   });
 
   setShot(SHOTS[HASH.cam] ? HASH.cam : 'tv');
-  await open(HASH.r !== undefined ? +HASH.r : M.start || 0, HASH.r !== undefined ? undefined : M.at);
+  if (M.test) {
+    test = makeDefend({
+      M,
+      scene,
+      el,
+      nameOf,
+      post: (o) => inside && parent.postMessage({ type: 'side-out-3d', ...o }, '*'),
+      // keep: the same swing with the defenders moved, so stay where we are looking
+      reopen: async (i, keep) => {
+        const back = keep ? (moving ? D.hitAt - 0.2 : t) : undefined;
+        await open(i, undefined, back);
+        if (!keep && !moving) move(true);
+        else if (moving) seek(D.hitAt - 0.2);
+      },
+      playSwing: async (i) => {
+        await open(i);
+        play(true);
+      },
+    });
+    document.body.classList.add('test');
+    $('#stage').after(test.box);
+    $('#omove').textContent = 'Move defenders';
+    for (const id of ['#open', '#oink']) $(id).hidden = true;
+    $('#prev').setAttribute('aria-label', 'Previous swing');
+    $('#next').setAttribute('aria-label', 'Next swing');
+    $('#testp').hidden = false;
+    test.arcs.visible = false;
+    if (opt.speed) $('#ospeed').click(); // one thing at a time
+    setShot('end');
+  }
+  await open(HASH.r !== undefined ? +HASH.r : test ? 0 : M.start || 0, HASH.r !== undefined ? undefined : M.at);
+  if (test) move(true);
   if (HASH.t !== undefined) seek(+HASH.t);
   draw(t);
   draw(t);
@@ -1556,7 +1610,7 @@ async function main() {
       prev = x;
       loop(x);
     });
-    if (HASH.t === undefined) play(true);
+    if (HASH.t === undefined && !test) play(true);
   }
   window.READY = 1;
 }

@@ -1,6 +1,6 @@
 /*
  * Checks the 3D view from the coach's side: opening it from a match, from the clips behind a stat, and from an imported file.
- *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|files]
+ *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|files]
  * Uses only the invented sample and fixture matches. Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -10,7 +10,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 const fixture = require('./fixture.cjs');
 
-for (const f of ['const', 'geometry', 'rally', 'stats']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'defense']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const SHOTS = process.argv[2];
@@ -90,6 +90,45 @@ async function fromSample() {
 }
 
 /* A coach's own work in the viewer: moving players, drawing, saving a video. */
+// Real swings against a defense the coach sets up.
+async function defense() {
+  const { ctx, p } = await start('defense');
+  p.setDefaultTimeout(45000);
+  await p.evaluate(() => { location.hash = '#/attackers/7'; });
+  await p.locator('button', { hasText: 'Test a defense in 3D' }).click();
+  const f = await viewer(p);
+  const swings = VB.defense.swings(VB.SAMPLE.matches.flatMap((m) => VB.stats.enrichAll(VB.SAMPLE.attacks.filter((a) => a.matchId === m.id), m, VB.DEFAULT_SET_TYPES)).filter((r) => r.num === '7' && r.a.team === 'B'), (id) => VB.SAMPLE.rallies[id]).list;
+  const lane = await f.evaluate(() => APP.D.rally.test.swing.lane);
+  const mine = swings.filter((s) => s.lane === lane);
+  const want = VB.defense.test(mine, VB.defense.SETUPS[0].lanes);
+  assert.equal(await f.locator('.dl button').count(), mine.length);
+  assert.deepEqual(await f.locator('.keys p:not(.avg) b').allTextContents(), ['open', 'step', 'near'].map((b) => String(want[b].length)));
+  const off = await f.evaluate(() => { const { D } = APP; const R = D.rally; return Math.max(...R.fix.map((x) => { const q = D.actors.find((a) => a.id === x.who).at(D.hitAt - 0.2, 'pelvis'); return Math.hypot(q.x + 4.5 - x.x, -q.z - x.y); })); });
+  assert.ok(off < 0.3, `someone is ${off.toFixed(2)} m from where the setup has them`);
+  await shot(p, '3d-defense');
+  ok(`a defense test counts ${mine.length} real swings (${want.open.length} on open floor) and puts all six where the setup says`);
+
+  const chip = f.locator('#moves button[data-slot="middle back"]');
+  const at = await chip.boundingBox();
+  await p.mouse.move(at.x + 19, at.y + 19);
+  await p.mouse.down();
+  await p.mouse.move(at.x + 19, at.y - 60, { steps: 4 });
+  await p.mouse.up();
+  await f.locator('.save input').fill('My six up');
+  await f.waitForFunction(() => document.querySelector('#busy').hidden);
+  await f.locator('.save button').click();
+  await p.waitForFunction(() => (VB.store.kv.defenses || []).length === 1);
+  const saved = await p.evaluate(() => VB.store.kv.defenses[0]);
+  assert.equal(saved.name, 'My six up');
+  assert.ok(VB.defense.valid(saved) && saved.lanes[lane].MB[1] > VB.defense.SETUPS[0].lanes[lane].MB[1] + 0.8);
+  await f.locator('.dl button:not(:disabled)').first().click();
+  await f.waitForFunction(() => document.querySelector('#play.on') && document.querySelector('#moves').hidden);
+  assert.match(await f.locator('#rec').textContent(), /placed by you. Not video/);
+  assert.equal(await p.evaluate(() => JSON.stringify(VB.SAMPLE.matches.map((m) => VB.store.ralliesOf(m.id).rallies.filter((r) => r.fix).length))), '[0,0]');
+  ok('dragging a defender makes a setup that can be saved, and the match itself is left alone');
+  await ctx.close();
+}
+
 async function coachWork() {
   const { ctx, p } = await start('coach');
   p.setDefaultTimeout(45000);
@@ -237,7 +276,7 @@ async function fromFiles() {
   await ctx.close();
 }
 
-const parts = { sample: fromSample, coach: coachWork, files: fromFiles };
+const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense };
 const only = process.argv[3]; // one part by name, to run them side by side
 Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);
