@@ -13,6 +13,8 @@ To update, replace the folder with the new one. In Chrome and Edge your tags sta
 
 It opens with a made-up team, two sample matches and 259 tagged attacks. The sample film is an animation. Remove it from the menu at the top right when you are done with it.
 
+If your copy was made from one of your own matches, that match opens first. The made-up team is still in the top right menu.
+
 ## What is automatic and what is not
 
 **Nothing is detected from the video.** You tag every attack, or import a stats file someone else coded. The app only does bookkeeping from the tags:
@@ -94,5 +96,7 @@ node --test volleyball/test/core.test.mjs
 ```
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
+
+`tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
 
 Fonts are Fira Sans Extra Condensed and Inter, both under the SIL Open Font License in `fonts/`.

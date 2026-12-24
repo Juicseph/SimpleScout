@@ -30,6 +30,30 @@
       [{ label: 'Cancel', run() {} }, openIt, { label: 'Import again', kind: 'primary', run: () => { setTimeout(() => form(m, old, got)); } }]);
   };
 
+  // How this file's set codes and pass grades come in, before the coach changes anything.
+  function defaults(m) {
+    const types = [...store.settings().setTypes];
+    for (const t of importer.EXTRA_TYPES) if (!types.some((x) => x.id === t.id)) types.push(t);
+    const saved = store.kv.importTypes || {};
+    const chosen = Object.fromEntries(m.codes.map((c) => [c.key, types.some((t) => t.id === saved[c.key]) ? saved[c.key] : types.some((t) => t.id === c.type) ? c.type : 'Other']));
+    const pass = { ...Object.fromEntries(importer.PASS_GRADES.map((g) => [g.id, g.pass])), ...(store.kv.importPass || {}) };
+    return { types, chosen, pass };
+  }
+
+  // A match packed with this copy of the app by tools/make-starter.cjs. It opens first, and is added only once: deleting it sticks.
+  VB.views.addStarter = async () => {
+    const s = VB.STARTER;
+    if (!s || store.kv.starter === s.match.key) return;
+    let match = [...store.data.matches.values()].find((x) => x.source && x.source.key === s.match.key);
+    if (!match) {
+      const own = [...store.data.workspaces.values()].find((w) => w.id !== VB.SAMPLE.workspace.id && w.name.toLowerCase() === s.home.toLowerCase());
+      match = await save(s.match, null, { an: s.home, bn: s.away, date: s.match.date, camera: s.camera, side: s.side, wsId: own && own.id, wsName: s.home, got: [], perSet: false, ...defaults(s.match) });
+    }
+    if (s.replay) { match.replay = s.replay; await store.put('matches', match); }
+    await store.setKV('starter', s.match.key);
+    VB.app.setScope({ wsId: match.wsId, teamId: match.teamA, matchIds: null });
+  };
+
   function form(m, old, got) {
     const sample = VB.SAMPLE.workspace.id;
     const own = [...store.data.workspaces.values()].filter((w) => w.id !== sample);
@@ -43,11 +67,7 @@
     inputs.a.addEventListener('input', () => { if (!wsTyped) wsName.value = inputs.a.value; });
     const err = h('p', { class: 'form-err', role: 'alert' });
 
-    const types = [...store.settings().setTypes];
-    for (const t of importer.EXTRA_TYPES) if (!types.some((x) => x.id === t.id)) types.push(t);
-    const saved = store.kv.importTypes || {};
-    const chosen = Object.fromEntries(m.codes.map((c) => [c.key, types.some((t) => t.id === saved[c.key]) ? saved[c.key] : types.some((t) => t.id === c.type) ? c.type : 'Other']));
-    const pass = { ...Object.fromEntries(importer.PASS_GRADES.map((g) => [g.id, g.pass])), ...(store.kv.importPass || {}) };
+    const { types, chosen, pass } = defaults(m);
 
     const cam = h('div');
     const paintCam = () => {
@@ -92,7 +112,10 @@
       const perSet = got.length > 1 && got.length === m.sets;
       const parts = new Set(m.attacks.map((a) => a.video)).size;
       if (got.length > 1 && !perSet && got.length !== parts) { err.textContent = `Choose one video, or one per set (${m.sets}).`; return false; }
-      await save(m, old, { an, bn, date: inputs.date.value, ...v, wsId, wsName: wsName.value.trim(), got, perSet, types, chosen, pass });
+      const match = await save(m, old, { an, bn, date: inputs.date.value, ...v, wsId, wsName: wsName.value.trim(), got, perSet, types, chosen, pass });
+      VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
+      ui.toast(`Imported ${m.attacks.length} attacks`);
+      VB.app.go(`#/room/${match.id}`);
     } }], { class: 'wide' });
   }
 
@@ -155,8 +178,6 @@
     await store.put('attacks', ...attacks);
     await store.put('matches', match);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-    VB.app.setScope({ wsId, teamId: null, matchIds: null });
-    ui.toast(`Imported ${attacks.length} attacks`);
-    VB.app.go(`#/room/${match.id}`);
+    return match;
   }
 })();

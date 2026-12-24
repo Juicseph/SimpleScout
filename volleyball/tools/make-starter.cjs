@@ -1,0 +1,39 @@
+/*
+ * Makes a copy of the app that opens on a real match, from its .dvw file (and .xml, if there is one).
+ *   node volleyball/tools/make-starter.cjs --out ../my-copy --home "Ridgeline" --away "Copper Valley" match.dvw match.xml
+ * Options: --camera end|side, --side near|far|left|right (where the home team starts set 1),
+ *          --replay file.html --replay-label "Watch it in 3D" (a page to put a button for on the match).
+ * The copy holds real names and stats, so it is written outside this folder and should not be committed.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const APP = path.join(__dirname, '..');
+const opt = { camera: 'end', side: 'near' };
+const files = [];
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i];
+  if (a.startsWith('--')) opt[a.slice(2)] = process.argv[++i]; else files.push(a);
+}
+if (!opt.out || !opt.home || !opt.away || !files.length) { console.error('Needs --out, --home, --away and a .dvw file.'); process.exit(1); }
+const out = path.resolve(opt.out);
+if (!path.relative(path.resolve(APP), out).startsWith('..')) { console.error('Choose an --out folder outside the app folder, so real match data is not committed by accident.'); process.exit(1); }
+if (fs.existsSync(out) && fs.readdirSync(out).length) { console.error(`${out} is not empty.`); process.exit(1); }
+
+const window = { VB: {} };
+const ctx = vm.createContext({ window, VB: window.VB, TextDecoder, DOMParser: undefined, console });
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer']) vm.runInContext(fs.readFileSync(path.join(APP, `js/core/${f}.js`), 'utf8'), ctx, { filename: f });
+const { importer } = window.VB;
+const match = importer.parse(files.map((f) => { const b = fs.readFileSync(f); return { name: path.basename(f), text: importer.decode(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)) }; }));
+
+fs.cpSync(APP, out, { recursive: true, filter: (f) => !['test', 'tools'].includes(path.relative(APP, f).split(path.sep)[0]) });
+const starter = { home: opt.home, away: opt.away, camera: opt.camera, side: opt.side, match };
+if (opt.replay) { fs.copyFileSync(opt.replay, path.join(out, path.basename(opt.replay))); starter.replay = { file: path.basename(opt.replay), label: opt['replay-label'] || 'Watch in 3D' }; }
+fs.writeFileSync(path.join(out, 'sample/starter-match.js'), `VB.STARTER = ${JSON.stringify(starter)};\n`);
+const index = path.join(out, 'index.html');
+const tag = '<script src="sample/sample-data.js"></script>';
+const html = fs.readFileSync(index, 'utf8');
+if (!html.includes(tag)) throw new Error('index.html has changed: could not add the starter match.');
+fs.writeFileSync(index, html.replace(tag, `${tag}\n  <script src="sample/starter-match.js"></script>`));
+console.log(`${out}: ${match.attacks.length} attacks, ${match.sets} sets, ${match.date}`);

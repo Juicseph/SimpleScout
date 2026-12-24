@@ -144,8 +144,9 @@
   VB.pages = ['film', 'room', 'attackers', 'tendencies', 'setter', 'report'];
   VB.app = { ws, team, go, render, setScope, rows, who, scopeHead, scopeMatches, noData };
 
-  store.open().then(() => {
+  store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };
+    await VB.views.addStarter();
     addEventListener('hashchange', render);
     render();
   });

@@ -27,6 +27,7 @@
             h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), m.videos.some((v) => v.pending) ? 'Video not added yet' : ui.count(m.videos.length, 'video'), m.camera === 'side' ? 'Side camera' : 'End line camera'].join(' · '))),
           h('div', { class: 'match-n' }, ...[['A', A], ['B', B]].map(([t, team]) => h('div', {}, h('strong', {}, String(n(t))), h('span', {}, `${team.name} attacks`)))),
           h('div', { class: 'match-act' },
+            m.replay && /^[\w-]+\.html$/.test(m.replay.file) ? h('a', { class: 'btn', href: m.replay.file, target: '_blank' }, m.replay.label) : null,
             h('a', { class: 'btn', href: `#/room/${m.id}` }, atts.length ? 'Open film' : 'Start tagging'),
             h('button', { type: 'button', class: 'btn icon-only', 'aria-label': `More for ${m.title}`, onclick: (e) => ui.menu(e.currentTarget, [
               { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
