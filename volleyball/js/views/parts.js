@@ -30,8 +30,8 @@
       }))));
   };
 
-  // Says which matches the page could not read, when some have no .dvw.
-  VB.views.leftOut = (n) => (n ? ` ${n} ${n > 1 ? 'matches' : 'match'} without a .dvw ${n > 1 ? 'are' : 'is'} left out.` : '');
+  // Says which matches the page could not read, when some only have attacks.
+  VB.views.leftOut = (n) => (n ? ` ${n} ${n > 1 ? 'matches' : 'match'} without every touch tagged ${n > 1 ? 'are' : 'is'} left out.` : '');
   const one = (v) => (v == null ? '–' : v.toFixed(2));
   VB.views.avg = one;
   VB.views.secs = (v) => (v == null ? '–' : v.toFixed(2) + ' s');

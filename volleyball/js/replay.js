@@ -71,6 +71,14 @@
     return open(m, { start: a.rally[0], at: a.rally[1], only: list.length > 1 ? { title, list } : null });
   }
 
+  // One play over and over, seen by the side defending it. rows: attack rows by one team, from one match.
+  function openPlay(rows, title) {
+    const { m, a } = rows[0];
+    const pack = store.ralliesOf(m.id);
+    const list = rows.filter((r) => r.m === m && r.a.rally).map((r) => { const [ri, hi] = r.a.rally; const p = pack.rallies[ri].hits.slice(0, hi).map((x) => x.skill).lastIndexOf('R'); return [ri, p < 0 ? hi : p]; });
+    return open(m, { start: list[0][0], at: list[0][1], only: { title, list }, eyes: a.team === 'A' ? 'B' : 'A' });
+  }
+
   /*
    * Real swings against a defense the coach sets up. rows: attack rows by one side. The 3D view holds one
    * match, so swings from other film are counted and drawn there but cannot be played.
@@ -92,5 +100,5 @@
 
   const button = (run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, 'Watch in 3D');
 
-  VB.replay = { has, pack, open, openClips, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
+  VB.replay = { has, pack, open, openClips, openPlay, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
 })();

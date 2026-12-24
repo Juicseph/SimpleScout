@@ -1,6 +1,8 @@
 /*
- * Drives the film room in Chromium: charting every touch by hand, and court lines on the film.
- *   node volleyball/test/film.cjs
+ * Drives the film room in Chromium: charting every touch by hand, court lines, two swings side by side,
+ * and the matchup page.
+ *   node volleyball/test/film.cjs            everything
+ *   node volleyball/test/film.cjs matchup    one part: chart, lines, compare or matchup
  * Needs Playwright. Uses the sample match's own film.
  */
 const { chromium } = require('playwright');
@@ -185,9 +187,73 @@ async function lines(b, id) {
   await p.close();
 }
 
+async function compare(b) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/attackers');
+  await p.waitForSelector('.page h1');
+  await p.evaluate(() => {
+    const m = VB.store.data.matches.get('sample-m1');
+    const rows = VB.stats.enrichAll(VB.store.attacksOf('sample-m1'), m, VB.store.settings().setTypes).filter((r) => r.a.num === '11' && r.a.team === 'A' && r.a.type === '4');
+    VB.watch(rows, 'two swings');
+  });
+  await p.waitForFunction(() => document.querySelector('.watch video')?.readyState > 2);
+  await p.locator('.watch .btn', { hasText: 'Compare' }).click();
+  await p.waitForFunction(() => { const v = [...document.querySelectorAll('.compare video')]; return v.length === 2 && v.every((x) => !x.paused); });
+  await p.waitForTimeout(700);
+  const drift = await p.evaluate(() => new Promise((ok) => {
+    const [x, y] = document.querySelectorAll('.compare video');
+    const out = [];
+    const go = () => { out.push(x.currentTime - y.currentTime); if (out.length < 40) requestAnimationFrame(go); else ok(Math.max(...out) - Math.min(...out)); };
+    go();
+  }));
+  assert.ok(drift < 0.06, 'drift ' + drift);
+  console.log('ok  two swings run together');
+  await p.keyboard.press('c');
+  await p.waitForTimeout(300);
+  await p.locator('[aria-label="Right clip: contact is one frame later"]').click();
+  await p.waitForTimeout(200);
+  eq(await p.evaluate(() => VB.store.attacksOf('sample-m1').filter((a) => a.contactFix > 0).length), 1, 'a nudged contact is kept with its attack');
+  await p.keyboard.press('Escape');
+  eq([await p.locator('.compare').count(), await p.locator('.watch[open]').count()], [0, 1], 'closing it goes back to the clips');
+  await p.close();
+}
+
+async function matchup(b) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/matchup');
+  await p.waitForSelector('.mu-starts');
+  const say = () => p.locator('.mu-say').innerText();
+  assert.match(await say(), /^Start with your setter in rotation 6\. #14 or #21/);
+  eq(await p.locator('.mu-starts tbody tr').count(), 6, 'six starting rotations against theirs');
+  await p.locator('[aria-label="Their starting rotation"]').selectOption('1'); // from 2 to 1, one later: so do we
+  await p.waitForFunction(() => /rotation 5\./.test(document.querySelector('.mu-say').textContent));
+  console.log('ok  if they start one later, so do we');
+  await p.locator('.mu-starts .linkbtn', { hasText: 'Rotation 3' }).click();
+  await p.waitForFunction(() => /starting in 3/.test(document.body.textContent));
+  eq(await p.locator('.mu-turns').first().locator('tbody tr').count(), 6, 'who to serve in all six');
+  await p.locator('.mu-line .linkbtn', { hasText: 'Change' }).first().click();
+  await p.locator('dialog [data-z="1"]').fill('99');
+  await p.locator('dialog .btn.primary').click();
+  await p.waitForFunction(() => document.querySelector('.mu-line').textContent.includes('Typed in by you'));
+  await p.reload();
+  await p.waitForSelector('.mu-starts');
+  eq((await p.locator('.mu-line').first().innerText()).includes('99'), true, 'a typed line-up is kept');
+  await p.locator('.mu-link.clickable').first().click();
+  await p.waitForSelector('.watch[open]');
+  console.log('ok  a number on the page plays its clips');
+  await p.keyboard.press('Escape');
+  await p.locator('.btn', { hasText: 'Face it in 3D' }).first().click();
+  const f = p.frameLocator('iframe');
+  await f.locator('body.ready').waitFor({ timeout: 45000 });
+  eq([await f.locator('[data-cam="eye"]').getAttribute('aria-pressed'), await f.locator('#eyes').isVisible()], ['true', true], 'their play in 3D starts from a defender\u2019s eyes');
+  await p.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
-  await Promise.all([charting(b), lines(b, 'sample-m1'), lines(b, 'sample-m2')]);
+  const only = process.argv[2];
+  const parts = { chart: [charting], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], compare: [compare], matchup: [matchup] };
+  for (const [name, list] of Object.entries(parts)) if (!only || only === name) await Promise.all(list.map((f) => f(b)));
   await b.close();
   assert.deepEqual(errors, []);
   console.log('ok  no page errors');

@@ -30,7 +30,7 @@
     const moved = data.map((d) => ({ d, hits: tracks.flatMap((t) => t.list.filter((x) => x.out && x.m === d.m).map((x) => ({ t, x }))) })).filter((q) => q.hits.length).reverse();
     const many = data.length > 2;
 
-    root.append(h('p', { class: 'lede' }, `${data.length > 1 ? `${data.length} matches, oldest first.` : 'One match so far.'}${without ? ` ${without} without a .dvw ${without > 1 ? 'have' : 'has'} hitting numbers only.` : ''} Click any number to watch those clips.`),
+    root.append(h('p', { class: 'lede' }, `${data.length > 1 ? `${data.length} matches, oldest first.` : 'One match so far.'}${without ? ` ${without} without every touch tagged ${without > 1 ? 'have' : 'has'} hitting numbers only.` : ''} Click any number to watch those clips.`),
       many ? '' : h('p', { class: 'muted' }, data.length === 1 ? 'Charts start with the second match, and the ranges for what luck explains with the third.' : 'The gray ranges, for what luck alone explains, start with the third match.'),
       h('div', { class: 'sec-head' }, h('h2', {}, name()), h('span', { class: 'grow' }),
         ui.select([{ value: '', label: 'Whole team' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': 'Whole team or one player' })));

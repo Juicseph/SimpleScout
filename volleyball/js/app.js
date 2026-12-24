@@ -2,7 +2,7 @@
 (function () {
   const VB = window.VB;
   const { h, ui, store } = VB;
-  const NAV = [['film', 'Film'], ['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['rotations', 'Rotations'], ['setter', 'Setter'], ['tempo', 'Set speed'], ['serve', 'Serve and pass'], ['defense', 'Block and dig'], ['season', 'Season'], ['report', 'Report'], ['reels', 'Reels']];
+  const NAV = [['film', 'Film'], ['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['rotations', 'Rotations'], ['setter', 'Setter'], ['tempo', 'Set speed'], ['serve', 'Serve and pass'], ['defense', 'Block and dig'], ['matchup', 'Matchup'], ['season', 'Season'], ['report', 'Report'], ['reels', 'Reels']];
   let leave = null;
   let scope = { wsId: null, teamId: null, matchIds: null };
 
@@ -42,6 +42,10 @@
     const types = store.settings().setTypes;
     return scopeMatches().flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, types)).filter((r) => r.teamId === scope.teamId);
   }
+  // The same for any team, over all the film it is in.
+  const matchesWith = (teamId) => store.matchesOf(scope.wsId).filter((m) => m.teamA === teamId || m.teamB === teamId);
+  const rowsOf = (teamId) => matchesWith(teamId).flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, store.settings().setTypes)).filter((r) => r.teamId === teamId);
+  const touchesOf = (teamId) => matchesWith(teamId).filter((m) => store.ralliesOf(m.id)).flatMap((m) => VB.touches.list(m, store.ralliesOf(m.id), store.attacksOf(m.id)));
   // Every touch in the chosen film, both teams. `without` counts matches that were tagged by hand or came as .xml only.
   function touches() {
     const ms = scopeMatches();
@@ -76,7 +80,7 @@
   const noData = () => h('div', { class: 'blank-state' }, h('h2', {}, 'No attacks tagged yet'), h('p', {}, team() ? `Open a match and tag ${team().name}'s attacks to fill this page.` : 'Add a match, tag some attacks, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to film'));
 
   // For reports that need more than attacks.
-  const noTouches = (what) => h('div', { class: 'blank-state' }, h('h2', {}, `No ${what} in this film`), h('p', {}, `This page reads every touch, and those only come with a .dvw file. Import one for this match to fill it in.`), h('button', { type: 'button', class: 'btn primary', onclick: importFile }, 'Import a stats file'));
+  const noTouches = (what) => h('div', { class: 'blank-state' }, h('h2', {}, `No ${what} in this film`), h('p', {}, `This page reads every touch. Import the match’s .dvw file to fill it in, or tag every touch yourself in the film room.`), h('button', { type: 'button', class: 'btn primary', onclick: importFile }, 'Import a stats file'));
 
   function wsMenu(anchor) {
     const all = [...store.data.workspaces.values()];
@@ -151,8 +155,8 @@
   const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
-  VB.pages = ['film', 'room', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'season', 'report', 'reels'];
-  VB.app = { ws, team, go, render, setScope, rows, touches, who, scopeHead, scopeMatches, noData, noTouches };
+  VB.pages = ['film', 'room', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'season', 'report', 'reels'];
+  VB.app = { ws, team, go, render, setScope, rows, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches };
 
   store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };

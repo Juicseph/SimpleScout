@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -525,4 +525,103 @@ test('court lines clicked on a picture turn clicks into places on the floor', ()
   // Left and right swapped is a mirror image, not a court.
   const m = SAMPLE.matches[0].videos[0].court[0].marks;
   assert.equal(lens.fit({ n3l: m.n3r, n3r: m.n3l, fl: m.fr, fr: m.fl }, 'end', 2.24, 16 / 9), null);
+});
+
+/* ---------- matchups ---------- */
+const MU = VB.matchup;
+test('turning a line-up moves the setter to the rotation asked for', () => {
+  const six = ['4', '11', '9', '14', '2', '21']; // setter #4 in position 1
+  for (const rot of MU.ORDER) assert.equal(MU.turnTo(six, 1, rot).indexOf('4') + 1, rot);
+  assert.deepEqual(MU.turnTo(MU.turnTo(six, 1, 4), 4, 1), six);
+  // The film agrees: every rally of the sample has its setter where the rotation says.
+  const pack = SAMPLE.rallies['sample-m1'];
+  for (const R of pack.rallies) assert.equal(MU.turnTo(R.six.A, R.rotA, 1)[0], '4');
+});
+
+test('pairings follow a real set: teams turn when they win the serve back', () => {
+  // Play out sets rally by rally with the app's own rules and look every pairing up.
+  let k = 3;
+  const flip = () => (k = (k * 16807) % 2147483647) / 2147483647;
+  for (const weServe of [true, false]) for (const start of [1, 4]) for (const themStart of [2, 5]) {
+    const table = MU.pairings(start, themStart, weServe);
+    let ctx = { set: 1, a: 0, b: 0, rotA: start, rotB: themStart, serve: weServe ? 'A' : 'B' };
+    for (let i = 0; i < 60; i++) {
+      const p = table.filter((x) => x.serve === (ctx.serve === 'A' ? 'us' : 'them') && x.us === ctx.rotA);
+      assert.equal(p.length, 1);
+      assert.equal(p[0].them, ctx.rotB, `${weServe} ${start} ${themStart} rally ${i}`);
+      ctx = rally.point(ctx, flip() < 0.5 ? 'A' : 'B', true);
+    }
+  }
+});
+
+test('expected rallies in each pairing match sets played out at random', () => {
+  const o = { weServe: true, soUs: 0.62, soThem: 0.55 };
+  const w = MU.visits(o);
+  let k = 5;
+  const chance = () => (k = (k * 48271) % 2147483647) / 2147483647;
+  const got = { us: Array(6).fill(0), them: Array(6).fill(0) };
+  const N = 20000;
+  for (let i = 0; i < N; i++) {
+    let [a, b, s, x] = [0, 0, true, 0];
+    while (Math.max(a, b) < 25 || Math.abs(a - b) < 2) {
+      got[s ? 'us' : 'them'][x % 6]++;
+      const won = chance() < (s ? 1 - o.soThem : o.soUs);
+      if (won) { a++; if (!s) x++; } else b++;
+      s = won;
+    }
+  }
+  for (const t of ['us', 'them']) w[t].forEach((v, i) => assert.ok(Math.abs(v - got[t][i] / N) < 0.12, `${t} ${i}: ${v} and ${got[t][i] / N}`));
+});
+
+test('the front row switches to where it plays, and blockers face the other way', () => {
+  const pos = { 2: 'OH', 4: 'S', 9: 'MB', 11: 'OH', 14: 'OPP', 21: 'MB' };
+  const f = MU.front(['4', '11', '9', '14', '2', '21'], (n) => pos[n]); // positions 4, 3, 2 are 14, 9, 11
+  assert.deepEqual(f, { left: '11', middle: '9', right: '14' });
+  assert.deepEqual(MU.facing(f, 'left'), ['14', '9']); // their outside meets our right side and middle
+  assert.deepEqual(MU.facing(f, 'right'), ['11', '9']);
+  assert.deepEqual(Object.values(MU.front(['1', '2', '3', '4', '5', '6'], () => null)), ['4', '3', '2']);
+});
+
+test('the best start keeps the picked blocker in front of their hitter', () => {
+  const us = { by: MU.fill({ 1: ['4', '11', '9', '14', '2', '21'] }), posOf: (n) => ({ 2: 'OH', 4: 'S', 9: 'MB', 11: 'OH', 14: 'OPP', 21: 'MB' })[n] };
+  const them = { by: MU.fill({ 1: ['3', '7', '12', '10', '15', '5'] }), posOf: (n) => ({ 3: 'S', 7: 'OH', 12: 'MB', 10: 'OPP', 15: 'OH', 5: 'MB' })[n] };
+  const all = MU.rank({ us, them, themStart: 1, weServe: true, so: {}, target: '7', picks: ['14'], avoid: null });
+  assert.equal(all.length, 6);
+  // Count by hand for the first: in how many of the pairings with #7 up front is #14 up front too?
+  for (const e of all) for (const r of e.rows) if (r.lane) assert.equal(r.good, Number(Object.values(r.mine).includes('14')));
+  // Never all of it: the two teams turn at different moments, so a pairing that fits on one serve is one off on the other.
+  assert.ok(all[0].share > 0.75 && all[0].share < 0.95 && all[5].share < 0.25, all.map((e) => e.share.toFixed(2)).join(' '));
+});
+
+test('who to serve needs real passes there, and says when two are about even', () => {
+  const row = (num, pass, rot = 1) => ({ num, pass, rot, spot: [2, -6] });
+  const many = (num, pass, n, rot) => Array.from({ length: n }, () => row(num, pass, rot));
+  const P = MU.passers([...many('5', 1, 20), ...many('6', 3, 20), row('9', 0)]);
+  const s = MU.serveAt(P, 1);
+  assert.deepEqual([s.best.num, s.next.num, s.clear, s.spot], ['5', '6', true, [2, -6]]);
+  const even = MU.serveAt(MU.passers([...many('5', 2, 6), ...many('6', 2, 6), row('5', 1)]), 1);
+  assert.equal(even.clear, false);
+  assert.equal(MU.serveAt(P, 4).best, null);
+});
+
+test('suggested blockers are never two who take turns in the same spot', () => {
+  const us = { by: MU.fill({ 1: ['4', '11', '9', '14', '2', '21'] }), posOf: (n) => ({ 2: 'OH', 4: 'S', 9: 'MB', 11: 'OH', 14: 'OPP', 21: 'MB' })[n] };
+  const them = { by: MU.fill({ 1: ['3', '7', '12', '10', '15', '5'] }), posOf: (n) => ({ 3: 'S', 7: 'OH', 12: 'MB', 10: 'OPP', 15: 'OH', 5: 'MB' })[n] };
+  assert.deepEqual(MU.suggest(us, '7', them, ['14', '4', '2', '21', '9', '11'].map((num) => ({ num }))), ['14', '21']);
+  assert.deepEqual(MU.suggest(us, '10', them, ['14', '4', '2', '21', '9', '11'].map((num) => ({ num }))), ['2', '21']); // on their right: our left side
+});
+
+test('a team that subs for its setter keeps the line-up it really used in each rotation', () => {
+  const row = (rot, six, own = 1) => ({ rot, six, m: 'm', set: 1, own, opp: 0 });
+  const back = ['3', '6', '17', '16', '23', '5']; // setter #3 behind, #16 in front
+  const up = ['1', '23', '5', '21', '6', '17']; // the other setter behind, #21 in front of the first setter's spot
+  const L = MU.usual([row(1, back, 0), row(1, back), row(4, up), row(4, up), row(4, back)]);
+  assert.deepEqual([L.by[1], L.by[4], L.n[4], L.of[4], L.start], [back, up, 2, 3, 1]);
+  assert.deepEqual(L.by[3], MU.turnTo(up, 4, 3));
+  const f = MU.front(L.by[4], (n) => ({ 21: 'OPP', 5: 'MB', 23: 'OH' })[n]);
+  assert.deepEqual(f, { left: '23', middle: '5', right: '21' });
+  // The sample teams run a 5-1: the film gives the same six, turned.
+  const pts = VB.points.list(VB.touches.list(SAMPLE.matches[0], SAMPLE.rallies['sample-m1'], SAMPLE.attacks.filter((a) => a.matchId === 'sample-m1')), SAMPLE.matches[0].teamA);
+  const S1 = MU.usual(pts);
+  for (const r of MU.ORDER) assert.deepEqual(S1.by[r], MU.turnTo(S1.by[1], 1, r));
 });

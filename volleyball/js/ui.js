@@ -167,7 +167,7 @@
     });
   }
 
-  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const count = (n, word, many = word + 's') => `${n} ${n === 1 ? word : many}`;
 
   const clock = (t) => {
     if (!isFinite(t)) return '0:00';

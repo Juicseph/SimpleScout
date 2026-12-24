@@ -287,7 +287,11 @@ async function main() {
         const h = avg((u) => a.at(u, 'head'), tt, 0.12, 5);
         const b = avg(D.fl.at, tt, 0.2, 7);
         const net = V3(0, 1.7, 0);
-        const at = b.lerp(net, 0.35).lerp(party().setY(1.5), over(tt) * 0.6);
+        // With the ball behind them, as when their own team serves, players watch the other side.
+        const far = world(4.5, a.p.team === 'A' ? 5 : -5, 1.4);
+        const own = -Math.sign(far.z);
+        const behind = smooth((own * (b.z - h.z) + 0.8) / 2);
+        const at = b.lerp(net, 0.35).lerp(far, behind).lerp(party().setY(1.5), over(tt) * 0.6);
         const d = at.clone().sub(h).setY(0).normalize();
         return { p: h.addScaledVector(d, 0.13).add(V3(0, 0.07, 0)), at, fov: 74, self: a };
       },
@@ -625,7 +629,7 @@ async function main() {
     }
     const lib = D.P.A.find((p) => p.lib) || D.P.A[0];
     const keep = D.eyeId && D.actors.find((a) => a.id === D.eyeId);
-    D.eye = keep || (eyeWant && D.actors.find((a) => a.id === eyeWant)) || lib.a;
+    D.eye = keep || (eyeWant && D.actors.find((a) => a.id === eyeWant)) || (M.eyes && (D.P[M.eyes].find((p) => p.zone === 6) || D.P[M.eyes][0]).a) || lib.a;
     $('#eyes').replaceChildren(
       ...['A', 'B'].map((tm) =>
         el(
@@ -1294,7 +1298,7 @@ async function main() {
   const go = async (d) => {
     const list = shown();
     const p = list.indexOf(ix);
-    const n = p < 0 ? ix + d : list[p + d];
+    const n = p < 0 ? ix + d : d > 0 && M.eyes && p === list.length - 1 ? list[0] : list[p + d]; // a play keeps coming until they have seen enough
     if (n === undefined || n < 0 || n >= M.rallies.length) return;
     await open(n, hitOf(n));
     play(true);
@@ -1512,6 +1516,7 @@ async function main() {
     if (opt.speed) $('#ospeed').click(); // one thing at a time
     setShot('end');
   }
+  if (M.eyes) setShot('eye'); // from the floor, as the side defending it: starts with whoever is middle back
   await open(HASH.r !== undefined ? +HASH.r : test ? 0 : M.start || 0, HASH.r !== undefined ? undefined : M.at);
   if (test) move(true);
   if (HASH.t !== undefined) seek(+HASH.t);
