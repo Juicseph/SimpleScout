@@ -3,6 +3,7 @@
   const VB = window.VB;
   const { h, ui, store, court } = VB;
   const S = VB.stats;
+  const T = VB.touches;
   const ui_ = { zones: 9, metric: 'share', routes: 'all', f: {} };
 
   // Six headline numbers. Each one opens its clips.
@@ -31,8 +32,38 @@
     }));
   };
 
-  const FILTERS = (cfg, setters) => [
+  /*
+   * First ball, split by who passed the serve: the hitter, or a teammate. Passing pulls a hitter back and
+   * shortens the approach, so the two can look like different players.
+   */
+  function whoPassed({ rows, title, play, minN, passes }) {
+    const sides = [
+      { id: 'own', label: `After ${title} passes`, who: 'They passed' },
+      { id: 'mate', label: 'After a teammate passes', who: 'A teammate passed' },
+    ].map((x) => ({ ...x, rows: rows.filter((r) => r.passer === x.id) }));
+    if (!sides[0].rows.length) return null;
+    const known = sides.filter((x) => x.rows.length);
+    const cell = (rs, of, say) => (of.length ? { text: rs.length ? `${S.pct(rs.length / of.length)} (${rs.length})` : '·', rows: rs, say } : '–');
+    return h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'When they pass the serve themselves')),
+      h('p', { class: 'muted small' }, `First-ball swings only.${passes ? ` ${title} passed ${ui.count(passes, 'serve')} and took the swing on ${sides[0].rows.length}.` : ''} Seen from behind the attacker. Click a mark to watch it.`),
+      court.heatLegend(),
+      h('div', { class: 'maps' }, known.map((x) => {
+        const over = x.rows.filter((r) => r.a.land && r.a.land[1] > 0).length;
+        return h('figure', { class: 'heatfig' }, h('figcaption', {}, h('b', {}, x.label), h('span', {}, ` ${ui.count(x.rows.length, 'swing')}`), x.rows.length < minN ? h('em', { class: 'flag' }, 'small sample') : null),
+          court.heatmap(x.rows, { px: 360, label: `${x.label}: where ${x.rows.length} swings landed`, onplay: play }),
+          over < x.rows.length ? h('p', { class: 'muted small' }, `${x.rows.length - over} not on the map: into the net, blocked back, or no landing spot.`) : null);
+      })),
+      VB.views.sheet('First ball', ['Swings', 'Kill %', 'Eff', 'Line', 'Cross', 'Off-speed', 'Errors and blocks'], known.map((x) => {
+        const q = S.summary(x.rows);
+        const shots = x.rows.filter((r) => r.shotGroup);
+        const shot = (id, say) => cell(shots.filter((r) => r.shotGroup === id), shots, say);
+        return { label: x.who, n: q.ta, rows: x.rows, cells: [String(x.rows.length), { text: S.pct(q.killPct), rows: x.rows.filter((r) => r.result === 'kill'), say: 'kills' }, S.eff(q.eff), shot('line', 'line'), shot('cross', 'cross'), shot('off', 'tips and rolls'), cell(x.rows.filter((r) => r.result === 'error' || r.result === 'blocked'), x.rows, 'errors and blocks')] };
+      }), play, minN));
+  }
+
+  const FILTERS = (cfg, setters, passers) => [
     ['phase', 'Every phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), (r, v) => r.phase === v],
+    passers ? ['passer', 'Whoever passed', [{ value: 'own', label: 'They passed' }, { value: 'mate', label: 'A teammate passed' }], (r, v) => r.passer === v] : null,
     setters.length > 1 ? ['setNo', 'Every setter', setters.map((n) => ({ value: n, label: `Set by ${VB.app.who(n)}` })), (r, v) => r.setNo === v] : null,
     ['type', 'Every set', cfg.setTypes.map((t) => ({ value: t.id, label: t.id })), (r, v) => r.type === v],
     ['pass', 'Every pass', VB.PASSES.map((p) => ({ value: String(p.id), label: p.id + ' pass' })), (r, v) => String(r.pass) === v],
@@ -45,7 +76,9 @@
   VB.views.attackers = function attackers(root, [num]) {
     const cfg = store.settings();
     const team = VB.app.team();
-    const all = VB.app.rows();
+    const by1 = new Map();
+    for (const m of VB.app.scopeMatches()) for (const [id, n] of T.passers(store.ralliesOf(m.id), store.attacksOf(m.id))) by1.set(id, n);
+    const all = VB.app.rows().map((r) => ({ ...r, passer: !by1.has(r.id) ? null : by1.get(r.id) === r.num ? 'own' : 'mate' }));
     root.append(VB.app.scopeHead('Attackers'));
     if (!all.length) return root.append(VB.app.noData());
     const by = S.groupBy(all, (r) => r.num);
@@ -80,7 +113,8 @@
 
     const body = h('div');
     main.append(body);
-    const defs = FILTERS(cfg, S.mix(all, (r) => r.setNo).map((m) => m.id));
+    const defs = FILTERS(cfg, S.mix(all, (r) => r.setNo).map((m) => m.id), by1.size);
+    if (!by1.size) delete ui_.f.passer;
     // A setter picked for another team does not carry over.
     if (ui_.f.setNo && !all.some((r) => r.setNo === ui_.f.setNo)) delete ui_.f.setNo;
     function paint() {
@@ -119,6 +153,7 @@
               landed.length < cfg.minN && landed.length ? h('p', { class: 'muted small' }, `Counts, not percentages: only ${landed.length} attacks here.`) : null,
               h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Shot', 'Att', 'Share', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
                 h('tbody', {}, shotRows.map((m) => { const q = S.summary(m.rows); return ui.clickable(h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, VB.label(VB.SHOTS, m.id)), h('td', {}, String(m.n)), h('td', {}, S.pct(m.share)), h('td', {}, S.pct(q.killPct)), h('td', {}, S.eff(q.eff))), null, () => play(m.rows, VB.label(VB.SHOTS, m.id).toLowerCase())); }))))),
+          whoPassed({ rows, title, play, minN: cfg.minN, passes: active ? 0 : T.passes(VB.app.touches().all).filter((r) => r.teamId === team.id && r.num === num).length }),
           tells.length ? h('section', {}, h('h3', {}, 'Strongest tells'), VB.views.tellList(tells, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : null,
           h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, m.id, `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, m.id)))))]
           : h('p', { class: 'blank-line' }, 'No attacks match these filters.'));

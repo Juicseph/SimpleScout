@@ -203,6 +203,13 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .mk-kill { fill: var(--kill); stroke: var(--floor); stroke-width: 1.2; }
 .mk-dug { fill: var(--floor); stroke: var(--inplay); stroke-width: 1.7; }
 .mk-miss { stroke: var(--miss); stroke-width: 2; stroke-linecap: round; fill: none; }
+/* On a heatmap the shade is orange, so marks are told apart by shape and all drawn in ink. */
+.on-heat .mk-kill { fill: var(--ink); stroke: var(--floor); stroke-width: 1.6; }
+.on-heat .mk-dug { stroke: var(--ink); }
+.mk-halo { stroke: var(--floor); stroke-width: 5; stroke-linecap: round; fill: none; }
+.heat-bar { width: 72px; height: 10px; border-radius: 2px; }
+.heatfig { margin: 6px 0 0; }
+.heatfig figcaption { margin-bottom: 4px; }
 .route { opacity: .82; }
 .routes:hover .route { opacity: .16; }
 .routes .route:hover, .routes .route:focus-visible { opacity: 1; }

@@ -99,10 +99,11 @@ A match you imported before this was added needs one more import of the same `.d
 
 ## Reports from every touch
 
-Three pages use the serves, passes, sets, blocks and digs in a `.dvw` file, not just the attacks. Click any number to watch those rallies.
+These reports use the serves, passes, sets, blocks and digs in a `.dvw` file, not just the attacks. Click any number to watch those rallies.
 
 - **Set speed:** seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
 - **Serve and pass:** where each server aims and what it earns, and who passes well from which spot.
+- **When they pass the serve themselves:** on each hitter's page under **Attackers**. A heatmap of their first-ball swings after they passed, next to their swings after a teammate passed, with line, cross and tips compared. **Whoever passed** in the filters does the same for the whole page.
 - **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
 
 ## Draw on film

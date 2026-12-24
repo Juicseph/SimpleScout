@@ -132,6 +132,24 @@
     return out;
   }
 
+  /*
+   * Who passed the serve before each first-ball attack, by attack id. Only when the ball never left
+   * that side between the pass and the swing, so an attack after a covered block is not one.
+   */
+  function passers(pack, attacks) {
+    const out = new Map();
+    if (!pack) return out;
+    for (const a of attacks) {
+      if (!a.rally) continue;
+      const hits = pack.rallies[a.rally[0]].hits;
+      const team = (hits[a.rally[1]] || {}).team;
+      for (let i = a.rally[1] - 1; i >= 0 && hits[i].team === team && hits[i].skill !== 'A'; i--) {
+        if (hits[i].skill === 'R') { if (hits[i].num) out.set(a.id, hits[i].num); break; }
+      }
+    }
+    return out;
+  }
+
   const mean = (xs) => (xs.length ? xs.reduce((n, x) => n + x, 0) / xs.length : null);
   const passAvg = (rows) => mean(rows.filter((r) => r.pass != null).map((r) => r.pass));
   function quantile(xs, q) {
@@ -157,5 +175,5 @@
     return `#${r.num} · ${r.kind === 'S' ? serveKind(r.hit).toLowerCase() + ' serve · ' : ''}${how ? how() : KINDS[r.kind].toLowerCase()}`;
   };
 
-  VB.touches = { list, serves, passes, digs, blocks, defended, setTimes, halves, quantile, mean, passAvg, serveKind, ownSpot, flip, say, KINDS, PASS, other };
+  VB.touches = { list, serves, passes, digs, blocks, defended, setTimes, passers, halves, quantile, mean, passAvg, serveKind, ownSpot, flip, say, KINDS, PASS, other };
 })(typeof window !== 'undefined' ? window : globalThis);

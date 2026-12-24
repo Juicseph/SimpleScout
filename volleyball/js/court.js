@@ -242,10 +242,66 @@
     return ct.svg;
   }
 
+  /*
+   * A heatmap of where balls land, with every ball marked on top. Shade is how close together they land, on this
+   * map's own scale, so it says where the usual spot is and never how many there were.
+   */
+  const HEAT = 1; // metres a ball spreads its heat
+  function heatmap(rows, { px = 330, label, onplay }) {
+    const v = { x0: -1.6, x1: 10.6, y0: -0.5, y1: 10.9 };
+    const ct = make({ px, half: true, view: v, label });
+    const inView = (r) => [Math.max(-1.3, Math.min(10.3, r.a.land[0])), Math.max(0.15, Math.min(10.6, r.a.land[1]))];
+    const over = rows.filter((r) => r.a.land && r.a.land[1] > 0);
+    const pts = over.map(inView);
+    const [nx, ny] = [61, 57];
+    const cells = new Float32Array(nx * ny);
+    let top = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const [x, y] = [v.x0 + ((i + 0.5) / nx) * (v.x1 - v.x0), v.y1 - ((j + 0.5) / ny) * (v.y1 - v.y0)];
+      let n = 0;
+      if (y > 0) for (const p of pts) n += Math.exp(-((p[0] - x) ** 2 + (p[1] - y) ** 2) / (2 * HEAT * HEAT));
+      cells[j * nx + i] = n;
+      top = Math.max(top, n);
+    }
+    if (top) {
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [nx, ny];
+      const g = c.getContext('2d');
+      const img = g.createImageData(nx, ny);
+      cells.forEach((n, i) => {
+        const t = n / top;
+        const hex = heat('kill', t);
+        for (let k = 0; k < 3; k++) img.data[i * 4 + k] = parseInt(hex.slice(1 + k * 2, 3 + k * 2), 16);
+        img.data[i * 4 + 3] = 255 * Math.max(0, Math.min(1, (t - 0.08) / 0.3));
+      });
+      g.putImageData(img, 0, 0);
+      const [A, B] = [ct.at([v.x0, v.y1]), ct.at([v.x1, v.y0])];
+      const pic = s('image', { href: c.toDataURL(), x: A[0], y: A[1], width: B[0] - A[0], height: B[1] - A[1], preserveAspectRatio: 'none', class: 'heat-img' });
+      ct.svg.querySelector('.ct-floor').after(pic);
+    }
+    const g = s('g', { class: 'spots on-heat' });
+    over.forEach((r, i) => {
+      const at = ct.at(pts[i]);
+      const miss = r.result === 'error' || r.result === 'blocked';
+      const mark = landMark(at, r.result, 4.4);
+      const halo = miss ? mark.cloneNode() : null;
+      if (halo) halo.setAttribute('class', 'mk-halo');
+      const dot = s('g', { class: 'spot' }, s('circle', { cx: at[0], cy: at[1], r: 10, fill: 'transparent' }), halo, mark);
+      ui.tip(dot, () => routeTip(r));
+      g.append(ui.clickable(dot, 'Watch: ' + describe(r), () => onplay([r], describe(r))));
+    });
+    ct.svg.append(g);
+    return ct.svg;
+  }
+  // What the shade and the marks of a heatmap mean.
+  const heatLegend = () => h('div', { class: 'legend on-heat' },
+    h('span', {}, 'Fewer', h('i', { class: 'heat-bar', style: { background: `linear-gradient(90deg, ${heat('kill', 0)}, ${heat('kill', 0.5)}, ${heat('kill', 1)})` } }), 'More'),
+    [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => h('span', {}, s('svg', { width: 12, height: 12, 'aria-hidden': 'true' }, landMark([6, 6], id, 4)), text)));
+
   const resultLegend = (rows) => h('div', { class: 'legend' }, [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => {
     const g = s('svg', { width: 26, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H20', class: 'rt-ball', style: { stroke: COLORS[id] } }), landMark([20, 6], id, 3.6));
     return h('span', {}, g, text);
   }), rows && !hasRuns(rows) ? null : h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-run' })), 'Approach'));
 
-  VB.court = { hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, zones, spots, resultLegend, describe, routeTip, heat, inkOn, COLORS };
+  VB.court = { hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, zones, spots, heatmap, heatLegend, resultLegend, describe, routeTip, heat, inkOn, COLORS };
 })();

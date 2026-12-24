@@ -307,6 +307,12 @@ test('attacks are sorted by what the defense did with them', () => {
   assert.deepEqual(f.map((r) => [r.fate, r.touched, r.digger, r.clean]), [['kept', true, null, false], ['clean', false, null, true], ['kept', false, '9', false], ['late', true, null, false]]);
 });
 
+test('a first-ball swing knows who passed the serve', () => {
+  // The swing after the covered block (x0-7) and the answer from the other side (x3-5) are not first ball.
+  assert.deepEqual([...touches.passers(PACK, LINKED)], [['x0-3', '9'], ['x3-3', '2']]);
+  assert.equal(touches.passers(null, LINKED).size, 0);
+});
+
 test('set times need both ends timed exactly', () => {
   assert.deepEqual([...touches.setTimes(PACK, LINKED)], [['x0-3', 1.2], ['x3-3', 0.6]]);
   const { mid, quick, slow } = touches.halves([1, 2, 3, 4, 5].map((sec) => ({ sec })));

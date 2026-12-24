@@ -115,6 +115,38 @@ const ok = (m) => console.log('ok  ' + m);
   await shot('defense');
   ok(`serve and pass, block and dig pages match a recount (${count.serves} serves, ${count.aces} aces, ${count.stuffed} stuffs of ${count.faced})`);
 
+  /* First ball by who passed, on a hitter's page */
+  const split = await p.evaluate(() => {
+    const id = VB.app.team().id;
+    const n = { own: 0, mate: 0, ownKills: 0 };
+    for (const m of VB.app.scopeMatches()) {
+      const us = m.teamA === id ? 'A' : 'B';
+      for (const r of VB.SAMPLE.rallies[m.id].rallies) {
+        const i = r.hits.findIndex((x) => x.skill === 'R');
+        if (i < 0 || r.hits[i].team !== us) continue;
+        const end = r.hits.findIndex((x, k) => k > i && (x.team !== us || x.skill === 'A'));
+        const hit = r.hits[end];
+        if (!hit || hit.team !== us || hit.num !== '7') continue;
+        if (r.hits[i].num === '7') { n.own++; if (hit.grade === '#') n.ownKills++; } else n.mate++;
+      }
+    }
+    return n;
+  });
+  await go('#/attackers/7');
+  const first7 = p.locator('section', { hasText: 'When they pass the serve themselves' }).last();
+  assert.deepEqual(await first7.locator('tbody tr td:nth-child(2)').allTextContents(), [String(split.own), String(split.mate)]);
+  await first7.scrollIntoViewIfNeeded();
+  await shot('first-ball');
+  await first7.locator('.spot').first().focus();
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('.watch[open]');
+  assert.equal(await p.locator('.cliplist li').count(), 1);
+  await p.keyboard.press('Escape');
+  await p.locator('.filters select[aria-label="Whoever passed"]').selectOption('own');
+  assert.match(await p.locator('.main-head .muted').textContent(), new RegExp(` ${split.own} of `));
+  await p.locator('.filters .linkbtn').click();
+  ok(`first ball splits by who passed (#7: ${split.own} after passing it, ${split.mate} after a teammate), and each mark plays its clip`);
+
   /* Drawing on a paused clip: it stays, and the clip stops on it */
   await go('#/tempo');
   await p.locator('table tbody tr').first().click();
