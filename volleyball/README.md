@@ -17,7 +17,7 @@ If your copy was made from one of your own matches, that match opens first. The 
 
 ## What is automatic and what is not
 
-**Nothing is detected from the video.** You tag every attack, or import a stats file someone else coded. The app only does bookkeeping from the tags:
+**Nothing is detected from the video.** You tag every attack or every touch, or import a stats file someone else coded. The app only does bookkeeping from the tags:
 
 - score, from the result of each attack and the points you add with Q and W
 - who is serving, and rotation when a team sides out
@@ -48,6 +48,12 @@ The court turns to match your camera: behind the end line or from the side.
 Set types, their keys, clip length and the small-sample limit are under **Settings** in the top right menu.
 
 While you are on the pass, three more keys fix what the app filled in: `T` switches first ball and transition, `S` then a jersey number changes who set, `F` or `B` changes the setter's row. In a deciding set, press `F` between attacks when the teams switch ends at 8.
+
+## Tag every touch
+
+For a match without a stats file. In the film room, choose **Every touch** instead of **Attacks only**, and set both line-ups. Then press `N` at each contact and say what it was: `P` pass, `S` set, `H` hit, `B` block, `D` dig, `F` free ball, with a jersey number and how good it was. `K` ends the rally with a point for whoever touched the ball last, `E` with a point against them.
+
+The app turns the line-ups on side-outs and fills in the server and setter. A match tagged this way fills every report and can be watched in 3D, like one from a `.dvw`. Set speed is shown only for sets where the film was stopped at both contacts.
 
 ## Import a match from a stats file
 
@@ -99,7 +105,7 @@ A match you imported before this was added needs one more import of the same `.d
 
 ## Reports from every touch
 
-These reports use the serves, passes, sets, blocks and digs in a `.dvw` file, not just the attacks. Click any number to watch those rallies.
+These reports use the serves, passes, sets, blocks and digs from a `.dvw` file or from your own tagging, not just the attacks. Click any number to watch those rallies.
 
 - **Set speed:** seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
 - **Serve and pass:** where each server aims and what it earns, and who passes well from which spot.
@@ -110,6 +116,26 @@ These reports use the serves, passes, sets, blocks and digs in a `.dvw` file, no
 - **Season:** side-out, points on serve, hitting, passing and serving, match by match, for the team and for each player. The gray bar behind each match is the range luck alone explains for that many swings or rallies, and only matches outside it are marked. We checked that on a sample and a real match: when nothing changes, about 1 match in 100 is still marked. It starts with the third match.
 - **Rotations:** side-out and points on serve in each of the six, net points, how rallies end, who swings at the first ball, who serves, and every run of three or more points given up. Click anything to watch those rallies from serve to last touch.
 - **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
+- **Setter forecast:** on the **Setter** page. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
+- **Matchup:** pick two teams from your film. It ranks your six starting rotations by how often your best blockers end up in front of the hitter you want to stop, says who to serve in each rotation, and lists the plays they run most off the first ball. **Face it in 3D** plays one from a defender's eyes.
+
+### What the colors mean
+
+Pages wear the team's colors, which you can change under **Match details**. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. Left, middle, right and back row each keep one color everywhere.
+
+## Draw up plays
+
+**Playbook** starts a play with your own players in the rotation you choose. Each hitter begins with the set they get most in your film, at your team's real average speed for it. Drag the runs, the spots where they meet the ball, the pass and the setter, and set how many seconds each set takes. The page shows how high that set peaks and warns when two runs would collide.
+
+**Watch in 3D** runs the play with the ball going to each hitter in turn, from any camera, and **Save video** makes an MP4. Everyone runs every time, on their own timing. The other side is made up. It follows the ball and never falls for a fake, so it shows what the play looks like and not whether it would work.
+
+## Compare two swings
+
+Press **Compare** in any clip viewer. Two swings play side by side, lined up at contact. Pick the second one from the same list.
+
+## Court lines, set speed and arc on film
+
+In the clip viewer or film room, press the layers button (**Lines, speed and arc on the film**), choose **Set up court lines**, and click the points it asks for. If the camera moves, pause there and choose **Camera moved: new lines from here**. After that, **Court lines**, **Landing spots**, **Set speed** and **Ball arc** each have their own switch. The arc is calculated from the touches and their times, not followed in the picture, and it is only right while the camera stays still.
 
 ## Draw on film
 
@@ -142,6 +168,8 @@ node --test volleyball/test/core.test.mjs
 ```
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
+
+`test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. Run one part with its name: `chart`, `lines`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 
