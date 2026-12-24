@@ -26,7 +26,7 @@
       return ui.modal('Already imported', h('p', {}, `${old.title} is here from its .dvw file, which has more detail than the .xml. To sharpen its clip times, choose both files together.`), [openIt]);
     }
     const n = store.attacksOf(old.id).filter((a) => a.src).length;
-    ui.modal('Already imported', h('p', {}, `${old.title} is already here. Importing again replaces its ${n} imported attacks. Runs you traced and attacks you tagged yourself are kept. Other edits to the imported ones are not.`),
+    ui.modal('Already imported', h('p', {}, `${old.title} is already here. Importing again replaces its ${n} imported attacks. Runs you traced, attacks you tagged yourself and your answers in the stats file check are kept. Other edits to the imported ones are not.`),
       [{ label: 'Cancel', run() {} }, openIt, { label: 'Import again', kind: 'primary', run: () => { setTimeout(() => form(m, old, got)); } }]);
   };
 
@@ -66,6 +66,16 @@
       if (colors && colors[k] && !team.colors) { team.colors = colors[k]; await store.put('teams', team); }
     }
   }
+
+  VB.views.trimName = trimName;
+  /* Straight in, for files the coach has already looked over in a list. Set codes and pass grades come in as they did last time. */
+  VB.views.quickImport = (m, o) => {
+    const known = (name) => [...store.data.teams.values()].find((t) => t.wsId === o.wsId && (t.fileNames || []).includes(name));
+    const [an, bn] = ['A', 'B'].map((k) => (known(m.teams[k].name) || { name: trimName(m.teams[k].name) }).name);
+    if (!m.date) throw new Error('The stats file has no date. Import it on its own to set one.');
+    if (an.toLowerCase() === bn.toLowerCase()) throw new Error('Both teams have the same name in the stats file.');
+    return save(m, null, { an, bn, date: m.date, perSet: o.got.length > 1 && o.got.length === m.sets, ...o, ...defaults(m) });
+  };
 
   // Touches for a match that was imported before the app kept them. The coach's attacks stay as they are.
   async function addRallies(match, m) {
@@ -137,7 +147,8 @@
       if (got.length > 1 && !perSet && got.length !== parts) { err.textContent = `Choose one video, or one per set (${m.sets}).`; return false; }
       const match = await save(m, old, { an, bn, date: inputs.date.value, ...v, wsId, wsName: wsName.value.trim(), got, perSet, types, chosen, pass });
       VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
-      ui.toast(`Imported ${m.attacks.length} attacks`);
+      const odd = VB.views.toCheck(match).length;
+      ui.toast(`Imported ${m.attacks.length} attacks${odd ? `. ${ui.count(odd, 'touch', 'touches')} cannot be right` : ''}`, odd ? { label: 'Check them', run: () => VB.app.go(`#/statcheck/${match.id}`) } : undefined);
       VB.app.go(`#/room/${match.id}`);
     } }], { class: 'wide' });
   }
@@ -199,9 +210,11 @@
       if (was && was.steps && was.videoId === a.videoId) a.steps = was.steps; // seconds of the film, so new tag times do not move them
       if (was && was.path.length > 1) Object.assign(a, { path: was.path, contact: null, land: was.land });
     }
+    const pack = importer.carry(importer.rallyPack(m), store.ralliesOf(match.id));
+    const { del: out } = VB.check.again(pack, store.ralliesOf(match.id), attacks); // changes `attacks` in place
     await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));
-    await store.put('attacks', ...attacks);
-    await store.saveRallies(match.id, importer.carry(importer.rallyPack(m), store.ralliesOf(match.id)));
+    await store.put('attacks', ...attacks.filter((a) => !out.includes(a.id)));
+    await store.saveRallies(match.id, pack);
     await store.put('matches', match);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     return match;

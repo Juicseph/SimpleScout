@@ -2,11 +2,13 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: rallies, slow, reports, reels, recruit, angles, approach, receive or receive3d
+ *   node volleyball/test/pages.cjs reels     one part: rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck or folder
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 
 const SAMPLE = path.join(__dirname, '../sample');
@@ -287,9 +289,109 @@ async function receive3d(b) {
   await p.close();
 }
 
+// Slips in a stats file: asked about one at a time, answered on film, and followed by the reports.
+async function statcheck(b) {
+  const p = await open(b, '#/film');
+  await p.locator('.match', { hasText: 'Foothill' }).getByRole('link', { name: 'Check stats' }).click();
+  await p.waitForFunction(() => document.querySelector('.ck video')?.readyState > 1);
+  const ask = () => p.locator('.ck-card h2').textContent();
+  const next = async (go) => { const was = await p.locator('.ck-count').textContent(); await go(); await p.waitForFunction((x) => document.querySelector('.ck-count').textContent !== x, was); };
+  const kills = () => p.evaluate(() => VB.store.attacksOf('sample-m2').filter((a) => a.result === 'kill').length);
+  const k0 = await kills();
+  eq([await p.locator('.ck-list li').count(), await ask()], [6, "Did #15's attack end the rally?"], 'six touches to look at, with the first question open');
+  ok(await p.evaluate(() => { const v = document.querySelector('.ck video').currentTime; const r = VB.store.ralliesOf('sample-m2').rallies[7]; return v >= r.hits[0].t - 1.6 && v < r.hits[3].t; }), 'its clip starts before the touch');
+  await next(() => p.keyboard.press('1'));
+  eq(await kills(), k0 - 1, 'an answer changes the attack the reports count');
+  await next(() => p.keyboard.press('1'));
+  eq(await kills(), k0, 'and gives a kill back where the file missed one');
+  await next(() => p.keyboard.press('1'));
+  await next(() => p.locator('.ck-who .chip', { hasText: /^6$/ }).click());
+  // By hand: another touch of the rally, then back.
+  await p.keyboard.press('e');
+  await p.locator('.ck-touch').nth(1).click();
+  await p.locator('.ck-hand .chip', { hasText: /^Poor$/ }).click();
+  await p.waitForFunction(() => /from perfect to poor/.test(document.querySelector('.ck-done').textContent));
+  eq(await p.evaluate(() => { const a = VB.store.attacksOf('sample-m2').find((x) => x.rally[0] === 49); return a.pass; }), 1, 'a pass changed by hand changes the pass its attack counts from');
+  await p.keyboard.press('e');
+  await next(() => p.keyboard.press('0'));
+  await next(() => p.keyboard.press('1'));
+  eq(await ask(), 'Every question is answered', 'all answered');
+  for (let i = 0; i < 7; i++) { await p.keyboard.press('z'); await p.waitForTimeout(60); }
+  eq([await p.locator('.ck-list li').count(), await kills()], [6, k0], 'every answer can be undone');
+  eq(await p.evaluate(() => { const w = {}; const f = (x) => JSON.stringify(x, (k, v) => (['ok', 'first', 'o', 'mend'].includes(k) ? undefined : v)); return f(VB.store.ralliesOf('sample-m2')) === f(VB.SAMPLE.rallies['sample-m2']); }), true, 'and the match is as it came');
+  await p.close();
+}
+
+/*
+ * One folder with film and stats files in it. The browser's private folder stands in for one on the computer: it gives the app the
+ * same handles, but only to a page from a server, so this part runs from one.
+ */
+async function folder(b) {
+  globalThis.VB = globalThis.VB || {};
+  require('../sample/sample-data.js');
+  const fixture = require('./fixture.cjs');
+  const root = path.join(__dirname, '..');
+  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.woff2': 'font/woff2' };
+  const server = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': type[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(r); });
+  await new Promise((go) => server.listen(0, '127.0.0.1', go));
+  const url = `http://127.0.0.1:${server.address().port}/index.html`;
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 900 } });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(10000);
+  p.on('pageerror', (e) => errors.push('folder: ' + e.message));
+  p.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push('folder: ' + m.text()));
+  await p.goto(url);
+  await p.waitForSelector('.match');
+  const put = (files) => p.evaluate(async (list) => {
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Matches', { create: true });
+    window.showDirectoryPicker = async () => dir;
+    for (const [name, text, src] of list) {
+      const at = name.split('/');
+      let d = dir;
+      for (const x of at.slice(0, -1)) d = await d.getDirectoryHandle(x, { create: true });
+      const w = await (await d.getFileHandle(at[at.length - 1], { create: true })).createWritable();
+      await w.write(src ? await (await fetch(src)).blob() : text);
+      await w.close();
+    }
+  }, files);
+  const one = fixture.dvw(VB, 'sample-m1', {});
+  const two = fixture.dvw(VB, 'sample-m2', {}).split('900001').join('900002');
+  await put([['2026-10-17_900001_MADE-UP.dvw', one], ['2026-10-17_900001_MADE-UP.xml', fixture.xml(VB, 'sample-m1', {})], ['Ridgeline Oct 17.webm', '', 'sample/ridgeline-copper-valley-sideline.webm'], ['Foothill/scout.dvw', two], ['notes.txt', 'x'], ['broken.dvw', 'x'], ['holiday.mp4', 'x']]);
+  await p.getByRole('button', { name: 'Match folder' }).click();
+  await p.getByRole('button', { name: 'Choose the folder' }).click();
+  await p.waitForSelector('.folder-item');
+  const rows = await p.evaluate(() => [...document.querySelectorAll('.folder-item')].map((x) => [x.querySelector('strong').textContent, x.querySelector('select').selectedOptions[0].textContent, x.querySelector('small').textContent]));
+  eq(rows, [['Foothill vs Copper Valley', 'No film yet', 'No film here looks like this match'], ['Ridgeline vs Copper Valley', 'Ridgeline Oct 17.webm', 'Paired by date and teams']], 'the folder is read, with the .dvw and .xml as one match and its film beside it');
+  ok(/Could not read broken\.dvw/.test(await p.locator('dialog').textContent()), 'a file it cannot read is named');
+  await p.locator('dialog').getByRole('button', { name: 'Add 2 matches' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && /Added 2 matches/.test(document.body.textContent));
+  const got = await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).map((m) => [m.title, m.videos.map((v) => [v.name, !!v.pending]), VB.store.attacksOf(m.id).length, !!VB.store.ralliesOf(m.id)]).sort());
+  eq(got.map((x) => [x[0], x[1]]), [['Foothill vs Copper Valley', [['Match video', true]]], ['Ridgeline vs Copper Valley', [['Ridgeline Oct 17.webm', false]]]], 'both are in, one with its film');
+  // The next day: the app opens, looks by itself, and finds film for the match that had none.
+  await put([['Foothill/GOPR0007.webm', '', 'sample/foothill-copper-valley.webm']]);
+  await p.reload();
+  await p.waitForSelector('.folder-line:not([hidden]) .btn.primary');
+  eq((await p.locator('.folder-line').textContent()).replace('See what is there', ''), 'film for 1 match in Matches', 'opening the app looks again and says what is new');
+  await p.locator('.folder-line .btn').click();
+  await p.locator('dialog').getByRole('button', { name: 'Add 1 match' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && document.querySelector('.folder-line')?.hidden !== false);
+  await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source && /Foothill/.test(x.title)); location.hash = '#/room/' + m.id; });
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 0);
+  console.log('ok  its film plays, with no other question');
+  // A browser that wants a click first, as Chrome does unless told to allow the folder every time.
+  await p.addInitScript(() => { FileSystemHandle.prototype.queryPermission = async () => (window.said ? 'granted' : 'prompt'); FileSystemHandle.prototype.requestPermission = async () => { window.said = true; return 'granted'; }; });
+  await p.goto(url + '#/film');
+  await p.reload();
+  await p.getByRole('button', { name: 'Look now' }).click();
+  await p.waitForFunction(() => /Every match in Matches is in the app already/.test(document.querySelector('dialog')?.textContent));
+  console.log('ok  where the browser asks first, one click looks, and nothing new is said plainly');
+  await ctx.close();
+  server.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d };
+  const parts = { rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast', 'plays']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast', 'plays', 'check']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -470,12 +470,15 @@ test('A match charted by hand gives the same score, results and first balls as i
     assert.equal(del.length, 0);
     assert.equal(put.length, pack.rallies.reduce((n, R) => n + R.hits.filter((h) => h.skill === 'A').length, 0));
     const byPlace = new Map(put.map((a) => [a.rally.join(), a]));
-    for (const a of file) {
+    // The second file has slips planted in it. Charting by hand gets those rallies right, so they are left out here.
+    const slips = new Set(VB.check.flags(pack, file).map((f) => f.ri));
+    assert.equal(slips.size, match.id === 'sample-m2' ? 6 : 0);
+    for (const a of file) if (!slips.has(a.rally[0])) {
       const b = byPlace.get(a.rally.join());
       assert.deepEqual([b.team, b.num, b.set, b.scoreA, b.scoreB, b.rot, b.result, b.phase], [a.team, a.num, a.set, a.scoreA, a.scoreB, a.rot, a.result, a.phase || b.phase], `attack ${a.rally}`);
     }
     // Same rallies won, the same way, for the rotation report.
-    mine.rallies.forEach((R, i) => assert.equal(VB.points.ending(R).t, VB.points.ending(pack.rallies[i]).t, `ending of rally ${i}`));
+    mine.rallies.forEach((R, i) => slips.has(i) || assert.equal(VB.points.ending(R).t, VB.points.ending(pack.rallies[i]).t, `ending of rally ${i}`));
     // Nothing changes when it is lined up a second time.
     assert.deepEqual(chart.sync(mine, match, put, { teams, offOf }), { put: [], del: [] });
   }

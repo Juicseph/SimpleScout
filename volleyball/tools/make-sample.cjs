@@ -472,10 +472,28 @@ async function render(cfg, sim, file, from = 0, to = Infinity) {
 // When the first set ends, for the second camera: it films that set only.
 const setOne = (sim) => sim.bug.find((b) => b.set === 1 && !b.serve && b.wins).t + 6;
 
+/*
+ * The second match comes as if it was coded in a hurry, so the stats file check has something to find. Only the codes are
+ * changed. The film is drawn from the rallies as they were played, so it shows what really happened.
+ */
+function slips(rallies, attacks) {
+  const at = (ri, hi) => attacks.find((a) => a.rally[0] === ri && a.rally[1] === hi);
+  const used = new Set();
+  // The first untouched rally from `from` on where `find` returns a touch to change.
+  const slip = (from, find, change) => { for (let ri = from; ri < rallies.length; ri++) { if (used.has(ri)) continue; const hi = find(rallies[ri], ri); if (hi == null || hi < 0) continue; used.add(ri); return change(rallies[ri], hi, ri); } throw new Error('no rally for a slip'); };
+  const back = (R, x) => [0, 4, 5].includes(R.six[x.team].indexOf(x.num));
+  slip(3, (R, ri) => R.hits.findIndex((x, i) => i < R.hits.length - 3 && x.skill === 'A' && x.grade === '-' && at(ri, i)), (R, hi, ri) => { R.hits[hi].grade = '#'; at(ri, hi).result = 'kill'; });
+  slip(12, (R, ri) => { const l = R.hits.length - 1; return R.hits[l].skill === 'A' && R.hits[l].grade === '#' && at(ri, l) ? l : -1; }, (R, hi, ri) => { R.hits[hi].grade = '-'; at(ri, hi).result = 'dug'; });
+  slip(22, (R) => (R.hits.length > 4 && R.hits[1].skill === 'R' && R.hits[1].grade === '-' ? 0 : -1), (R) => { R.hits[0].grade = '#'; });
+  slip(33, (R) => R.hits.findIndex((x, i) => i > 3 && x.skill === 'E' && R.hits[i - 1].skill === 'D' && R.hits[i - 1].num !== x.num), (R, hi) => { R.hits[hi].num = R.hits[hi - 1].num; });
+  slip(45, (R) => R.hits.findIndex((x) => x.skill === 'B' && !back(R, x)), (R, hi) => { const x = R.hits[hi]; x.num = R.six[x.team][5]; });
+  slip(58, (R, ri) => { const l = R.hits.length - 1; return R.hits[l].skill === 'A' && R.hits[l].grade === '#' && at(ri, l) ? l : -1; }, (R, hi, ri) => { R.hits[hi].grade = '='; at(ri, hi).result = 'error'; });
+}
+
 (async () => {
   const cfgs = [
     { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm', second: { file: 'ridgeline-copper-valley-sideline.webm', from: 2 }, marked: '11' },
-    { id: 'sample-m2', A: 'foothill', B: 'copper', camera: 'side', focus: 'B', bestOf: 3, sets: 2, start: [4, 1], date: '2026-10-24', file: 'foothill-copper-valley.webm' },
+    { id: 'sample-m2', A: 'foothill', B: 'copper', camera: 'side', focus: 'B', bestOf: 3, sets: 2, start: [4, 1], date: '2026-10-24', file: 'foothill-copper-valley.webm', hurried: true },
   ];
   const ws = 'sample-ws';
   const out = { workspace: { id: ws, name: 'Ridgeline (sample)' }, teams: Object.values(TEAMS).map((t) => ({ id: t.id, wsId: ws, name: t.name, colors: { main: t.color, second: t.trim }, roster: Object.values(t.six).sort((a, b) => a.num - b.num) })), matches: [], attacks: [], rallies: {} };
@@ -485,6 +503,7 @@ const setOne = (sim) => sim.bug.find((b) => b.set === 1 && !b.serve && b.wins).t
     const [A, B] = [TEAMS[c.A], TEAMS[c.B]];
     out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file, court: courtOf(c.camera) }],
       ...(c.second ? { angles: [{ id: c.id + '-v2', of: c.id + '-v1', name: c.second.file, src: 'sample/' + c.second.file, label: 'Sideline', pairs: [[30, 30 - c.second.from]] }] } : {}) });
+    if (c.hurried) slips(sim.rallies, sim.attacks);
     out.attacks.push(...sim.attacks);
     const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries(Object.values(x.six).map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
     out.rallies[c.id] = { teams: { A: side(A), B: side(B) }, rallies: sim.rallies };

@@ -161,17 +161,19 @@
     const main = h('main', { class: 'page ' + page });
     if (REPORTS.includes(page) && team()) wear(main, team());
     const inRoom = page === 'room';
-    const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === page)) || [];
-    if (group) been.set(group, page);
+    const at = page === 'statcheck' ? 'film' : page; // a screen of the matches page
+    const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === at)) || [];
+    if (group) been.set(group, at);
     const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
       h('nav', { 'aria-label': 'Main' }, MENU.map(([label, pages]) => h('a', { href: '#/' + (been.get(label) || pages[0][0]), class: pages === open ? 'on' : '', 'aria-current': pages === open ? 'true' : null }, label))),
       h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn dark', 'aria-haspopup': 'menu', onclick: (e) => wsMenu(e.currentTarget) }, ws().name, ui.icon('down', 14)));
-    const sub = inRoom || !open ? null : h('nav', { class: 'subbar', 'aria-label': 'Pages' }, open.map(([id, label]) => h('a', { href: '#/' + id, class: page === id ? 'on' : '', 'aria-current': page === id ? 'page' : null }, label)));
+    const sub = inRoom || !open ? null : h('nav', { class: 'subbar', 'aria-label': 'Pages' }, open.map(([id, label]) => h('a', { href: '#/' + id, class: at === id ? 'on' : '', 'aria-current': at === id ? 'page' : null }, label)));
     const warn = store.saving ? null : h('div', { class: 'warnbar', role: 'alert' }, 'This browser is blocking local storage, so nothing you tag will be kept. Leave private browsing, or export before you close.');
     document.body.className = inRoom ? 'dark-room' : '';
     document.body.replaceChildren(...[bar, sub, warn, main].filter(Boolean));
+    ui.keepToast();
     for (const el of document.querySelectorAll('nav .on')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // on a phone the menus scroll
-    document.title = `${(NAV.find(([id]) => id === page) || ['', 'Film room'])[1]} – ${VB.APP_NAME}`;
+    document.title = `${(NAV.find(([id]) => id === page) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
     leave = VB.views[page](main, args) || null;
     if (typeof leave !== 'function') leave = null;
   }
@@ -180,7 +182,7 @@
   const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
-  VB.pages = ['film', 'room', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'season', 'report', 'reels'];
+  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'season', 'report', 'reels'];
   VB.app = { ws, team, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches };
 
   store.open().then(async () => {
@@ -188,5 +190,6 @@
     await VB.views.addStarter();
     addEventListener('hashchange', render);
     render();
+    VB.folder.look();
   });
 })();

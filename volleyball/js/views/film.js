@@ -9,18 +9,19 @@
     const add = async (got) => matchDialog(null, (m) => VB.app.go(`#/room/${m.id}`), got);
 
     root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Film'), h('span', { class: 'grow' }),
-      h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, ui.icon('plus', 16), 'New match')));
+      VB.folder.button(), h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'),
+      h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, ui.icon('plus', 16), 'New match')), VB.folder.banner());
 
     if (!matches.length) {
       root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No film for ${ws.name} yet`),
-        h('p', {}, 'Add a full match or a batch of clips and tag it, or import a .dvw or .xml stats file. Drop files anywhere on this page.'),
+        h('p', {}, 'Add a full match or a batch of clips and tag it, or import a .dvw or .xml stats file. Drop files anywhere on this page, or pick one folder for all of them.'),
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, 'New match'), h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'))));
     } else {
       root.append(h('div', { class: 'matches' }, matches.map((m) => {
         const atts = store.attacksOf(m.id);
         const n = (t) => atts.filter((a) => a.team === t).length;
         const [A, B] = [store.data.teams.get(m.teamA), store.data.teams.get(m.teamB)];
+        const odd = VB.views.toCheck(m).length;
         const card = h('article', { class: 'match' },
           h('a', { class: 'match-main', href: `#/room/${m.id}` },
             h('h2', {}, m.title),
@@ -29,9 +30,11 @@
           h('div', { class: 'match-act' },
             store.ralliesOf(m.id) ? h('button', { type: 'button', class: 'btn', onclick: () => VB.views.ralliesOnly(m) }, ui.icon('play', 13), 'Rallies only') : null,
             VB.replay.has(m) ? VB.replay.button(() => VB.replay.open(m)) : null,
+            odd ? h('a', { class: 'btn', href: `#/statcheck/${m.id}`, title: 'Touches in the stats file that cannot be right' }, 'Check stats', h('b', { class: 'badge' }, String(odd))) : null,
             h('a', { class: 'btn', href: `#/room/${m.id}` }, atts.length ? 'Open film' : 'Start tagging'),
             h('button', { type: 'button', class: 'btn icon-only', 'aria-label': `More for ${m.title}`, onclick: (e) => ui.menu(e.currentTarget, [
               { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
+              VB.views.canCheck(m) ? { label: 'Check the stats file', run: () => VB.app.go(`#/statcheck/${m.id}`) } : null,
               m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Import this match again with its .dvw. Runs you traced and attacks you tagged yourself are kept.'), [{ label: 'Import stats file', kind: 'primary', run: () => VB.views.pickStats() }]) } : null,
               { label: 'Export this match', run: () => ui.download(`${m.title}.sideout.json`, JSON.stringify(store.backup(m.id))) },
               '-',
@@ -44,6 +47,8 @@
     root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('dropping'); });
     root.addEventListener('drop', async (e) => { e.preventDefault(); root.classList.remove('dropping');
       const all = await VB.media.allFromDrop(e.dataTransfer);
+      const dir = all.find((g) => g.handle && g.handle.kind === 'directory');
+      if (dir) return VB.folder.use(dir.handle);
       const stats = all.filter((g) => VB.importer.isStats(g.file.name));
       const film = all.filter((g) => VB.media.isVideo(g.file));
       if (stats.length) VB.views.importStats(stats.map((g) => g.file), film);

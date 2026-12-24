@@ -87,6 +87,7 @@
     function close() {
       if (!dlg.isConnected) return;
       dlg.close(); dlg.remove();
+      keepToast();
       if (last && last.isConnected) last.focus({ preventScroll: true });
       if (opts.onclose) opts.onclose();
     }
@@ -103,7 +104,11 @@
   // An open dialog covers everything outside it, so menus and messages go inside the front one.
   const front = () => [...document.querySelectorAll('dialog[open]')].pop() || document.body;
   let toastBox;
+  let said = 0;
+  // A message made just before its dialog closed, or before the page changed, moves on with the coach.
+  const keepToast = () => { if (toastBox && toastBox.firstChild && performance.now() - said < 1500) front().append(toastBox); };
   function toast(text, action) {
+    said = performance.now();
     if (!toastBox) toastBox = h('div', { class: 'toasts', role: 'status' });
     if (toastBox.parentNode !== front()) front().append(toastBox);
     const t = h('div', { class: 'toast' }, h('span', {}, text),
@@ -180,5 +185,5 @@
 
   VB.h = h;
   VB.s = s;
-  VB.ui = { swap, icon, tip, showTip, hideTip, clickable, modal, confirm, toast, menu, select, segmented, download, pickFile, clock, count };
+  VB.ui = { keepToast, swap, icon, tip, showTip, hideTip, clickable, modal, confirm, toast, menu, select, segmented, download, pickFile, clock, count };
 })();
