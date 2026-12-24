@@ -81,16 +81,33 @@ Any match with a `.dvw` file gets a **Watch in 3D** button, on the Film page, in
 | From the file | Who touched the ball, the kind of touch, where, how it was graded, the lineups, the score and the number of blockers. With the `.xml` too, serves, passes, sets and attacks are timed to a fraction of a second. |
 | Worked out | How the ball flies between touches, and set speed. |
 | Estimated | Ball and jump heights, footwork, arm swings, and where everyone without the ball stood. These follow common volleyball positions, not what happened. |
+| Yours | Any spot you set with **Move players**. The label on the picture says when a rally has them. |
+| Made up | Faces, hair, expressions, the officials, coaches, benches and crowd. The up ref does point to the team that won the rally. |
 
 Do not use it to grade footwork, block timing or defensive position. It cannot know them.
 
 - **All rallies** lists every rally with its score and ending. Filter by set, player or ending. Opened from a stat, it plays only those clips.
-- **Cameras:** broadcast, end line, hitter, block, any player's eyes, and free. Drag to look around. Keys `1` to `6` switch, `Space` plays, the arrows step a frame, `N` and `P` change rally.
+- **Cameras:** broadcast, end line, hitter, block, any player's eyes, from above, and free. Drag to look around. Keys `1` to `7` switch, `Space` plays, the arrows step a frame, `N` and `P` change rally.
 - **Set speed** shows the time from the setter's hands to the hitter, and the average speed of the ball on that path. It is calculated from the times in the file, so it is only as exact as they are. It is not radar. A `.dvw` alone has only whole seconds, so then you see the kind of set and no number.
+- **Move players:** pause, choose **Move players**, and drag anyone who is standing in the wrong place. The rally replays with them there, and it is saved with the match. A player touching the ball stays where the file has them.
+- **Draw:** pause and press `D` for arrows, circles, lines and words. The rally stops on your drawing each time it plays.
+- **Save video** turns a rally into an MP4 to text or post: wide or tall, any speed, with a slow replay of the last swing. The "not video" label stays on the picture. Use Chrome or Edge for this. The file is made on your computer and can take a few minutes on a slow one.
 - **Colors:** change them under **Match details**.
 - It needs a computer that can run 3D graphics, and lowers its own quality when it cannot keep up.
 
 A match you imported before this was added needs one more import of the same `.dvw`. Your traced runs are kept.
+
+## Reports from every touch
+
+Three pages use the serves, passes, sets, blocks and digs in a `.dvw` file, not just the attacks. Click any number to watch those rallies.
+
+- **Set speed:** seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
+- **Serve and pass:** where each server aims and what it earns, and who passes well from which spot.
+- **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
+
+## Draw on film
+
+Pause any clip and press `D`. Draw arrows, circles, lines or words. The clip stops on your drawing each time it plays, and the drawing is saved with the match.
 
 ## How the numbers work
 
@@ -124,6 +141,6 @@ node --test volleyball/test/core.test.mjs
 
 `tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
 
-The movement in the 3D view was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The body model is from MakeHuman (CC0). The 3D engine is three.js (MIT).
+The movement in the 3D view was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The body model is from MakeHuman (CC0). The 3D engine is three.js (MIT). Videos are written with mp4-muxer (MIT).
 
 Fonts are Fira Sans Extra Condensed and Inter, both under the SIL Open Font License in `fonts/`.

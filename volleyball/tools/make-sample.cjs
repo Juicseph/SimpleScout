@@ -17,6 +17,9 @@ let seed = Number(process.env.SAMPLE_SEED) || 155;
 const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const near = (v, sd) => v + gauss() * sd;
+// No two sets take exactly as long. This has its own random numbers, so the film and everything else stay as they are.
+let beat = 71;
+const wobble = (sd) => { let g = 0; for (let i = 0; i < 6; i++) { beat = (Math.imul(beat, 1664525) + 1013904223) >>> 0; g += beat / 4294967296; } return Math.max(-2, Math.min(2, (g - 3) * 1.41)) * sd; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function choose(weights) {
   const e = Object.entries(weights).filter(([, w]) => w > 0);
@@ -244,7 +247,7 @@ function simulate(cfg) {
       fly(tp, tc, at(T, sp, 2.1), at(T, c, 2.85), { 4: 2.3, Go: 0.9, 1: 0.15, 31: 0.2, Slide: 0.4, Pipe: 0.8, D: 0.8, 5: 1.9, Dump: 0, Other: 1.7 }[type]);
 
       const tempo = { 4: 'H', Go: 'T', 1: 'Q', 31: 'Q', Slide: 'N', Pipe: 'T', D: 'T', 5: 'H', Dump: 'O', Other: 'H' }[type];
-      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp, { at: r2(sp) });
+      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp + wobble(0.03 + flight * 0.06), { at: r2(sp) });
       const stuffed = result === 'blocked';
       const tool = shot === 'tool';
       touch(T, numOf(T, role), 'A', tempo, { kill: '#', error: '=', blocked: '/', dug: '-' }[result], tc, { at: r2(c), mid: stuffed || tool ? r2([c[0], 0]) : null, to: stuffed ? r2([c[0], 1]) : r2(land), style: { tip: 'T', roll: 'P' }[shot] || 'H', blockers: type === '1' || type === '31' ? 1 : 2 });

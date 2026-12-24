@@ -8,5 +8,5 @@ export function castOf(team, p) {
   const h = dark ? HAIR[[1, 3, 7][n % 3]] : HAIR[(n * 5) % HAIR.length];
   const tall = { MB: 1.03, OPP: 1.012, OH: 1.0, S: 0.985, DS: 0.955 }[p.pos] || 0.99;
   const wob = (((n * 31) % 11) / 11) * 0.03 - 0.015;
-  return { build: p.lib || p.pos === 'DS' ? 2 : p.pos === 'MB' ? 1 : n % 3, scale: tall + wob, skin: s, hair: h, seed: (n % 23) + 1 };
+  return { face: Number(p.num) + (team === 'A' ? 0 : 53), build: p.lib || p.pos === 'DS' ? 2 : p.pos === 'MB' ? 1 : n % 3, scale: tall + wob, skin: s, hair: h, seed: (n % 23) + 1 };
 }

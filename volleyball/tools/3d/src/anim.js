@@ -94,6 +94,9 @@ export const POSE = {
   hug: { o: 1, h: 0.96, pit: 0.12, cp: 0.1, w: 0.34, ...both([0.62, 0.22, 0.58], [0.8, -0.8, 0], [-0.4, -0.7, 0.4], 0.2, 0.3) },
   clap: { o: 1, h: 0.98, pit: 0.06, cp: 0.08, w: 0.32, ...both([0.02, -0.18, 0.55], [1, -0.8, 0], [-1, 0.2, 0], 0, 0.1) },
 };
+/* a knock: up at once, gone in a few hundredths of a second. Peaks at 1 after `tau`. */
+const recoil = (u, tau) => (u <= 0 ? 0 : (u / tau) * Math.exp(1 - u / tau));
+const FAN = { index: 0.13, ring: -0.12, pinky: -0.26 };
 const CH = [];
 for (const k of Object.keys(P0))
   if (Array.isArray(P0[k])) for (let i = 0; i < 3; i++) CH.push([k, i]);
@@ -359,7 +362,7 @@ export class Actor {
     const ld = (f, s) => at(Ld, f, s);
     this.plant('L', land, ...ld(0.12, -0.2), yl + 0.08, { air: true, until: land + 0.22 });
     this.plant('R', land + 0.02, ...ld(0.02, 0.18), yl - 0.12, { air: true, until: land + 0.22 });
-    if (!fake) this.reach.push({ hand: 'R', f: () => C, off: [0, -0.045, 0], palmTo: null, a: t - 0.055, b: t - 0.004, c: t + 0.004, d: t + 0.05, tip: true });
+    if (!fake) this.reach.push({ hand: 'R', act: 'swing', at: t, f: () => C, off: [0, -0.045, 0], palmTo: null, a: t - 0.055, b: t - 0.004, c: t + 0.004, d: t + 0.05, tip: true });
     this.lastPos = Ld;
     this.lastYaw = yl;
     this.tLand = land;
@@ -487,7 +490,7 @@ export class Actor {
     );
     this.plant('L', land, ...at(Ld, 0.1, -0.12), yh, { air: true, until: land + 0.16 });
     this.plant('R', land + 0.08, ...at(Ld, 0.28, 0.16), yh, { air: true, until: land + 0.26 });
-    if (!fake) this.reach.push({ hand: 'R', f: () => C, off: [0, -0.045, 0], a: t - 0.055, b: t - 0.004, c: t + 0.004, d: t + 0.05, tip: true });
+    if (!fake) this.reach.push({ hand: 'R', act: 'swing', at: t, f: () => C, off: [0, -0.045, 0], a: t - 0.055, b: t - 0.004, c: t + 0.004, d: t + 0.05, tip: true });
     this.lastPos = at(Ld, 0.2, 0);
     this.lastYaw = yh;
     this.tLand = land;
@@ -495,7 +498,12 @@ export class Actor {
     return this;
   }
 
-  block({ t, B, H, spread = 0.16, step, face, hang = 0.56, from }) {
+  block({ t, B, H, touch = false, spread = touch ? 0.12 : 0.16, step, face, hang = 0.56, from }) {
+    if (touch) {
+      // jump as high as it takes to get to the ball, up to a good jump
+      const up = H[2] - 0.1 - this.j('upperarm_l').y * this.body.S - 0.07 - this.armL * 0.95;
+      hang = clamp(Math.sqrt((8 * Math.max(0, up)) / G), hang, 0.72);
+    }
     const rise = (G * hang * hang) / 8;
     const to = t - hang * 0.47;
     const land = to + hang;
@@ -550,7 +558,7 @@ export class Actor {
       ['L', -1],
       ['R', 1],
     ])
-      this.reach.push({ hand: h, f: () => [H[0] + k * rt * spread, H[1], H[2]], off: [0, -0.1, 0], a: to + 0.02, b: t - 0.05, c: t + 0.06, d: land - 0.06, w: 0.95 });
+      this.reach.push({ hand: h, act: touch && 'block', at: t, f: () => [H[0] + k * rt * spread, H[1], H[2]], off: [0, -0.1, 0], a: to + 0.02, b: t - 0.05, c: t + 0.06, d: land - 0.06, w: 0.95 });
     this.lastPos = [lx, by];
     this.lastYaw = face;
     this.tLand = land;
@@ -582,7 +590,7 @@ export class Actor {
       ['L', -1],
       ['R', 1],
     ])
-      this.reach.push({ hand: hd, plat: { C, N, k, f: V(f[0], 0, -f[1]) }, a: t - lead * 0.9, b: t - 0.1, c: t + 0.05, d: t + hold + 0.05, follow: t });
+      this.reach.push({ hand: hd, act: 'pass', at: t, plat: { C, N, k, f: V(f[0], 0, -f[1]) }, a: t - lead * 0.9, b: t - 0.1, c: t + 0.05, d: t + hold + 0.05, follow: t });
     return this;
   }
 
@@ -604,12 +612,13 @@ export class Actor {
       [t + hold, H({ h: 1.0, ...both([0.12, 0.86, 0.44], [1, -0.2, 0.1], [-0.3, 0, 0.9], 0.45, 0.12) })],
       [t + hold + 0.3, pose('ready', { h: 0.93, pit: 0.2 })],
     );
-    const d = V(to[0] - C[0], 1.6, -(to[1] - C[1])).normalize();
+    const d = V(to[0] - C[0], 0, -(to[1] - C[1]));
+    d.setY(Math.max(1.6, d.length() * 1.3)).normalize(); // arms finish high, whatever way the ball goes
     for (const [hd, k] of [
       ['L', -1],
       ['R', 1],
     ])
-      this.reach.push({ hand: hd, set: { C, k, f: V(f[0], 0, -f[1]), d, t }, a: t - 0.32, b: t - 0.1, c: t + 0.1, d: t + 0.26 });
+      this.reach.push({ hand: hd, act: 'set', at: t, set: { C, k, f: V(f[0], 0, -f[1]), d, t }, a: t - 0.32, b: t - 0.1, c: t + 0.1, d: t + 0.26 });
     return this;
   }
 
@@ -659,6 +668,14 @@ export class Actor {
         kv.map((v) => v[c]),
       ),
     );
+    // how the ball comes in and leaves at each touch: that is what the hands give way to
+    for (const r of this.reach) {
+      if (!r.act) continue;
+      const v = (u) => ballAt(r.at + u + 0.01).clone().sub(ballAt(r.at + u - 0.01)).multiplyScalar(50);
+      const [vin, out] = [v(-0.015), v(0.015)];
+      r.dir = vin.clone().normalize();
+      r.k = r.act === 'swing' ? clamp(out.length() / 17, 0.3, 1.1) : clamp(vin.length() / 16, 0.2, 1.25);
+    }
     const inAir = (t) => this.jumps.find((j) => t > j.t0 && t < j.t1);
     const isManual = (t) => this.manual.some(([a, b]) => t >= a && t <= b);
     /* where they go and which way they face, eased the way a body with weight would */
@@ -891,6 +908,7 @@ export class Actor {
       rest['palm' + s] = palm;
       rest['hf' + s] = hf;
       rest['ax' + s] = hf.clone().cross(palm).normalize();
+      rest['fan' + s] = Math.sign(palm.clone().cross(hf).dot(j('index_01_' + s).clone().sub(j('pinky_01_' + s))));
     }
     const headQ = { y: 0, p: 0, vy: 0, vp: 0, init: false };
     let lean = V(0, 0, 0);
@@ -1133,6 +1151,8 @@ export class Actor {
           const pw = palm.normalize().applyQuaternion(chest);
           let fingers = null;
           let wf = p[A + 'w'];
+          let cu = p[A + 'c'];
+          let spread = 0; // fingers fanned out, 0 to 1
           for (const r of this.reach) {
             if (r.hand !== A) continue;
             const w = env(t, r.a, r.b, r.c, r.d) * (r.w || 1);
@@ -1149,7 +1169,7 @@ export class Actor {
               wr.addScaledVector(nn, lift);
               const lat = along.clone().cross(nn).normalize();
               const side = lat.dot(sh.clone().sub(mid)) > 0 ? 1 : -1;
-              wr.addScaledVector(lat, side * 0.034);
+              wr.addScaledVector(lat, side * 0.034).addScaledVector(r.dir, 0.055 * r.k * recoil(t - r.at, 0.045));
               hw.lerp(wr, w);
               elw.lerp(
                 nn
@@ -1166,10 +1186,12 @@ export class Actor {
                 w,
               );
               wf = mix(wf, 0.25, w);
+              cu = mix(cu, 1.05, w); // one hand in the other
             } else if (r.set) {
               const { C, k: kk, f, d, t: tc } = r.set;
               const u = t - tc;
-              const c = world(C[0], C[1], C[2]).addScaledVector(d, u > 0 ? 0.24 * smooth(u / 0.13) : -0.05 * smooth(-u / 0.1) * 0);
+              const c = world(C[0], C[1], C[2]).addScaledVector(d, u > 0 ? 0.3 * smooth(u / 0.15) : 0);
+              if (u < 0) c.lerp(ballAt(t), 0.75 * env(u, -0.075, -0.018, 0, 1)); // meet it early and sink with it
               const lat = f
                 .clone()
                 .cross(V(0, 1, 0))
@@ -1184,7 +1206,10 @@ export class Actor {
               fd.addScaledVector(pn, -fd.dot(pn)).normalize();
               hw.lerp(palmP.clone().addScaledVector(fd, -grip * 1.05), w);
               pw.lerp(pn, w);
+              fd.addScaledVector(pn, -0.22 * env(u, -0.035, -0.008, 0.01, 0.05) + 0.6 * env(u, 0.015, 0.07, 0.13, 0.27)).normalize(); // bent back, then flicked through
               fingers = [fd, w];
+              cu = mix(cu, 0.42 - 0.3 * env(u, -0.04, -0.005, 0.09, 0.3), w);
+              spread = Math.max(spread, w);
               elw.lerp(
                 lat
                   .clone()
@@ -1200,6 +1225,24 @@ export class Actor {
                 tgt.addScaledVector(d, -grip - 0.02).addScaledVector(fwd, -0.085);
               }
               hw.lerp(tgt, w);
+            }
+          }
+          for (const r of this.reach) {
+            const u = t - r.at;
+            if (r.hand !== A || u < -0.4 || u > 0.5) continue;
+            if (r.act === 'swing') {
+              // hand open and laid back, firm at the ball, then the wrist snaps over it
+              wf += r.k * (-0.42 * env(u, -0.17, -0.065, -0.034, 0.002) + 0.72 * env(u, 0.004, 0.05, 0.09, 0.3));
+              cu = mix(cu, 0.1, env(u, -0.24, -0.08, 0.02, 0.09)) + r.k * (-0.3 * recoil(u, 0.012) + 0.4 * env(u, 0.05, 0.13, 0.18, 0.42));
+              spread = Math.max(spread, 0.7 * env(u, -0.24, -0.08, 0.03, 0.16));
+            } else if (r.act === 'block') {
+              // the ball drives the hands back off the net
+              const near = 1 / (1 + (hw.distanceTo(ballAt(r.at)) / 0.24) ** 4);
+              const b = r.k * mix(0.35, 1, near) * recoil(u, 0.04);
+              hw.addScaledVector(r.dir, 0.085 * b);
+              wf -= 0.6 * b;
+              cu = mix(cu, 0.04, env(u, -0.25, -0.08, 0.1, 0.3)) - 0.34 * b;
+              spread = Math.max(spread, env(u, -0.3, -0.1, 0.12, 0.3));
             }
           }
           // two-bone reach
@@ -1241,14 +1284,15 @@ export class Actor {
           q['hand_' + s] = basis(hdv, pn2).multiply(rest['ha' + s]);
           q['loarm_tw_' + s] = q['lowerarm_' + s].clone().slerp(basis(fd, pn).multiply(rest['fp' + s]), 0.62);
           pos['loarm_tw_' + s] = elb;
-          const cu = p[A + 'c'];
           for (const fn of ['index', 'middle', 'ring', 'pinky', 'thumb'])
             for (let i = 1; i <= 3; i++) {
               const nm = `${fn}_0${i}_${s}`;
               const par = i === 1 ? 'hand_' + s : `${fn}_0${i - 1}_${s}`;
               child(nm, par);
               const a = fn === 'thumb' ? cu * 0.25 : cu * [0, 0.75, 1.05, 0.7][i] - (i === 1 ? 0.12 : 0.05);
-              q[nm] = q[par].clone().multiply(new THREE.Quaternion().setFromAxisAngle(rest['ax' + s], a));
+              q[nm] = q[par].clone();
+              if (i === 1 && spread && FAN[fn]) q[nm].multiply(new THREE.Quaternion().setFromAxisAngle(rest['palm' + s], FAN[fn] * spread * rest['fan' + s]));
+              q[nm].multiply(new THREE.Quaternion().setFromAxisAngle(rest['ax' + s], a));
             }
         }
         // legs

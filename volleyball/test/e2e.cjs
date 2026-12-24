@@ -70,6 +70,81 @@ const ok = (m) => console.log('ok  ' + m);
   assert.equal(check.shown, check.eff);
   ok(`efficiency shown (${check.shown}) matches a recount`);
 
+  /* The pages built from every touch, against a recount from the raw rallies */
+  const count = await p.evaluate(() => {
+    const id = VB.app.team().id;
+    const out = { aces: 0, serves: 0, stuffed: 0, faced: 0, secs: [] };
+    for (const m of VB.app.scopeMatches()) {
+      const us = m.teamA === id ? 'A' : m.teamB === id ? 'B' : null;
+      if (!us) continue;
+      const { rallies } = VB.SAMPLE.rallies[m.id];
+      for (const r of rallies) for (const x of r.hits) if (x.skill === 'S' && x.team === us) { out.serves++; if (x.grade === '#') out.aces++; }
+      for (const a of VB.SAMPLE.attacks.filter((y) => y.matchId === m.id)) {
+        if (a.team !== us) { out.faced++; if (a.result === 'blocked') out.stuffed++; }
+        else if (a.type !== 'Dump') { const h = rallies[a.rally[0]].hits; const set = h[a.rally[1] - 1]; if (set && set.skill === 'E') out.secs.push([a.type, h[a.rally[1]].t - set.t]); }
+      }
+    }
+    return out;
+  });
+  const lede = () => p.locator('.lede').first().textContent();
+  const kpi = () => p.locator('.kpi strong').allTextContents();
+  await go('#/tempo');
+  assert.match(await lede(), new RegExp(`for ${count.secs.length} of `));
+  const most = Object.entries(count.secs.reduce((o, [k, v]) => { (o[k] = o[k] || []).push(v); return o; }, {})).sort((x, y) => y[1].length - x[1].length)[0];
+  const mean = most[1].reduce((x, y) => x + y, 0) / most[1].length;
+  assert.ok(Math.abs(parseFloat((await kpi())[0]) - mean) < 0.006, `${(await kpi())[0]} against ${mean}`);
+  await shot('tempo');
+  await p.locator('.strip .spot').first().focus();
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('.watch[open]');
+  assert.equal(await p.locator('.cliplist li').count(), 1);
+  await p.keyboard.press('Escape');
+  ok(`set speed page: ${count.secs.length} sets, ${most[0]} averages ${mean.toFixed(2)} s, and each mark plays its clip`);
+
+  await go('#/serve');
+  assert.match(await lede(), new RegExp(`^${count.serves} serves`));
+  assert.equal((await kpi())[0], String(count.aces));
+  await shot('serve');
+  await p.locator('.picks button', { hasText: 'Passing' }).click();
+  assert.match(await lede(), /\d+ passes/);
+  await shot('pass');
+  await p.locator('.picks button', { hasText: 'Serving' }).click();
+  await go('#/defense');
+  assert.match(await lede(), new RegExp(` ${count.faced} attacks`));
+  assert.equal((await kpi())[0], String(count.stuffed));
+  await shot('defense');
+  ok(`serve and pass, block and dig pages match a recount (${count.serves} serves, ${count.aces} aces, ${count.stuffed} stuffs of ${count.faced})`);
+
+  /* Drawing on a paused clip: it stays, and the clip stops on it */
+  await go('#/tempo');
+  await p.locator('table tbody tr').first().click();
+  await p.waitForSelector('.watch[open]');
+  await p.waitForFunction(() => document.querySelector('.watch video').currentTime > 0);
+  await p.waitForTimeout(700);
+  await p.keyboard.press('d');
+  await p.waitForSelector('.ink-bar');
+  const pic = await p.locator('.watch .stage').boundingBox();
+  await p.mouse.move(pic.x + pic.width * 0.3, pic.y + pic.height * 0.6);
+  await p.mouse.down();
+  await p.mouse.move(pic.x + pic.width * 0.6, pic.y + pic.height * 0.4, { steps: 8 });
+  await p.mouse.up();
+  await p.getByRole('button', { name: 'Done' }).click();
+  await p.waitForTimeout(100);
+  const drawn = () => p.evaluate(() => [...VB.store.data.matches.values()].flatMap((m) => m.ink || []));
+  const [note] = await drawn();
+  assert.ok(note && note.marks.length === 1, JSON.stringify(note));
+  await shot('draw');
+  await p.keyboard.press('ArrowLeft');
+  await p.waitForTimeout(200);
+  if (await p.evaluate(() => document.querySelector('.watch video').paused)) await p.keyboard.press(' ');
+  await p.waitForFunction((t) => { const v = document.querySelector('.watch video'); return v.paused && Math.abs(v.currentTime - t) < 0.05 && document.querySelectorAll('.watch .ink .mk').length === 1; }, note.t, { timeout: 15000 });
+  await p.waitForFunction(() => !document.querySelector('.watch video').paused, null, { timeout: 15000 });
+  await p.keyboard.press('Escape');
+  await p.reload();
+  await p.waitForSelector('.page');
+  assert.equal((await drawn()).length, 1);
+  ok('a drawing on film is saved, and the clip stops on it and then plays on');
+
   /* A new team and match with the coach's own video */
   await p.locator('.topbar .btn').click();
   await p.locator('.menu button', { hasText: 'Add a team' }).click();

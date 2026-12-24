@@ -28,6 +28,7 @@ export function kitsOf(teams) {
       shoe: deep,
       shoeAccent: main,
       tie: '#ffffff',
+      band: second,
     };
     const white = {
       ...base,
@@ -40,6 +41,7 @@ export function kitsOf(teams) {
       shoe: home ? deep : '#2a2226',
       shoeAccent: main,
       tie: onWhite,
+      band: onWhite,
     };
     if (home) {
       out.A = colour;

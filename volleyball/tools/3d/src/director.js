@@ -401,6 +401,16 @@ export function direct(R, opt) {
     }
   });
   clock(ev);
+  // back on their feet from a jump and playing the ball again at once: it has to be in front of them, whatever spot the file rounds to
+  ev.forEach((e, i) => {
+    const l = [ev[i - 1], ev[i - 2]].find((x) => x && x.p && x.p === e.p && (x.skill === 'B' || x.skill === 'A'));
+    if (!l || !'DEOF'.includes(e.skill) || e.t - l.t > 0.62) return;
+    const [x, y] = court(e.team, l.c);
+    const q = court(e.team, e.c);
+    const feet = l.skill === 'B' ? -0.5 : Math.min(y, -0.9);
+    e.c = court(e.team, [clamp(q[0], x - 0.3, x + 0.3), Math.min(-0.16, feet + 0.34)]);
+    e.h = Math.max(e.h, 0.92);
+  });
   const fl = flight(ev);
   fl.float = !topspin(ev[0]);
   const T0 = -3.0;
@@ -894,7 +904,20 @@ export function direct(R, opt) {
           [h[0] + 2.2, h[1] - 4.6],
         ];
     const ps = P[team].filter((p) => p !== eHit.p && !skip.includes(p) && free(p, t0));
-    for (const [p, q] of assign(ps, slots))
+    // the file says who picked up the ball off the block, so that player covers close to where it came down
+    const i = ev.indexOf(eHit);
+    const up = i >= 0 && ev[i + 1] && ev[i + 1].skill === 'B' ? ev[i + 2] : null;
+    const got = up && up.team === team && up.p !== eHit.p && ps.includes(up.p) ? up.p : null;
+    let pairs;
+    if (got) {
+      const c = court(team, up.c);
+      slots.sort((x, y) => dist(x, c) - dist(y, c));
+      const l = dist(slots[0], c);
+      const r = 0.5 + 2 * Math.max(0, up.t - ev[i + 1].t);
+      const q = l > r ? [mix(c[0], slots[0][0], r / l), mix(c[1], slots[0][1], r / l)] : slots[0];
+      pairs = [[got, q], ...assign(ps.filter((p) => p !== got), slots.slice(1))];
+    } else pairs = assign(ps, slots);
+    for (const [p, q] of pairs)
       go(p, t0 + 0.08, tHit - 0.05, [clamp(q[0], 0.1, 8.9), clamp(q[1], -8, -1.2)], { face: toward(team, q, [h[0], 0]), pose: dist(q, h) < 3.4 ? 'low' : 'ready', fast: true });
   };
   /* the other side reads the set, sends its blockers and digs around them */
@@ -1004,12 +1027,12 @@ export function direct(R, opt) {
     const s = team === 'A' ? 1 : -1;
     if (far > 0.55 && room > 0.72) {
       step = Math.sign(dx) * s;
-      const run = Math.max(0, Math.min(far - 1.05, 3.1 * (jumpAt - 0.64 - from - 0.12)));
+      const run = Math.max(0, Math.min(far - 1.05, (b.eBlk ? 4.6 : 3.1) * (jumpAt - 0.64 - from - 0.12)));
       const last = b.eBlk ? far - run : Math.min(1.85, far - run);
       b.x = p.at[0] + Math.sign(dx) * (run + last);
       land[0] = court(team, [b.x, 0])[0];
       if (run > 0.15) go(p, from, jumpAt - 0.64, [p.at[0] + Math.sign(dx) * run, -0.62], { pose: 'net', ov: { h: 0.9, w: 0.46 }, fast: true });
-      else a.to(from, ...court(p.team, p.at));
+      else a.to(Math.max(from, p.t + 0.02), ...court(p.team, p.at));
       pre = court(team, p.at);
     } else if (far > 0.1 && p.t < jumpAt - 0.5) go(p, from, jumpAt - 0.3, [b.x, -0.55], { pose: 'net', ov: { h: 0.9 } });
     const reachX = p.at[0];
@@ -1017,7 +1040,7 @@ export function direct(R, opt) {
       land[0] = court(team, [mix(reachX, b.x, 0.5), 0])[0];
     }
     const hx = b.eBlk ? b.eBlk.c[0] : land[0] + (court(team, [b.hit, 0])[0] - land[0]) * 0.18;
-    a.block({ t: tb, B: land, H: [hx, -s * -0.02, b.eBlk ? b.eBlk.h + 0.02 : 2.55], step: step || undefined, face: nearYaw(a, face(team)), from: pre || undefined, hang: 0.54 });
+    a.block({ t: tb, touch: !!b.eBlk, B: land, H: [hx, -s * -0.02, b.eBlk ? b.eBlk.h + 0.02 : 2.55], step: step || undefined, face: nearYaw(a, face(team)), from: pre || undefined, hang: 0.54 });
     p.at = court(team, a.lastPos);
     p.t = a.tLand + 0.2;
     a.key(a.tLand + 0.55, 'net', { h: 0.92, o: 0.6 });
@@ -1244,6 +1267,7 @@ export function direct(R, opt) {
       if (!e.done) {
         approach(e, prev.t - 0.1);
         e.done = true;
+        if (next && next.skill === 'B' && ev[i + 2] && ev[i + 2].team === T) cover(T, prev.t + 0.2, e.t, e, []);
         if (prev.skill !== 'E')
           defend(
             O,
@@ -1354,7 +1378,7 @@ export function direct(R, opt) {
     const tp = fl.legs[0].p;
     fl.held = (t) => mid(t).lerp(tp, smooth((t - tz + 0.35) / 0.35));
     const job = ordered.slice(1).map((a) => () => a.bake(T0, T1, fl.at, look));
-    return { actors: ordered, jobs: job, ev, fl, T0, T1, dead, P, win, server, fixes, rally: R };
+    return { actors: ordered, jobs: job, ev, fl, T0, T1, dead, P, win, server, fixes, look, rally: R };
   }
   /*
    * Takes a player's planned path to the spots a coach gave them and back. While they play the ball they

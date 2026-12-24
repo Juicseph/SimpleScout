@@ -7,8 +7,9 @@ import { direct, setTime } from './director.js';
 import { castOf } from './cast.js';
 import { kitsOf, COLORS } from './kits.js';
 import { buildArena, makeBall } from './arena.js';
+import { makePeople } from './people.js';
 import { makePicture, QL } from './picture.js';
-import { smooth, world } from './anim.js';
+import { env, smooth, world } from './anim.js';
 import { film, frames, pickCodec } from './film.js';
 import '../../../js/ink.js';
 const $ = (s) => document.querySelector(s);
@@ -130,7 +131,8 @@ async function main() {
   $('#nb').textContent = nameOf('B');
   const scene = new THREE.Scene();
   const arena = buildArena(scene, r, { home: (M.teams.A.word || M.teams.A.name).toUpperCase(), colors: col.A });
-  loadMotion(window.MOTION, loadBody(window.BODY_JSON));
+  const body = loadBody(window.BODY_JSON);
+  loadMotion(window.MOTION, body);
   await wait();
   const cam = new THREE.PerspectiveCamera(40, 1, 0.06, 120);
   const pcam = new THREE.PerspectiveCamera(40, 1, 0.06, 120);
@@ -139,6 +141,7 @@ async function main() {
   scene.add(ball);
   pic.track(ball);
   const kits = kitsOf(M.teams);
+  const people = makePeople(scene, body, { kits, colors: col, home: (M.teams.A.word || M.teams.A.name).toUpperCase(), font: '"Fira Sans Extra Condensed","Arial Narrow",sans-serif' });
   const bodies = new Map();
   const bodyFor = (team, p, look) => {
     const k = team + p.num + (p.lib ? 'L' : '');
@@ -437,6 +440,33 @@ async function main() {
     return { x: clamp(x, 8, Math.max(8, W - w - 8)), y: clamp(y, top, Math.max(top, H - h - 60)), on: p.z < 1 };
   };
 
+  /* eyes that follow the ball, blinks, effort at the ball, and how they take the end of it */
+  const eyeV = V3();
+  const headM = new THREE.Matrix4();
+  function faces(tt) {
+    for (const a of D.actors) {
+      const b = a.body;
+      if (!b.uFace) continue;
+      const m = b.bones[b.idx.head].matrixWorld;
+      eyeV.copy(D.look(a, tt)).applyMatrix4(headM.copy(m).invert()).sub(eyeV2.copy(b.extra['joint-l-eye']).setX(0).sub(b.J[b.idx.head]).multiplyScalar(b.S));
+      const far = Math.max(0.3, Math.abs(eyeV.z));
+      b.uGaze.value.set(clamp((eyeV.x / far) * 0.7, -0.34, 0.34), clamp((eyeV.y / far) * 0.7, -0.26, 0.26));
+      const s = a.seed;
+      // a blink every few seconds, never while the ball is on them
+      const mine = D.ev.filter((e) => e.p && e.p.a === a);
+      const busy = mine.some((e) => tt > e.t - 0.5 && tt < e.t + 0.12);
+      const every = 2.3 + (s % 5) * 0.5;
+      const c = (((tt + 50 + s * 1.37) % every) + every) % every;
+      const blink = busy ? 0 : c < 0.07 ? smooth(c / 0.07) : c < 0.2 ? 1 - smooth((c - 0.07) / 0.13) : 0;
+      const push = Math.max(0, ...mine.map((e) => env(tt, e.t - 0.22, e.t - 0.04, e.t + 0.06, e.t + 0.35) * ('AS'.includes(e.skill) ? 0.9 : 'BD'.includes(e.skill) ? 0.7 : 0.25)));
+      const after = smooth((tt - D.dead - 0.15 - (s % 4) * 0.06) / 0.5);
+      const won = a.p.team === D.win;
+      const shout = won ? after * (0.35 + 0.35 * Math.sin(tt * 3.1 + s * 1.9) ** 2) : 0;
+      b.uFace.value.set(Math.max(blink, won ? after * 0.12 : after * 0.16), won ? after * (0.75 + (s % 3) * 0.12) : 0, Math.max(shout, push * 0.3, 0.05), Math.max(push, won ? 0 : after * 0.4));
+    }
+  }
+  const eyeV2 = V3();
+
   function draw(tt) {
     if (!D) return;
     let s = null;
@@ -534,6 +564,8 @@ async function main() {
     arena.crowd.uT.value = tt + 10;
     const home = D.win === 'A';
     arena.crowd.uCheer.value = clamp((tt - D.dead - 0.05) / 0.8) * (home ? 1 : 0.22);
+    people.at(tt, tt - D.dead, D.win);
+    faces(tt);
     arena.board.offset.x = (tt * 0.012) % 1;
     const hit = [...D.netHits].reverse().find((x) => tt >= x.t);
     arena.netU.uHit.value.set(hit ? hit.x : 0, hit ? hit.y : 2, hit ? tt - hit.t : 99, hit ? hit.a : 0);
@@ -652,6 +684,7 @@ async function main() {
     tags.replaceChildren(...D.tags);
     const E = ending(R);
     D.end = E;
+    people.officials(D);
     arena.say(`SET ${R.set}  •  ${R.a}–${R.b}`);
     $('#title').textContent = `Set ${R.set}, ${R.a}–${R.b}`;
     $('#sub').textContent = `${nameOf(R.serve)} serving · ${E.t}${F.end === 'only' ? ` · ${M.only.title}` : ''}`;
@@ -1049,7 +1082,7 @@ async function main() {
   }
   const view = () => (shape === 'tall' && shot === 'tv' ? 'end' : shot); // the court is long, so down the court fits a tall picture
   const plan = () => {
-    const end = Math.min(T1(), D.dead + 2.2, HASH.cut ? T0() + +HASH.cut : Infinity); // #cut=1 makes a one-second video, for tests
+    const end = Math.min(T1(), D.dead + 2.2, window.APP.cut ? T0() + window.APP.cut : Infinity); // #cut=1 makes a one-second video, for tests
     const stops = $('#fink').checked ? D.notes.map((note) => ({ t: note.t, secs: window.VB.ink.HOLD, note })) : [];
     const shots = [{ from: T0(), to: end, rate: frate, cam: view(), stops }];
     const a = D.attacks[D.attacks.length - 1];
@@ -1460,6 +1493,7 @@ async function main() {
   let n = 0;
   let sum = 0;
   window.APP = {
+    cut: +HASH.cut || 0,
     open,
     draw: (x, c, step) => {
       if (c) setShot(c);
@@ -1481,6 +1515,7 @@ async function main() {
     move,
     sketch,
     makeFilm,
+    people,
     sizes: SIZES,
     get t() {
       return t;

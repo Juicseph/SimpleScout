@@ -15,6 +15,8 @@ npm run build
 | `src/anim.js` | One player: footwork, jumps, volleyball arm and hand positions, balance |
 | `src/motion.js` | Picks and blends recorded movement to suit where a player is going |
 | `src/player.js`, `src/kits.js`, `src/cast.js` | The body, the uniform, and a generic look chosen from the shirt number |
+| `src/people.js` | Benches, coaches, officials and the scorers' table |
+| `src/film.js` | Saves a rally as an MP4, frame by frame |
 | `src/arena.js`, `src/picture.js` | The gym, and the lighting, shadows, reflections, focus and motion blur |
 | `motion.json`, `body.json` | Movement and body data |
 
@@ -22,7 +24,8 @@ npm run build
 
 - The page must always say it is a reconstruction. Keep the split between what is from the file, worked out and estimated in "What is real here?" true.
 - Set speed is shown only when the file has exact times for both the set and the attack.
-- Players are generic. Do not make them look like real people, and do not add school logos.
+- Players are generic. Do not make them look like real people, and do not add school logos. A face comes from the shirt number and nothing else.
+- A saved video keeps the label too.
 - `node build.mjs out.html match.json` builds a page with a match inside, for looking at rallies without the app. If the match is real, keep that file out of this repository.
 
 ## Where the data comes from
@@ -30,3 +33,4 @@ npm run build
 - **Movement:** cut from the CMU Graphics Lab Motion Capture Database, recordings of people running, jumping, sidestepping and playing sports, then shaped into volleyball moves in `src/anim.js`. None of it is of the players in a match. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. It may be copied, changed and redistributed, but the data itself may not be resold.
 - **Body:** built from MakeHuman's base mesh, which is CC0.
 - **Engine:** [three.js](https://threejs.org), MIT.
+- **Video files:** [mp4-muxer](https://github.com/Vanilagy/mp4-muxer), MIT.

@@ -1,6 +1,6 @@
 /*
  * Checks the 3D view from the coach's side: opening it from a match, from the clips behind a stat, and from an imported file.
- *   node volleyball/test/rally3d.cjs [screenshot-folder]
+ *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|files]
  * Uses only the invented sample and fixture matches. Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -89,6 +89,85 @@ async function fromSample() {
   await ctx.close();
 }
 
+/* A coach's own work in the viewer: moving players, drawing, saving a video. */
+async function coachWork() {
+  const { ctx, p } = await start('coach');
+  p.setDefaultTimeout(45000);
+  const index = 2;
+  const open = async () => {
+    await p.evaluate((i) => { VB.replay.open(VB.store.data.matches.get('sample-m1'), { start: i }); }, index);
+    const f = await viewer(p);
+    await f.evaluate(() => document.querySelector('#play.on')?.click());
+    return f;
+  };
+  let f = await open();
+  const people = await f.evaluate(() => ({ players: APP.D.actors.length, bench: !!APP.people.bench.parent, officials: !!APP.people.refs.parent }));
+  assert.deepEqual(people, { players: 12, bench: true, officials: true });
+
+  // Move someone who is not touching the ball at the attack.
+  const at = await f.evaluate(() => { const t = APP.D.ev.find((e) => e.skill === 'A').t; APP.draw(t, 'tv'); return t; });
+  await f.click('#omove');
+  await f.waitForTimeout(500);
+  const id = await f.evaluate((t) => { const e = APP.D.ev.find((x) => x.skill === 'A'); return APP.D.actors.find((a) => a.side !== e.team && /B$/.test(a.p.job) && !a.p.locks.some((l) => t > l[0] && t < l[1])).id; }, at);
+  const where = () => f.evaluate((x) => { const q = APP.D.actors.find((a) => a.id === x).at(APP.t, 'pelvis'); return [q.x + 4.5, -q.z]; }, id);
+  const was = await where();
+  const c = await f.locator(`[data-who="${id}"]`).boundingBox();
+  await p.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(c.x + c.width / 2 + 40, c.y + c.height / 2 + 50, { steps: 5 });
+  await p.mouse.up();
+  await f.waitForFunction(() => (APP.D.rally.fix || []).length && document.querySelector('#busy').hidden);
+  const now = await where();
+  assert.ok(Math.hypot(now[0] - was[0], now[1] - was[1]) > 0.5, JSON.stringify([was, now]));
+  await shot(p, '3d-move');
+  await f.locator('body').press('Escape');
+  await f.waitForFunction(() => document.querySelector('#busy').hidden);
+  assert.match(await f.locator('#rec').textContent(), /not video/);
+
+  // Draw an arrow on the paused picture.
+  await f.waitForTimeout(600);
+  await f.evaluate((t) => APP.draw(t, 'end'), at);
+  await f.locator('body').press('d');
+  const box = await f.locator('#stage').boundingBox();
+  await p.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.5);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.35, { steps: 6 });
+  await p.mouse.up();
+  await f.getByRole('button', { name: 'Done' }).last().click();
+  await f.waitForFunction(() => (APP.D.rally.ink || []).length);
+  const kept = () => p.evaluate((i) => { const r = VB.store.ralliesOf('sample-m1').rallies[i]; return { fix: (r.fix || []).length, ink: (r.ink || []).length }; }, index);
+  // The viewer tells the app by message, so give it a moment to arrive.
+  await p.waitForFunction((i) => { const r = VB.store.ralliesOf('sample-m1').rallies[i]; return r.fix && r.ink; }, index, { timeout: 5000 });
+  assert.deepEqual(await kept(), { fix: 1, ink: 1 });
+  await f.locator('#close').click();
+  await p.waitForSelector('dialog.replay', { state: 'detached' });
+  await p.reload();
+  await p.waitForSelector('.match');
+  assert.deepEqual(await kept(), { fix: 1, ink: 1 });
+  f = await open();
+  await f.evaluate((t) => APP.draw(t, 'tv'), at);
+  const back = await where();
+  assert.ok(Math.hypot(now[0] - back[0], now[1] - back[1]) < 0.05, JSON.stringify([now, back]));
+  ok('a moved player and a drawing are saved with the rally, and are there after a restart');
+
+  // One second of the rally as a real video file, kept small so it is quick to make.
+  await f.evaluate(() => { APP.cut = 1; APP.sizes.wide = [256, 144]; });
+  await f.click('#ofilm');
+  await f.uncheck('#fslow');
+  await f.uncheck('#fink').catch(() => {});
+  await f.click('#fgo');
+  await f.waitForSelector('#fdone:not([hidden])', { timeout: 60000 });
+  const [d] = await Promise.all([p.waitForEvent('download'), f.click('#fsave')]);
+  const out = path.join(tmp, d.suggestedFilename());
+  await d.saveAs(out);
+  assert.match(d.suggestedFilename(), /\.mp4$/);
+  assert.equal(fs.readFileSync(out).toString('latin1', 4, 8), 'ftyp');
+  const film = await f.evaluate(() => { const v = document.querySelector('#fout'); return { w: v.videoWidth, h: v.videoHeight, secs: v.duration }; });
+  assert.ok(film.w === 256 && film.h === 144 && Math.abs(film.secs - 1) < 0.15, JSON.stringify(film));
+  ok(`a rally saves as a video file (${d.suggestedFilename()})`);
+  await ctx.close();
+}
+
 async function fromFiles() {
   const { ctx, p } = await start('files');
   const dir = path.join(tmp, 'stats');
@@ -158,7 +237,9 @@ async function fromFiles() {
   await ctx.close();
 }
 
-Promise.all([fromSample(), fromFiles()]).then(() => {
+const parts = { sample: fromSample, coach: coachWork, files: fromFiles };
+const only = process.argv[3]; // one part by name, to run them side by side
+Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);
   ok('no page errors');
 }).catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => setTimeout(() => { fs.rmSync(tmp, { recursive: true, force: true }); process.exit(); }, 300));
