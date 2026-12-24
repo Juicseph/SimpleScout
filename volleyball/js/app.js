@@ -1,0 +1,149 @@
+/* Shell: top bar, routing, and the team and film the reports are scoped to. */
+(function () {
+  const VB = window.VB;
+  const { h, ui, store } = VB;
+  const NAV = [['film', 'Film'], ['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['setter', 'Setter'], ['report', 'Report']];
+  let leave = null;
+  let scope = { wsId: null, teamId: null, matchIds: null };
+
+  const ws = () => store.data.workspaces.get(scope.wsId);
+  const team = () => store.data.teams.get(scope.teamId);
+  const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
+
+  function setScope(patch) {
+    scope = { ...scope, ...patch };
+    store.setKV('scope', scope);
+  }
+
+  // Teams with tagged attacks in this workspace, most tagged first. Before any tagging, every team.
+  function scoutable() {
+    const n = new Map();
+    for (const m of store.matchesOf(scope.wsId)) {
+      for (const t of [m.teamA, m.teamB]) if (!n.has(t)) n.set(t, 0);
+      for (const a of store.attacksOf(m.id)) { const t = a.team === 'A' ? m.teamA : m.teamB; n.set(t, n.get(t) + 1); }
+    }
+    const list = [...n].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ team: store.data.teams.get(id), count }));
+    return list.some((x) => x.count) ? list.filter((x) => x.count) : list;
+  }
+  const matchesOfTeam = () => store.matchesOf(scope.wsId).filter((m) => m.teamA === scope.teamId || m.teamB === scope.teamId);
+  const scopeMatches = () => matchesOfTeam().filter((m) => !scope.matchIds || scope.matchIds.includes(m.id));
+
+  function repairScope() {
+    if (!ws()) scope.wsId = ([...store.data.workspaces.values()][0] || {}).id || null;
+    const list = scoutable();
+    if (!list.some((x) => x.team.id === scope.teamId)) { scope.teamId = list.length ? list[0].team.id : null; scope.matchIds = null; }
+    if (scope.matchIds) {
+      scope.matchIds = scope.matchIds.filter((id) => matchesOfTeam().some((m) => m.id === id));
+      if (!scope.matchIds.length) scope.matchIds = null;
+    }
+  }
+
+  function rows() {
+    const types = store.settings().setTypes;
+    return scopeMatches().flatMap((m) => store.attacksOf(m.id).map((a) => VB.stats.enrich(a, m, types))).filter((r) => r.teamId === scope.teamId);
+  }
+  function who(num) {
+    const p = team().roster.find((x) => x.num === num);
+    return `#${num}${p && p.name ? ' ' + p.name : ''}`;
+  }
+
+  // Title row shared by every report: which team, which film.
+  function scopeHead(title, ...extra) {
+    const teams = scoutable();
+    const ms = matchesOfTeam();
+    const label = !scope.matchIds ? (ms.length === 1 ? ms[0].title : `All film (${ms.length})`) : scope.matchIds.length === 1 ? store.data.matches.get(scope.matchIds[0]).title : `${scope.matchIds.length} matches`;
+    const filmBtn = h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => openFilm(e.currentTarget) }, label, ui.icon('down', 14));
+    function openFilm(anchor) {
+      const on = (id) => !scope.matchIds || scope.matchIds.includes(id);
+      ui.menu(anchor, [{ label: 'All film', checked: !scope.matchIds, run: () => { setScope({ matchIds: null }); render(); } }, '-',
+        ...ms.map((m) => ({ label: m.title, checked: !!scope.matchIds && on(m.id), run: () => {
+          let ids = scope.matchIds ? scope.matchIds.slice() : [];
+          ids = ids.includes(m.id) ? ids.filter((x) => x !== m.id) : [...ids, m.id];
+          setScope({ matchIds: ids.length && ids.length < ms.length ? ids : null });
+          render();
+        } }))]);
+    }
+    return h('div', { class: 'page-head' }, h('h1', {}, title), h('span', { class: 'grow' }),
+      teams.length ? ui.select(teams.map((t) => ({ value: t.team.id, label: t.team.name })), scope.teamId, (v) => { setScope({ teamId: v, matchIds: null }); if (/^#\/attackers\//.test(location.hash)) go('#/attackers'); else render(); }, { 'aria-label': 'Team', class: 'strong' }) : null,
+      ms.length ? filmBtn : null, ...extra);
+  }
+  const noData = () => h('div', { class: 'blank-state' }, h('h2', {}, 'No attacks tagged yet'), h('p', {}, team() ? `Open a match and tag ${team().name}'s attacks to fill this page.` : 'Add a match, tag some attacks, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to film'));
+
+  function wsMenu(anchor) {
+    const all = [...store.data.workspaces.values()];
+    ui.menu(anchor, [{ heading: 'My teams' },
+      ...all.map((w) => ({ label: w.name, checked: w.id === scope.wsId, run: () => { setScope({ wsId: w.id, teamId: null, matchIds: null }); go('#/film'); } })),
+      { label: 'Add a team', run: addTeam },
+      ws() ? { label: `Rename ${ws().name}`, run: renameTeam } : null,
+      '-',
+      { label: 'Settings', run: () => VB.views.settingsDialog() },
+      { label: 'Back up everything', run: () => { ui.download(`side-out-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup())); ui.toast('Backup saved to your downloads. Video files are not inside it.'); } },
+      { label: 'Import a backup or match', run: importFile },
+      '-',
+      store.data.workspaces.has(VB.SAMPLE.workspace.id)
+        ? { label: 'Remove sample data', run: () => ui.confirm('Remove the sample team?', 'Its two matches and tags go away. You can bring them back from this menu.', 'Remove sample', async () => { await store.deleteWorkspace(VB.SAMPLE.workspace.id); go('#/film'); }) }
+        : { label: 'Bring back sample data', run: async () => { await store.addSample(); setScope({ wsId: VB.SAMPLE.workspace.id, teamId: null, matchIds: null }); go('#/film'); } },
+    ]);
+  }
+  function nameDialog(title, value, label, save) {
+    const input = h('input', { value, maxlength: 60, 'aria-label': 'Team name', placeholder: 'Team name' });
+    ui.modal(title, h('div', { class: 'form' }, input), [{ label: 'Cancel', run() {} }, { label, kind: 'primary', run: async () => { const v = input.value.trim(); if (!v) return false; await save(v); } }]);
+  }
+  const addTeam = () => nameDialog('Add a team', '', 'Add team', async (name) => {
+    const w = { id: store.uid(), name };
+    await store.put('workspaces', w);
+    setScope({ wsId: w.id, teamId: null, matchIds: null });
+    go('#/film');
+  });
+  const renameTeam = () => nameDialog('Rename team', ws().name, 'Save', async (name) => { const w = ws(); w.name = name; await store.put('workspaces', w); render(); });
+  async function importFile() {
+    const [f] = await ui.pickFile('.json,application/json', false);
+    if (!f) return;
+    try {
+      const n = await store.restore(JSON.parse(await f.text()));
+      ui.toast(`Imported ${n.matches} matches and ${n.attacks} attacks`);
+      render();
+    } catch (e) {
+      ui.toast(e instanceof SyntaxError ? 'That file is not a Side Out backup.' : e.message);
+    }
+  }
+
+  function render() {
+    if (leave) { leave(); leave = null; }
+    ui.hideTip();
+    document.querySelectorAll('.menu').forEach((m) => m.remove());
+    repairScope();
+    let [page, ...args] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    if (!VB.pages.includes(page)) page = 'film';
+    if (!ws()) {
+      document.body.className = '';
+      document.body.replaceChildren(h('main', { class: 'page' }, h('div', { class: 'blank-state' }, h('h2', {}, 'Which team do you coach?'), h('p', {}, 'You can add more later, such as a club team and a college team.'),
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: addTeam }, 'Add a team'), h('button', { type: 'button', class: 'btn', onclick: async () => { await store.addSample(); render(); } }, 'Load sample data')))));
+      return;
+    }
+    const main = h('main', { class: 'page ' + page });
+    const inRoom = page === 'room';
+    const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
+      h('nav', { 'aria-label': 'Main' }, NAV.map(([id, label]) => h('a', { href: '#/' + id, class: page === id ? 'on' : '', 'aria-current': page === id ? 'page' : null }, label))),
+      h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn dark', 'aria-haspopup': 'menu', onclick: (e) => wsMenu(e.currentTarget) }, ws().name, ui.icon('down', 14)));
+    const warn = store.saving ? null : h('div', { class: 'warnbar', role: 'alert' }, 'This browser is blocking local storage, so nothing you tag will be kept. Leave private browsing, or export before you close.');
+    document.body.className = inRoom ? 'dark-room' : '';
+    document.body.replaceChildren(...[bar, warn, main].filter(Boolean));
+    document.title = `${(NAV.find(([id]) => id === page) || ['', 'Film room'])[1]} – ${VB.APP_NAME}`;
+    leave = VB.views[page](main, args) || null;
+    if (typeof leave !== 'function') leave = null;
+  }
+
+  // A court seen from above with one attack across it.
+  const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
+    VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
+
+  VB.pages = ['film', 'room', 'attackers', 'tendencies', 'setter', 'report'];
+  VB.app = { ws, team, go, render, setScope, rows, who, scopeHead, scopeMatches, noData };
+
+  store.open().then(() => {
+    scope = { ...scope, ...(store.kv.scope || {}) };
+    addEventListener('hashchange', render);
+    render();
+  });
+})();

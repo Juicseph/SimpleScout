@@ -1,0 +1,74 @@
+/* Tendencies: the same attacks cut by rotation, pass, set type, score and shot. */
+(function () {
+  const VB = window.VB;
+  const { h, ui, store } = VB;
+  const S = VB.stats;
+  let who = '';
+
+  VB.views.tendencies = function tendencies(root) {
+    const cfg = store.settings();
+    const team = VB.app.team();
+    const all = VB.app.rows();
+    const nums = [...S.groupBy(all, (r) => r.num)].sort((a, b) => b[1].length - a[1].length).map(([n]) => n);
+    if (!nums.includes(who)) who = '';
+    root.append(VB.app.scopeHead('Tendencies', nums.length ? ui.select([{ value: '', label: 'Every attacker' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': 'Attacker' }) : null));
+    if (!all.length) return root.append(VB.app.noData());
+
+    const rows = who ? all.filter((r) => r.num === who) : all;
+    const title = who ? VB.app.who(who) : team.name;
+    const play = (rs, t) => VB.watch(rs, `${title}: ${t}`);
+    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who);
+
+    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN));
+    if (tells.length) {
+      root.append(h('section', {}, h('h2', {}, 'Strongest tells'),
+        VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${t.who}: ${t.cond}, ${t.outcome}`), true),
+        h('p', { class: 'muted small' }, 'The most lopsided splits in your tags, against the rest of the same film. A lead to check on video, not proof.')));
+    }
+
+    function bar(rs, label) {
+      const known = rs.filter((r) => r.shotGroup);
+      return h('div', { class: 'mix' }, VB.SHOT_GROUPS.map((g) => {
+        const hit = known.filter((r) => r.shotGroup === g.id);
+        if (!hit.length) return null;
+        const seg = h('i', { style: { flex: `${hit.length} 0 0`, background: g.color } });
+        ui.tip(seg, () => [h('strong', {}, `${g.label} ${S.pct(hit.length / known.length)}`), h('div', {}, `${hit.length} of ${known.length}, ${hit.filter((r) => r.result === 'kill').length} kills`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+        return ui.clickable(seg, `${g.label}, ${hit.length} of ${known.length}. Watch.`, () => play(hit, `${label}, ${g.label.toLowerCase()}`));
+      }));
+    }
+    const total = rows.length || 1;
+    const shareBar = (rs) => h('div', { class: 'sharebar' }, h('i', { style: { width: (rs.length / total) * 100 + '%' } }), h('span', {}, S.pct(rs.length / total)));
+    function table(name, lines, share) {
+      const used = lines.filter((l) => l.rows.length);
+      if (!used.length) return null;
+      return h('section', { class: 'cut' }, h('h2', {}, name), h('div', { class: 'tablewrap' }, h('table', { class: 'plain' },
+        h('thead', {}, h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Att'), h('th', { scope: 'col', class: 'mixcol' }, share ? 'Share' : 'Shot'), h('th', { scope: 'col' }, 'Kill %'), h('th', { scope: 'col' }, 'Eff'))),
+        h('tbody', {}, used.map((l) => {
+          const q = S.summary(l.rows);
+          const tr = h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, l.label, l.hint ? h('small', {}, l.hint) : null), h('td', {}, String(q.n)), h('td', { class: 'mixcol' }, share ? shareBar(l.rows) : bar(l.rows, l.label)), h('td', {}, S.pct(q.killPct)), h('td', {}, S.eff(q.eff)));
+          ui.tip(tr.firstChild, () => [h('strong', {}, l.label), h('div', {}, `${q.k} kills, ${q.e} errors, ${q.b} blocked, ${q.d} dug`), q.ta < cfg.minN ? h('div', { class: 'tip-dim' }, `Small sample: under ${cfg.minN}`) : null]);
+          return ui.clickable(tr, `${l.label}, ${q.n} attacks. Watch.`, () => play(l.rows, l.label.toLowerCase()));
+        })))));
+    }
+    const lines = (list, key) => list.map((x) => ({ label: x.label, hint: x.hint, rows: rows.filter((r) => key(r) === x.id) }));
+    const ranked = (key, name) => S.mix(rows, key).map((m) => ({ label: name(m.id), rows: m.rows }));
+
+    root.append(
+      h('div', { class: 'legend' }, VB.SHOT_GROUPS.map((g) => h('span', {}, h('i', { class: 'sw', style: { background: g.color } }), g.label)), h('span', { class: 'muted' }, `Faded rows have fewer than ${cfg.minN} attacks`)),
+      h('div', { class: 'cuts' },
+        table('Rotation', lines([1, 6, 5, 4, 3, 2].map((n) => ({ id: n, label: 'Rotation ' + n, hint: 'setter ' + (VB.rally.setterRow(n) === 'F' ? 'front' : 'back') })), (r) => r.rot)),
+        table('Set type', ranked((r) => r.type || null, (id) => id)),
+        table('Pass quality', lines(VB.PASSES.map((p) => ({ id: p.id, label: p.label + ' pass' })), (r) => r.pass)),
+        who ? null : table('Attacker', ranked((r) => r.num || null, VB.app.who)),
+        table('Score', [
+          ...lines(S.STAGES, (r) => r.stage),
+          { label: 'Late and within 2', rows: rows.filter((r) => r.stage === 'late' && Math.abs(r.margin) <= 2) },
+          { label: 'Ahead by 3+', rows: rows.filter((r) => r.margin >= 3) },
+          { label: 'Within 2', rows: rows.filter((r) => Math.abs(r.margin) <= 2) },
+          { label: 'Behind by 3+', rows: rows.filter((r) => r.margin <= -3) },
+        ]),
+        table('Setter', lines([{ id: 'F', label: 'Front row' }, { id: 'B', label: 'Back row' }], (r) => r.setter)),
+        table('Set of the match', lines([1, 2, 3, 4, 5].map((n) => ({ id: n, label: 'Set ' + n })), (r) => r.set)),
+        table('Shot', ranked((r) => r.shot || null, (id) => VB.label(VB.SHOTS, id)), true)));
+  };
+})();

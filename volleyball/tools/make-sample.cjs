@@ -1,0 +1,435 @@
+/*
+ * Builds the sample matches: simulates rallies, writes the tags a coach would
+ * have entered to sample/sample-data.js, and renders matching animated "film".
+ *
+ *   npm install @napi-rs/canvas    (anywhere; point NODE_PATH at its node_modules)
+ *   node tools/make-sample.cjs     (needs ffmpeg with libvpx-vp9)
+ *   node tools/make-sample.cjs --data-only
+ */
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+require('../js/core/const.js'); require('../js/core/geometry.js'); require('../js/core/rally.js');
+const { geo, rally } = globalThis.VB;
+const OUT = path.join(__dirname, '../sample');
+
+let seed = Number(process.env.SAMPLE_SEED) || 155;
+const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+const near = (v, sd) => v + gauss() * sd;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function choose(weights) {
+  const e = Object.entries(weights).filter(([, w]) => w > 0);
+  let r = rnd() * e.reduce((s, [, w]) => s + w, 0);
+  for (const [k, w] of e) if ((r -= w) <= 0) return k;
+  return e[e.length - 1][0];
+}
+
+/* ---------- teams ---------- */
+const P = (num, name, pos) => ({ num, name, pos });
+const TEAMS = {
+  ridgeline: { id: 'sample-ridgeline', name: 'Ridgeline', color: '#2457a8', libero: '#e9edf2', skill: 1.02,
+    six: { S: P('4', 'L. Hart', 'S'), OH1: P('11', 'D. Kim', 'OH'), MB1: P('9', 'R. Castell', 'MB'), OPP: P('14', 'B. Novak', 'OPP'), OH2: P('2', 'P. Ames', 'OH'), MB2: P('21', 'C. Dorsey', 'MB'), L: P('8', 'V. Shaw', 'DS') } },
+  copper: { id: 'sample-copper', name: 'Copper Valley', color: '#8f2435', libero: '#f0d9a8', skill: 1.0,
+    six: { S: P('3', 'K. Boone', 'S'), OH1: P('7', 'M. Reyes', 'OH'), MB1: P('12', 'T. Lang', 'MB'), OPP: P('10', 'J. Okafor', 'OPP'), OH2: P('15', 'S. Whitt', 'OH'), MB2: P('5', 'A. Pruitt', 'MB'), L: P('1', 'F. Nolan', 'DS') } },
+  foothill: { id: 'sample-foothill', name: 'Foothill', color: '#23694b', libero: '#f3efe2', skill: 0.95,
+    six: { S: P('6', 'E. Varga', 'S'), OH1: P('13', 'N. Soto', 'OH'), MB1: P('17', 'G. Bell', 'MB'), OPP: P('22', 'H. Moss', 'OPP'), OH2: P('18', 'W. Tran', 'OH'), MB2: P('16', 'I. Crane', 'MB'), L: P('20', 'Q. Diaz', 'DS') } },
+};
+const ORDER = ['S', 'OH1', 'MB1', 'OPP', 'OH2', 'MB2'];
+const zoneOf = (role, rot) => ((rot - 1 + ORDER.indexOf(role)) % 6) + 1;
+const isFront = (role, rot) => [2, 3, 4].includes(zoneOf(role, rot));
+
+/* ---------- choices, with habits worth finding ---------- */
+function chooseSet(key, rot, q, stage) {
+  const oh = isFront('OH1', rot) ? 'OH1' : 'OH2';
+  const ohB = oh === 'OH1' ? 'OH2' : 'OH1';
+  const mb = isFront('MB1', rot) ? 'MB1' : 'MB2';
+  const setterFront = isFront('S', rot);
+  const w = {};
+  const add = (role, type, v) => { w[role + '|' + type] = v; };
+  if (q === 0) { add(oh, 'Other', 3); add(ohB, 'Other', 2); add(oh, '4', 3); return choose(w); }
+  add(oh, q === 3 ? 'Go' : '4', { 3: 3.2, 2: 4.6, 1: 7.5 }[q]);
+  add(oh, q === 3 ? '4' : 'Go', { 3: 0.7, 2: 1.4, 1: 0 }[q]);
+  if (q >= 2) {
+    const m = q === 3 ? 4 : 1.3;
+    if (setterFront) { add(mb, 'Slide', m * 0.75); add(mb, '31', m * 0.25); }
+    else { add(mb, '1', m * 0.6); add(mb, '31', m * 0.4); }
+    add(ohB, 'Pipe', 0.9);
+  }
+  if (setterFront) { add('OPP', 'D', q === 1 ? 1.4 : 1.3); if (q === 3) add('S', 'Dump', 0.45); }
+  else add('OPP', '5', q === 1 ? 1.6 : 1.9);
+  if (key === 'copper') {
+    // Late in sets everything runs through #7. On a 3 pass they love the middle.
+    for (const k of Object.keys(w)) {
+      if (k.startsWith('OH1') && stage === 'late') w[k] *= 3.2;
+      if (k.startsWith('MB') && q === 3) w[k] *= 1.35;
+    }
+  }
+  return choose(w);
+}
+
+function chooseShot(key, role, type, q, stage) {
+  let w = { line: 24, cross: 50, tip: 11, roll: 8, tool: 7 };
+  if (role.startsWith('MB')) w = { line: 34, cross: 48, tip: 15, roll: 2, tool: 3 };
+  if (type === 'Dump') w = { tip: 80, cross: 10, line: 10 };
+  if (type === 'Other') w = { roll: 40, cross: 35, line: 15, tip: 10 };
+  if (key === 'copper') {
+    if (role === 'OH1') {
+      if (type === 'Go') w = { line: 58, cross: 26, tip: 5, roll: 3, tool: 8 };
+      else if (type === '4') w = { line: 9, cross: 68, tip: 9, roll: 4, tool: 10 };
+      if (q <= 1 && type !== 'Other') w = { line: 6, cross: 40, tip: 34, roll: 18, tool: 2 };
+    }
+    if (type === 'Slide') w = { line: 74, cross: 12, tip: 12, roll: 1, tool: 3 };
+    if (role === 'OH2') w = { line: 12, cross: 44, tip: 14, roll: 26, tool: 4 };
+    if (role === 'OPP') w = { line: 20, cross: 62, tip: 10, roll: 4, tool: 6 };
+  }
+  if (key === 'ridgeline' && role === 'OPP') w = { line: 52, cross: 28, tip: 8, roll: 4, tool: 8 };
+  return choose(w);
+}
+
+function chooseResult(key, role, type, shot, q, stage) {
+  if (shot === 'tool') return 'kill';
+  let k = { 3: 0.44, 2: 0.36, 1: 0.24, 0: 0.12 }[q];
+  if (type === '1' || type === '31' || type === 'Slide') k += 0.08;
+  if (shot === 'tip') k -= 0.06;
+  if (shot === 'roll') k -= 0.12;
+  let e = shot === 'tip' || shot === 'roll' ? 0.05 : 0.11;
+  let b = shot === 'tip' || shot === 'roll' ? 0.02 : 0.08;
+  if (key === 'copper' && role === 'OH1') k += 0.05;
+  if (key === 'copper' && role === 'OH2' && stage === 'late') { e += 0.1; k -= 0.08; }
+  k = clamp(k * TEAMS[key].skill, 0.05, 0.8);
+  return choose({ kill: k, error: e, blocked: b, dug: 1 - k - e - b });
+}
+
+/* ---------- where things happen, in the attack frame ---------- */
+const RUNS = {
+  4: [[-0.7, -4.3], [0.2, -2.5], [1.1, -0.8]], Go: [[-0.4, -3.9], [0.2, -2.3], [0.7, -0.7]],
+  1: [[4.3, -3.9], [4.8, -2.2], [5.2, -0.7]], 31: [[4.0, -4.0], [3.5, -2.2], [3.1, -0.7]],
+  Slide: [[4.1, -3.3], [5.6, -2.2], [7.1, -1.4], [8.3, -0.8]], Pipe: [[4.4, -7.6], [4.6, -5], [4.7, -2.5]],
+  D: [[8.3, -7.5], [8, -5], [7.7, -2.5]], 5: [[9.6, -4.3], [9.0, -2.5], [8.1, -0.8]],
+};
+const HABIT = { 'copper|OH1': [-0.45, -0.2], 'copper|OH2': [0.7, 0.3], 'ridgeline|OH1': [0.2, -0.4], 'ridgeline|OPP': [0.3, 0] };
+function runFor(key, role, type, at) {
+  if (type === 'Dump') return [[at[0] + 0.5, at[1] - 0.6], [at[0], Math.max(at[1], -0.9)]];
+  if (type === 'Other') { const c = [clamp(near(at[0], 0.8), 0.6, 8.4), clamp(near(-3.4, 0.6), -5, -1.6)]; return [[c[0] + near(0, 0.6), c[1] - 2.2], c]; }
+  const [hx, hy] = HABIT[key + '|' + role] || [0, 0];
+  const [dx, dy, ex] = [near(hx, 0.3), near(hy, 0.35), near(0, 0.25)];
+  const base = RUNS[type];
+  return base.map(([x, y], i) => { const f = 1 - i / (base.length - 1); return [x + dx * f + ex * (1 - f), Math.min(-0.35, y + dy * f + (1 - f) * gauss() * 0.12)]; });
+}
+function landFor(c, shot, result) {
+  const [x] = c;
+  if (result === 'blocked') return [clamp(near(x, 0.6), -0.5, 9.5), -clamp(near(1.3, 0.5), 0.4, 2.8)];
+  if (result === 'error' && rnd() < 0.4) return [near(x, 0.3), -clamp(near(0.5, 0.15), 0.2, 0.9)];
+  const right = x > 6 || (x > 4 && rnd() < 0.5);
+  const lineX = x < 3 ? near(0.9, 0.45) : x > 6 ? near(8.1, 0.45) : right ? near(7.6, 0.6) : near(1.4, 0.6);
+  const crossX = x < 3 ? near(7.2, 0.95) : x > 6 ? near(1.8, 0.95) : right ? near(1.8, 0.7) : near(7.3, 0.7);
+  let p;
+  if (shot === 'line') p = [lineX, near(7.1, 0.9)];
+  else if (shot === 'cross') p = [crossX, near(5.9, 1.4)];
+  else if (shot === 'tip') p = [clamp(near(x < 3 ? x + 0.9 : x > 6 ? x - 0.9 : x, 0.9), 0.4, 8.6), near(2.1, 0.5)];
+  else if (shot === 'roll') p = [near(4.6, 1.3), near(4.3, 0.8)];
+  else return x < 5 ? [near(-1, 0.25), clamp(near(2.5, 1.2), 0.5, 7)] : [near(10, 0.25), clamp(near(2.5, 1.2), 0.5, 7)];
+  if (result === 'error') return rnd() < 0.5 ? [p[0], near(9.7, 0.25)] : [p[0] < 4.5 ? near(-0.6, 0.2) : near(9.6, 0.2), p[1]];
+  return [clamp(p[0], 0.15, 8.85), clamp(p[1], 0.8, 8.85)];
+}
+
+/* ---------- rally simulation: writes tags and movement keyframes ---------- */
+function simulate(cfg) {
+  const tracks = {}; // team key + role -> [{t, x, y}]
+  const jumps = [];
+  const ball = []; // {t0, t1, p0, p1, h}
+  const bug = []; // {t, a, b, set, serve}
+  const attacks = [];
+  const wins = { A: 0, B: 0 };
+  let ctx = rally.freshCtx(cfg.camera);
+  let t = 1;
+  const keyOf = { A: cfg.A, B: cfg.B };
+  const farSide = (team) => ['far', 'left'].includes(rally.sideOf(ctx, team));
+  // Near team (or the right-hand team on side film) has y < 0 in the world.
+  const world = (team, [x, y]) => (farSide(team) ? [9 - x, -y] : [x, y]);
+  const rotOf = (team) => (team === 'A' ? ctx.rotA : ctx.rotB);
+  const k = (team, role) => team + '|' + role;
+  const last = (id) => { const a = tracks[id]; return a[a.length - 1]; };
+  function to(team, role, p, t1, dur) {
+    const id = k(team, role);
+    const w = world(team, p);
+    if (!tracks[id]) { tracks[id] = [{ t: 0, x: w[0], y: w[1] }]; return; }
+    const prev = last(id);
+    const t0 = Math.max(prev.t, t1 - dur);
+    if (t1 <= prev.t + 0.02) return;
+    if (t0 > prev.t) tracks[id].push({ t: t0, x: prev.x, y: prev.y });
+    tracks[id].push({ t: t1, x: w[0], y: w[1] });
+  }
+  const onCourt = (team) => ORDER.map((r) => (r.startsWith('MB') && !isFront(r, rotOf(team)) ? 'L' : r));
+  const hidden = []; // who is off court, by time
+  function base(team, t1, dur, serving) {
+    const rot = rotOf(team);
+    for (const role of ORDER) {
+      const f = isFront(role, rot);
+      let p;
+      if (role.startsWith('OH')) p = f ? [1.6, -2.2] : [4.6, -7.6];
+      else if (role.startsWith('MB')) p = f ? [4.5, -1.6] : [1.8, -6.2];
+      else p = f ? [7.4, -2] : [7.4, -6];
+      const who = role.startsWith('MB') && !f ? 'L' : role;
+      if (serving && zoneOf(role, rot) === 1) p = [7.6, -9.8];
+      to(team, who, [near(p[0], 0.15), near(p[1], 0.15)], t1, dur);
+    }
+  }
+  const fly = (t0, t1, p0, p1, h) => ball.push({ t0, t1, p0, p1, h });
+  const at = (team, p, z) => [...world(team, p), z];
+
+  while (wins.A < 2 && wins.B < 2 && ctx.set <= cfg.sets) {
+    if (!ctx.serve) { ctx.serve = ctx.set % 2 ? 'B' : 'A'; ctx.rotA = cfg.start[0]; ctx.rotB = cfg.start[1]; }
+    const S = ctx.serve;
+    const R = rally.other(S);
+    bug.push({ t: t - 0.4, a: ctx.a, b: ctx.b, set: ctx.set, serve: S, wins: { ...wins } });
+    hidden.push({ t: t - 0.4, A: onCourt('A'), B: onCourt('B') });
+    base(S, t + 0.8, 1.0, true); base(R, t + 0.8, 1.0, false);
+    const ts = t + 1.3;
+    const from = [7.6, -9.4];
+    fly(t - 0.4, ts, at(S, from, 1.1), at(S, from, 2.4), 0.5);
+    let winner = null;
+    const roll = rnd();
+    let P = [clamp(near(4.6, 1.8), 1, 8), clamp(near(-6.6, 0.8), -8.4, -4.5)];
+    let tb = ts + 1.05;
+    if (roll < 0.08) { // serve error
+      fly(ts, tb, at(S, from, 2.4), at(S, [near(5, 2), 9.9], 0.1), 1.1); winner = R;
+    } else {
+      fly(ts, tb, at(S, from, 2.4), at(R, P, roll < 0.13 ? 0.1 : 0.8), 1.2);
+      if (roll < 0.13) winner = S;
+    }
+    // server joins the defence
+    base(S, ts + 1.1, 1.0, false);
+    let T = R;
+    let transition = false;
+    while (!winner) {
+      const key = keyOf[T];
+      const rot = rotOf(T);
+      const target = 25;
+      const [own, opp] = T === 'A' ? [ctx.a, ctx.b] : [ctx.b, ctx.a];
+      const hi = Math.max(own, opp);
+      const deciding = ctx.set === cfg.bestOf;
+      const stage = hi >= (deciding ? 10 : 20) ? 'late' : hi >= (deciding ? 5 : 10) ? 'middle' : 'early';
+      const q = +choose(transition ? { 3: 26, 2: 38, 1: 28, 0: 8 } : { 3: 42, 2: 33, 1: 19, 0: 6 });
+      // nearest back-row player passes or digs
+      const digger = ['L', 'OH1', 'OH2', 'OPP', 'S'].filter((r) => (r === 'L' ? onCourt(T).includes('L') : !isFront(r, rot)) && !(r === 'S'))
+        .map((r) => { const w = world(T, P); const c = last(k(T, r)) || { x: 0, y: 0 }; return [r, Math.hypot(c.x - w[0], c.y - w[1])]; }).sort((a, b) => a[1] - b[1])[0][0];
+      to(T, digger, [P[0], P[1] - 0.2], tb, 0.55);
+      const sp = q === 3 ? [near(6, 0.35), -clamp(near(0.9, 0.2), 0.5, 1.4)] : q === 2 ? [near(5.2, 0.9), -clamp(near(2.1, 0.5), 1.2, 3.2)] : q === 1 ? [near(4.4, 1.4), -clamp(near(4, 0.6), 3, 5.4)] : [near(4, 1.8), -clamp(near(5.6, 0.8), 4, 7)];
+      sp[0] = clamp(sp[0], 1.2, 8);
+      const tp = tb + (q >= 2 ? 1.1 : 1.35);
+      fly(tb, tp, at(T, P, 0.8), at(T, sp, 2.1), 1.9);
+      to(T, 'S', [sp[0] + 0.15, sp[1] - 0.15], tp, 1.0);
+      const [role, type] = chooseSet(key, rot, q, stage).split('|');
+      const run = runFor(key, role, type, sp);
+      const c = run[run.length - 1];
+      const flight = { 4: 1.25, Go: 0.8, 1: 0.35, 31: 0.45, Slide: 0.62, Pipe: 0.8, D: 0.85, 5: 1.1, Dump: 0.08, Other: 1.2 }[type];
+      const tc = tp + flight;
+      const shot = chooseShot(key, role, type, q, stage);
+      const result = chooseResult(key, role, type, shot, q, stage);
+      const land = landFor(c, shot, result);
+      fly(tp, tc, at(T, sp, 2.1), at(T, c, 2.85), { 4: 2.3, Go: 0.9, 1: 0.15, 31: 0.2, Slide: 0.4, Pipe: 0.8, D: 0.8, 5: 1.9, Dump: 0, Other: 1.7 }[type]);
+
+      // the attacker runs the traced route
+      if (type !== 'Dump') {
+        to(T, role, run[0], tc - 1.15, 0.9);
+        const pts = geo.resample(run, 7);
+        const t0 = Math.max(last(k(T, role)).t, tc - 1.15);
+        pts.slice(1).forEach((p, i) => { const u = (i + 1) / 6; const w = world(T, p); tracks[k(T, role)].push({ t: t0 + (tc - t0) * Math.pow(u, 0.8), x: w[0], y: w[1], run: true }); });
+      }
+      jumps.push({ id: k(T, role), t: tc, arm: true });
+      // a middle not getting the ball still fakes in system
+      const D = rally.other(T);
+      const mirror = 9 - c[0];
+      const fr = ORDER.filter((r) => isFront(r, rotOf(D))).map((r) => { const w = last(k(D, r)); return [r, farSide(D) ? 9 - w.x : w.x]; }).sort((a, b) => Math.abs(a[1] - mirror) - Math.abs(b[1] - mirror));
+      fr.slice(0, type === '1' || type === '31' ? 1 : 2).forEach(([r], i) => { to(D, r, [clamp(mirror + (i ? (mirror < 4.5 ? 0.75 : -0.75) : 0), 0.3, 8.7), -0.45], tc - 0.1, 0.8); jumps.push({ id: k(D, r), t: tc + 0.05, arm: true }); });
+
+      const noisy = (p) => [Math.round(near(p[0], 0.06) * 100) / 100, Math.round(near(p[1], 0.06) * 100) / 100];
+      if (cfg.focus === 'both' || cfg.focus === T) {
+        const player = TEAMS[key].six[role];
+        const a = {
+          id: `${cfg.id}-a${String(attacks.length + 1).padStart(3, '0')}`, matchId: cfg.id, videoId: cfg.id + '-v1', fileIx: 0, t: Math.round(tc * 100) / 100,
+          team: T, set: ctx.set, scoreA: ctx.a, scoreB: ctx.b, rotA: ctx.rotA, rotB: ctx.rotB, rot, serve: S, from: rally.sideOf(ctx, T),
+          num: player.num, pos: player.pos, pass: q, setter: rally.setterRow(rot), type, shot, result, path: run.map(noisy), land: noisy(land),
+        };
+        attacks.push(a);
+      }
+      const soft = shot === 'tip' ? [0.85, 0.7] : shot === 'roll' ? [0.85, 0.9] : [0.45, 0];
+      let tl;
+      if (result === 'blocked') { fly(tc, tc + 0.08, at(T, c, 2.85), at(T, [c[0], -0.1], 2.8), 0); tl = tc + 0.42; fly(tc + 0.08, tl, at(T, [c[0], -0.1], 2.8), at(T, land, 0.1), 0); }
+      else if (land[1] < 0) { tl = tc + 0.6; fly(tc, tc + 0.12, at(T, c, 2.85), at(T, [land[0], -0.1], 1.9), 0); fly(tc + 0.12, tl, at(T, [land[0], -0.1], 1.9), at(T, land, 0.1), 0); }
+      else if (shot === 'tool') { fly(tc, tc + 0.1, at(T, c, 2.85), at(T, [c[0], 0.2], 2.8), 0); tl = tc + 0.75; fly(tc + 0.1, tl, at(T, [c[0], 0.2], 2.8), at(T, land, 0.1), 0.4); }
+      else { tl = tc + soft[0]; fly(tc, tl, at(T, c, 2.85), at(T, land, result === 'dug' ? 0.7 : 0.1), soft[1]); }
+
+      if (result === 'dug') {
+        base(T, tl + 0.7, 0.7, false);
+        T = D; transition = true; tb = tl; P = [9 - land[0], -land[1]];
+        continue;
+      }
+      winner = result === 'kill' ? T : D;
+      const end = at(T, land, 0.1);
+      const dir = land[1] < 0 ? [0, 0.4 * (farSide(T) ? 1 : -1)] : [(rnd() - 0.5) * 2, 2.5 * (farSide(T) ? -1 : 1)];
+      fly(tl, tl + 0.7, end, [end[0] + dir[0], end[1] + dir[1], 0.1], result === 'kill' ? 1 : 0.35);
+      tb = tl;
+    }
+    t = tb + 1.6;
+    ctx = rally.point(ctx, winner);
+    if (rally.setIsOver(ctx, cfg.bestOf)) {
+      wins[ctx.a > ctx.b ? 'A' : 'B']++;
+      bug.push({ t: t - 1, a: ctx.a, b: ctx.b, set: ctx.set, serve: null, wins: { ...wins } });
+      if (wins.A < 2 && wins.B < 2 && ctx.set < cfg.sets) {
+        t += 1.2;
+        ctx = rally.nextSet(ctx);
+        for (const id of Object.keys(tracks)) { const p = last(id); const n = Math.max(p.t + 0.01, t - 1); tracks[id].push({ t: n, x: p.x, y: p.y }, { t: n + 0.01, x: 9 - p.x, y: -p.y }); }
+      } else break;
+    }
+  }
+  return { tracks, jumps, ball, bug, attacks, hidden, duration: t + 0.5, ctx };
+}
+
+/* ---------- renderer ---------- */
+const [W, H, FPS] = [768, 432, 25];
+async function render(cfg, sim, file) {
+  const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
+  GlobalFonts.registerFromPath(path.join(__dirname, '../fonts/fira-sans-extra-condensed-latin-800-normal.woff2'), 'Fira');
+  const cv = createCanvas(W, H);
+  const g = cv.getContext('2d');
+  const cam = cfg.camera === 'side' ? { p: [-8.6, 0.5, 9], l: [4.3, 0, 0.5], f: 0.98 } : { p: [4.5, -17.4, 9.4], l: [4.5, -0.7, 0.4], f: 1.5 };
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a) => { const n = Math.hypot(...a); return a.map((v) => v / n); };
+  const F = unit(sub(cam.l, cam.p));
+  const Rt = unit(cross(F, [0, 0, 1]));
+  const U = cross(Rt, F);
+  const proj = (x, y, z = 0) => { const d = sub([x, y, z], cam.p); const dz = Math.max(0.3, dot(d, F)); const s = (cam.f * H) / dz; return [W / 2 + dot(d, Rt) * s, (H - 34) / 2 - dot(d, U) * s, s, dz]; };
+  const poly = (pts, fill, stroke, w) => { g.beginPath(); pts.forEach((p, i) => { const q = proj(...p); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); if (fill) { g.closePath(); g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } };
+
+  function scenery() {
+    g.fillStyle = '#1d2c36'; g.fillRect(0, 0, W, H);
+    poly([[-7, -14, 0], [16, -14, 0], [16, 15, 0], [-7, 15, 0]], '#34576b');
+    poly([[0, -9, 0], [9, -9, 0], [9, 9, 0], [0, 9, 0]], '#c98654');
+    for (const y of [-9, -3, 3, 9]) poly([[0, y, 0], [9, y, 0]], null, '#f7f1e8', 2);
+    for (const x of [0, 9]) poly([[x, -9, 0], [x, 9, 0]], null, '#f7f1e8', 2);
+    poly([[0, 0, 0], [9, 0, 0]], null, '#f7f1e8', 2);
+  }
+  function net() {
+    poly([[-0.4, 0, 1.24], [9.4, 0, 1.24], [9.4, 0, 2.24], [-0.4, 0, 2.24]], 'rgba(20,24,28,.22)');
+    for (let x = 0; x <= 9; x += 0.75) poly([[x, 0, 1.24], [x, 0, 2.24]], null, 'rgba(240,240,240,.22)', 0.8);
+    poly([[-0.4, 0, 2.24], [9.4, 0, 2.24]], null, '#f7f7f5', 3);
+    for (const x of [-0.6, 9.6]) poly([[x, 0, 0], [x, 0, 2.4]], null, '#c9ced3', 3);
+    for (const x of [0, 9]) poly([[x, 0, 1.24], [x, 0, 3.0]], null, '#e2442f', 1.6);
+  }
+
+  const bg = createCanvas(W, H);
+  scenery();
+  bg.getContext('2d').drawImage(cv, 0, 0);
+
+  const cursor = {};
+  function posAt(id, t) {
+    const a = sim.tracks[id];
+    let i = cursor[id] || 0;
+    while (i < a.length - 1 && a[i + 1].t <= t) i++;
+    cursor[id] = i;
+    const p = a[i]; const n = a[i + 1];
+    if (!n) return [p.x, p.y];
+    let u = clamp((t - p.t) / (n.t - p.t || 1), 0, 1);
+    if (!n.run) u = u * u * (3 - 2 * u);
+    return [p.x + (n.x - p.x) * u, p.y + (n.y - p.y) * u];
+  }
+  const jumpsBy = {};
+  for (const j of sim.jumps) (jumpsBy[j.id] = jumpsBy[j.id] || []).push(j);
+  const at = (list, t, c) => { let i = cursor[c] || 0; while (i < list.length - 1 && (list[i + 1].t ?? list[i + 1].t0) <= t) i++; cursor[c] = i; return list[i]; };
+
+  function person(o, t) {
+    const [x, y] = posAt(o.id, t);
+    const j = (jumpsBy[o.id] || []).find((v) => Math.abs(v.t - t) < 0.34);
+    const lift = j ? 0.62 * (1 - ((t - j.t) / 0.34) ** 2) : 0;
+    const [sx, sy, s] = proj(x, y, 0);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(sx, sy, s * 0.32, s * 0.12, 0, 0, 7); g.fill();
+    const foot = proj(x, y, lift); const hip = proj(x, y, lift + 0.85); const neck = proj(x, y, lift + 1.45); const top = proj(x, y, lift + 1.68);
+    g.lineCap = 'round';
+    g.strokeStyle = '#1b1d20'; g.lineWidth = s * 0.13;
+    for (const d of [-0.11, 0.11]) { g.beginPath(); g.moveTo(foot[0] + d * s, foot[1]); g.lineTo(hip[0] + d * 0.6 * s, hip[1]); g.stroke(); }
+    if (j && Math.abs(t - j.t) < 0.3) { g.strokeStyle = '#d9a98a'; g.lineWidth = s * 0.09; for (const d of [-0.2, 0.2]) { const h = proj(x, y, lift + 2.1); g.beginPath(); g.moveTo(neck[0] + d * s, neck[1]); g.lineTo(h[0] + d * 0.9 * s, h[1]); g.stroke(); } }
+    g.strokeStyle = o.color; g.lineWidth = s * 0.4; g.beginPath(); g.moveTo(hip[0], hip[1]); g.lineTo(neck[0], neck[1] + s * 0.12); g.stroke();
+    g.fillStyle = '#d9a98a'; g.beginPath(); g.arc(top[0], top[1], s * 0.13, 0, 7); g.fill();
+    g.fillStyle = '#3a2a22'; g.beginPath(); g.arc(top[0], top[1] - s * 0.03, s * 0.13, Math.PI, 0); g.fill();
+    g.fillStyle = o.ink; g.font = `800 ${Math.max(9, s * 0.36)}px Fira`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(o.num, hip[0], (hip[1] + neck[1]) / 2 + s * 0.05);
+  }
+  function ballAt(t) {
+    const b = at(sim.ball, t, 'ball');
+    if (t > b.t1 + 0.3) return null;
+    const u = clamp((t - b.t0) / (b.t1 - b.t0), 0, 1);
+    return [0, 1, 2].map((i) => b.p0[i] + (b.p1[i] - b.p0[i]) * u + (i === 2 ? 4 * b.h * u * (1 - u) : 0));
+  }
+  function drawBall(p) {
+    const sh = proj(p[0], p[1], 0); g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(sh[0], sh[1], sh[2] * 0.13, sh[2] * 0.05, 0, 0, 7); g.fill();
+    const q = proj(...p); const r = Math.max(3.4, q[2] * 0.135);
+    g.fillStyle = '#ffe14d'; g.beginPath(); g.arc(q[0], q[1], r, 0, 7); g.fill(); g.strokeStyle = '#2458a6'; g.lineWidth = 1.2; g.stroke();
+  }
+  function scorebug(t) {
+    const s = at(sim.bug, t, 'bug');
+    g.fillStyle = '#131211'; g.fillRect(0, H - 34, W, 34);
+    g.textBaseline = 'middle'; g.font = '800 19px Fira'; const y = H - 16;
+    const [a, b] = [TEAMS[cfg.A], TEAMS[cfg.B]];
+    let x = 16;
+    for (const [T, team, n] of [['A', a, s.a], ['B', b, s.b]]) {
+      g.fillStyle = team.color; g.fillRect(x, H - 25, 5, 17); x += 11;
+      g.textAlign = 'left'; g.fillStyle = '#f4f1ee'; g.fillText(team.name.toUpperCase(), x, y); x += g.measureText(team.name.toUpperCase()).width + 8;
+      if (s.serve === T) { g.fillStyle = '#ffe14d'; g.beginPath(); g.arc(x + 2, y - 1, 3.5, 0, 7); g.fill(); } x += 12;
+      g.fillStyle = '#fff'; g.fillText(String(n), x, y); x += 40;
+    }
+    g.fillStyle = '#c9c3bd'; g.fillText('SET ' + s.set, x + 4, y);
+    g.textAlign = 'right'; g.fillStyle = '#ff8a5c'; g.fillText('SAMPLE ANIMATION', W - 16, y);
+  }
+
+  const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', '-',
+    '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-crf', '46', '-b:v', '0', '-g', '125', '-row-mt', '1', '-tile-columns', '1', '-cpu-used', '3', '-deadline', 'good', '-cues_to_front', '1', file], { stdio: ['pipe', 'inherit', 'inherit'] });
+  const done = new Promise((ok, no) => ff.on('close', (c) => (c ? no(new Error('ffmpeg ' + c)) : ok())));
+  // SAMPLE_SECONDS renders only the start, for checking the picture.
+  const frames = Math.ceil(Math.min(sim.duration, Number(process.env.SAMPLE_SECONDS) || Infinity) * FPS);
+  for (let i = 0; i < frames; i++) {
+    const t = i / FPS;
+    g.drawImage(bg, 0, 0);
+    const on = at(sim.hidden, t, 'hidden');
+    const people = ['A', 'B'].flatMap((T) => on[T].map((role) => { const team = TEAMS[cfg[T]]; const lib = role === 'L'; return { id: T + '|' + role, num: team.six[role].num, color: lib ? team.libero : team.color, ink: lib ? '#1b1d20' : '#fff' }; }))
+      .filter((o) => sim.tracks[o.id]).map((o) => { const [x, y] = posAt(o.id, t); return { ...o, d: proj(x, y)[3], y }; }).sort((a, b) => b.d - a.d);
+    const b = ballAt(t);
+    if (cfg.camera === 'side') { net(); people.forEach((o) => person(o, t)); if (b) drawBall(b); }
+    else {
+      people.filter((o) => o.y >= 0).forEach((o) => person(o, t)); if (b && b[1] >= 0) drawBall(b);
+      net();
+      people.filter((o) => o.y < 0).forEach((o) => person(o, t)); if (b && b[1] < 0) drawBall(b);
+    }
+    scorebug(t);
+    const px = g.getImageData(0, 0, W, H).data;
+    if (!ff.stdin.write(Buffer.from(px.buffer, px.byteOffset, px.byteLength))) await new Promise((ok) => ff.stdin.once('drain', ok));
+    if (i % 5000 === 0) console.log(path.basename(file), `${i}/${frames}`);
+  }
+  ff.stdin.end();
+  await done;
+}
+
+(async () => {
+  const cfgs = [
+    { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm' },
+    { id: 'sample-m2', A: 'foothill', B: 'copper', camera: 'side', focus: 'B', bestOf: 3, sets: 2, start: [4, 1], date: '2026-10-24', file: 'foothill-copper-valley.webm' },
+  ];
+  const ws = 'sample-ws';
+  const out = { workspace: { id: ws, name: 'Ridgeline (sample)' }, teams: Object.values(TEAMS).map((t) => ({ id: t.id, wsId: ws, name: t.name, roster: Object.values(t.six).sort((a, b) => a.num - b.num) })), matches: [], attacks: [] };
+  const jobs = [];
+  for (const c of cfgs) {
+    const sim = simulate(c);
+    const [A, B] = [TEAMS[c.A], TEAMS[c.B]];
+    out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file }] });
+    out.attacks.push(...sim.attacks);
+    console.log(c.id, 'attacks', sim.attacks.length, 'minutes', (sim.duration / 60).toFixed(1), 'sets', sim.bug.filter((b) => !b.serve).map((b) => `${b.a}-${b.b}`).join(' '));
+    jobs.push([c, sim]);
+  }
+  if (process.env.SAMPLE_CHECK) return console.log('CHECK' + JSON.stringify(out));
+  fs.writeFileSync(path.join(OUT, 'sample-data.js'), '/* Generated by tools/make-sample.cjs. Invented teams, players and results. */\nVB.SAMPLE = ' + JSON.stringify(out) + ';\n');
+  if (!process.argv.includes('--data-only')) await Promise.all(jobs.map(([c, sim]) => render(c, sim, path.join(OUT, c.file))));
+})();

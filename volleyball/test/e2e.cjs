@@ -1,0 +1,218 @@
+/*
+ * Drives the real app in Chromium from file://, the way a coach opens it.
+ *   node volleyball/test/e2e.cjs path/to/any-video.webm [screenshot-folder]
+ * Needs Playwright. The video must be 60 seconds or longer.
+ */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
+
+const [, , VIDEO, SHOTS] = process.argv;
+const URL_ = 'file://' + path.join(__dirname, '../index.html');
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sideout-'));
+const errors = [];
+const ok = (m) => console.log('ok  ' + m);
+
+(async () => {
+  let ctx = await chromium.launchPersistentContext(profile, { viewport: { width: 1280, height: 800 } });
+  // Headless Chromium cannot show the native picker, so use the plain file input path.
+  await ctx.addInitScript(() => { delete window.showOpenFilePicker; Object.getPrototypeOf(window).showOpenFilePicker = undefined; });
+  let p = ctx.pages()[0];
+  const watch = (pg) => { pg.on('pageerror', (e) => errors.push(e.message)); pg.on('console', (m) => m.type() === 'error' && errors.push(m.text())); };
+  watch(p);
+  const shot = (name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + '.png') });
+  const go = async (h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(250); };
+  const time = () => p.evaluate(() => document.querySelector('.watch video, .room video').currentTime);
+
+  /* Sample data, reports and clips */
+  await p.goto(URL_);
+  await p.waitForSelector('.match');
+  assert.equal(await p.locator('.match').count(), 2);
+  await go('#/tendencies');
+  const row = p.locator('.cut', { hasText: 'Rotation' }).first().locator('tbody tr').first();
+  const want = Number(await row.locator('td').first().textContent());
+  await row.locator('th').click();
+  await p.waitForSelector('.watch[open]');
+  assert.equal(await p.locator('.cliplist li').count(), want);
+  await p.waitForFunction(() => { const v = document.querySelector('.watch video'); return !v.paused && v.currentTime > 0.5; });
+  const first = await p.evaluate(() => { const r = VB.app.rows().filter((x) => x.rot === 1).sort(VB.stats.order)[0]; return { t: r.a.t, src: r.m.videos[0].src }; });
+  assert.ok((await p.evaluate(() => document.querySelector('.watch video').src)).endsWith(first.src));
+  const t1 = await time();
+  assert.ok(t1 >= first.t - 3.1 && t1 <= first.t + 1.7, `clip at ${t1}, contact at ${first.t}`);
+  ok(`a rotation row plays its ${want} clips, starting at the right moment`);
+  await p.waitForFunction(() => document.querySelectorAll('.cliplist li')[1].classList.contains('on'), null, { timeout: 15000 });
+  ok('play through moves to the next clip by itself');
+  await shot('watch');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('.watch').count(), 0);
+
+  await go('#/attackers/7');
+  await p.locator('.maps .route').nth(5).focus();
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('.watch[open]');
+  assert.equal(await p.locator('.cliplist li').count(), 1);
+  await p.keyboard.press('Escape');
+  await p.locator('.maps .hz-cell.clickable').first().click();
+  assert.ok(await p.locator('.cliplist li').count() > 0);
+  await p.keyboard.press('Escape');
+  ok('routes and hit chart zones open their clips');
+
+  /* Every number on screen agrees with a recount from the raw tags */
+  const check = await p.evaluate(() => {
+    const raw = VB.SAMPLE.attacks.filter((a) => a.num === '7' && a.team === 'B');
+    const k = raw.filter((a) => a.result === 'kill').length;
+    const e = raw.filter((a) => a.result === 'error' || a.result === 'blocked').length;
+    return { eff: ((k - e) / raw.length).toFixed(3).replace(/^0/, ''), shown: document.querySelectorAll('.kpi strong')[1].textContent };
+  });
+  assert.equal(check.shown, check.eff);
+  ok(`efficiency shown (${check.shown}) matches a recount`);
+
+  /* A new team and match with the coach's own video */
+  await p.locator('.topbar .btn').click();
+  await p.locator('.menu button', { hasText: 'Add a team' }).click();
+  await p.locator('.dialog input').fill('Northside 15U');
+  await p.locator('.dialog-foot .primary').click();
+  await p.locator('.blank-state .btn').click();
+  await p.locator('.dialog input').nth(1).fill('Lakeview');
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.filelist .btn').click()]);
+  await chooser.setFiles(VIDEO);
+  await p.waitForFunction(() => document.querySelector('.filelist span').textContent.includes('.'));
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState >= 2);
+  ok('own video loads into a new match');
+
+  const key = async (...ks) => { for (const k of ks) { await p.keyboard.press(k); await p.waitForTimeout(25); } };
+  const court = async (x, y) => {
+    const q = await p.evaluate(([a, b]) => {
+      const svg = document.querySelector('.trace'); const from = document.querySelector('.ctx-row:last-child .segmented:last-child .on').textContent;
+      const s = VB.geo.toScreen(VB.geo.DIR[from.toLowerCase()], [a, b]); const box = svg.getBoundingClientRect();
+      const c = [[-1.8, -9.2], [10.8, 10.7]].map((v) => VB.geo.toScreen(VB.geo.DIR[from.toLowerCase()], v));
+      const [L, T] = [Math.min(c[0][0], c[1][0]), Math.min(c[0][1], c[1][1])]; const W = Math.abs(c[0][0] - c[1][0]);
+      return [box.left + ((s[0] - L) / W) * box.width, box.top + ((s[1] - T) / W) * box.width];
+    }, [x, y]);
+    return q;
+  };
+  const click = async (x, y) => { const q = await court(x, y); await p.mouse.click(q[0], q[1]); await p.waitForTimeout(25); };
+  const saved = () => p.evaluate(() => { const id = location.hash.split('/')[2]; return VB.store.attacksOf(id); });
+  const live = () => p.evaluate(() => VB.store.data.matches.get(location.hash.split('/')[2]).ctx);
+
+  await p.evaluate(() => { document.querySelector('.room video').currentTime = 12; });
+  await p.waitForTimeout(200);
+  await p.locator('.score-name').nth(1).click(); // Lakeview serves first
+  await key('n', '3', '1', '2', 'o', 'g'); // 3 pass, #12 (new, so asks position), OH, Go
+  await click(-0.4, -4); await click(1, -0.8);
+  await shot('tagging');
+  await click(1, 7);
+  await key('l', 'k');
+  let list = await saved();
+  assert.equal(list.length, 1);
+  const a = list[0];
+  assert.deepEqual([a.t, a.team, a.pass, a.num, a.pos, a.type, a.shot, a.result, a.setter, a.from], [12, 'A', 3, '12', 'OH', 'Go', 'line', 'kill', 'B', 'near']);
+  assert.ok(Math.hypot(a.path[0][0] + 0.4, a.path[0][1] + 4) < 0.1 && Math.hypot(a.land[0] - 1, a.land[1] - 7) < 0.1, JSON.stringify([a.path, a.land]));
+  let c = await live();
+  assert.deepEqual([c.a, c.b, c.serve, c.rotA, c.team], [1, 0, 'A', 6, 'B']);
+  ok('one attack tagged with 9 keys and 3 clicks; score, serve and rotation moved on');
+
+  // Far side attack, with the run drawn as one drag.
+  await key('ArrowRight', 'ArrowRight', 'n', '1', '7', 'Enter', 'm', 's');
+  const run = [[4, -3.3], [5.8, -2.9], [7.4, -2], [8.3, -0.8]];
+  const pts = []; for (const q of run) pts.push(await court(...q));
+  await p.mouse.move(...pts[0]); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...q, { steps: 8 }); await p.mouse.up();
+  await click(8, 7);
+  await key('l', 'd');
+  list = await saved();
+  assert.deepEqual([list[1].team, list[1].from, list[1].type, list[1].result], ['B', 'far', 'Slide', 'dug']);
+  assert.ok(list[1].path.length >= 3 && Math.hypot(list[1].path[0][0] - 4, list[1].path[0][1] + 3.3) < 0.15 && Math.hypot(list[1].path.at(-1)[0] - 8.3, list[1].path.at(-1)[1] + 0.8) < 0.15, JSON.stringify(list[1].path));
+  c = await live();
+  assert.deepEqual([c.a, c.b, c.team], [1, 0, 'A']);
+  ok('a dragged run from the far side is stored the right way round');
+
+  await key('q', 'w'); c = await live();
+  assert.deepEqual([c.a, c.b, c.serve, c.rotB], [2, 1, 'B', 6]);
+  await key('n', '2', '1', '2', '4', 'Enter', 'c', 'b');
+  assert.equal((await saved()).length, 3);
+  await key('z');
+  assert.equal((await saved()).length, 2);
+  c = await live(); assert.deepEqual([c.a, c.b], [2, 1]);
+  ok('points without an attack, skipping the trace, and undo');
+
+  // Edit a saved tag, then fill a gap between two attacks.
+  await p.locator('.room-table tbody tr').first().click();
+  await p.locator('.chip', { hasText: 'Cross' }).click();
+  assert.equal((await saved())[0].shot, 'cross');
+  await key('Escape');
+  await p.evaluate(() => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = 13; });
+  await p.waitForTimeout(200);
+  await key('n', '0');
+  const mid = await p.evaluate(() => [...document.querySelectorAll('.score output')].map((x) => x.textContent));
+  assert.deepEqual(mid, ['1', '0']);
+  await key('Escape');
+  c = await live(); assert.deepEqual([c.a, c.b], [2, 1]);
+  ok('editing works, and a gap picks up the score from that moment');
+  await shot('room-own');
+
+  /* Reopen the browser: tags stay, video asks to be found */
+  const hash = await p.evaluate(() => location.hash);
+  await ctx.close();
+  ctx = await chromium.launchPersistentContext(profile, { viewport: { width: 1280, height: 800 } });
+  await ctx.addInitScript(() => { Object.getPrototypeOf(window).showOpenFilePicker = undefined; delete window.showOpenFilePicker; });
+  p = ctx.pages()[0]; watch(p);
+  await p.goto(URL_ + hash);
+  await p.waitForSelector('.cover:not([hidden])');
+  assert.equal((await saved()).length, 2);
+  await shot('relink');
+  const [again] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.cover .btn').click()]);
+  await again.setFiles(VIDEO);
+  await p.waitForFunction(() => document.querySelector('.room video').readyState >= 2 && document.querySelector('.cover').hidden);
+  ok('tags survive a restart and the video relinks');
+
+  /* Backup, wipe, restore */
+  const n = await p.evaluate(async () => {
+    const json = JSON.stringify(VB.store.backup());
+    const id = location.hash.split('/')[2];
+    await VB.store.deleteMatch(id);
+    const gone = VB.store.attacksOf(id).length;
+    await VB.store.restore(JSON.parse(json));
+    let bad = ''; try { await VB.store.restore({ hello: 1 }); } catch (e) { bad = e.message; }
+    return [gone, VB.store.attacksOf(id).length, bad];
+  });
+  assert.deepEqual(n, [0, 2, 'That file is not a Side Out backup.']);
+  ok('backup and restore');
+
+  /* Changing the opponent on one match must not rename that team in other film */
+  await p.evaluate(() => VB.app.setScope({ wsId: 'sample-ws', teamId: null, matchIds: null }));
+  await go('#/film');
+  await p.locator('.match', { hasText: 'Foothill' }).locator('.match-act button').click();
+  await p.locator('.menu button', { hasText: 'Match details' }).click();
+  await p.locator('.dialog input').nth(1).fill('Cedar Falls');
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForSelector('.dialog', { state: 'detached' });
+  assert.deepEqual((await p.locator('.match h2').allTextContents()).sort(), ['Foothill vs Cedar Falls', 'Ridgeline vs Copper Valley']);
+  assert.equal(await p.evaluate(() => VB.store.data.teams.get('sample-copper').name), 'Copper Valley');
+  ok('changing an opponent touches only that match');
+
+  /* One page on Letter and A4 */
+  await p.evaluate(() => VB.app.setScope({ wsId: 'sample-ws', teamId: null, matchIds: null }));
+  await go('#/report');
+  for (const team of await p.locator('.page-head select option').evaluateAll((o) => o.map((x) => x.value))) {
+    await p.locator('.page-head select').selectOption(team);
+    for (const format of ['Letter', 'A4']) {
+      const pdf = await p.pdf({ format, preferCSSPageSize: false, margin: { top: '.4in', bottom: '.4in', left: '.4in', right: '.4in' } });
+      const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+      assert.equal(pages, 1, `${team} on ${format}: ${pages} pages`);
+      if (SHOTS) fs.writeFileSync(path.join(SHOTS, `report-${team}-${format}.pdf`), pdf);
+    }
+    await p.emulateMedia({ media: 'print' });
+    const cut = await p.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollHeight - s.clientHeight; });
+    assert.ok(cut <= 0, `${team}: ${cut}px cut off`);
+    await p.emulateMedia({ media: null });
+  }
+  ok('every scouting report fits one page, Letter and A4');
+
+  assert.deepEqual(errors, []);
+  ok('no errors in the console');
+  await ctx.close();
+  fs.rmSync(profile, { recursive: true, force: true });
+})().catch((e) => { console.error('FAILED', e.message, errors); process.exit(1); });

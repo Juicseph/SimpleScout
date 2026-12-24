@@ -1,0 +1,89 @@
+/*
+ * Video files stay where they are on disk. In Chrome and Edge the app keeps a
+ * file handle so a match reopens with one click; other browsers have to be
+ * shown the file again each time the app is opened.
+ */
+(function () {
+  const VB = window.VB;
+  const live = new Map(); // videoId -> object URL for this session
+  const ACCEPT = 'video/*,.mp4,.mov,.m4v,.webm,.mkv';
+
+  async function pick(multiple = true) {
+    if (window.showOpenFilePicker) {
+      try {
+        const hs = await window.showOpenFilePicker({ multiple, types: [{ description: 'Video', accept: { 'video/*': ['.mp4', '.mov', '.m4v', '.webm', '.mkv'] } }] });
+        return Promise.all(hs.map(async (handle) => ({ file: await handle.getFile(), handle })));
+      } catch (e) {
+        if (e.name === 'AbortError') return [];
+        console.warn('File picker unavailable, using the basic one', e);
+      }
+    }
+    return (await VB.ui.pickFile(ACCEPT, multiple)).map((file) => ({ file }));
+  }
+
+  // Files from a drop, with handles where the browser offers them.
+  async function fromDrop(dt) {
+    const items = [...dt.items].filter((i) => i.kind === 'file');
+    const got = await Promise.all(items.map(async (i) => {
+      const file = i.getAsFile();
+      const hp = i.getAsFileSystemHandle ? i.getAsFileSystemHandle() : null;
+      let handle = null;
+      try { handle = await hp; } catch (e) { /* the file still works for this session */ }
+      return { file, handle };
+    }));
+    return got.filter((g) => g.file && (g.file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|mkv)$/i.test(g.file.name)));
+  }
+
+  async function attach(videoId, { file, handle }) {
+    if (live.has(videoId)) URL.revokeObjectURL(live.get(videoId));
+    live.set(videoId, URL.createObjectURL(file));
+    if (handle) {
+      try { await VB.store.putHandle(videoId, handle); } catch (e) { console.warn('Could not remember this file', e); }
+    }
+  }
+
+  const toVideo = (g) => ({ id: VB.store.uid(), name: g.file.name, size: g.file.size });
+
+  // -> { url } when playable now, or { need: 'permission' | 'file' }
+  async function source(video) {
+    if (video.src) return { url: video.src };
+    if (live.has(video.id)) return { url: live.get(video.id) };
+    const handle = await VB.store.getHandle(video.id).catch(() => null);
+    if (!handle) return { need: 'file' };
+    try {
+      if ((await handle.queryPermission({ mode: 'read' })) !== 'granted') return { need: 'permission' };
+      await attach(video.id, { file: await handle.getFile() });
+      return { url: live.get(video.id) };
+    } catch (e) {
+      return { need: 'file' }; // moved, renamed or deleted
+    }
+  }
+
+  // Must run inside a click. Reopens every video of the match it can.
+  async function reopen(match, video) {
+    const handle = await VB.store.getHandle(video.id).catch(() => null);
+    if (handle) {
+      try {
+        if ((await handle.requestPermission({ mode: 'read' })) === 'granted') {
+          await attach(video.id, { file: await handle.getFile() });
+          return true;
+        }
+      } catch (e) { /* fall through to picking it by hand */ }
+    }
+    const got = await pick(match.videos.length > 1);
+    if (!got.length) return false;
+    let hit = false;
+    for (const g of got) {
+      const v = match.videos.find((x) => x.name === g.file.name) || (got.length === 1 ? video : null);
+      if (!v) continue;
+      await attach(v.id, g);
+      v.name = g.file.name;
+      v.size = g.file.size;
+      hit = hit || v.id === video.id;
+    }
+    await VB.store.put('matches', match);
+    return hit;
+  }
+
+  VB.media = { pick, fromDrop, attach, toVideo, source, reopen, isLive: (v) => !!v.src || live.has(v.id) };
+})();

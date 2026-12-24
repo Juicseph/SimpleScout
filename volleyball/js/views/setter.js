@@ -1,0 +1,93 @@
+/* Setter distribution: who gets the ball, from where, and when. */
+(function () {
+  const VB = window.VB;
+  const { h, s, ui, store, court } = VB;
+  const S = VB.stats;
+  let by = 'num';
+
+  VB.views.setterRows = (rows) => [
+    ['', [['All sets', rows]]],
+    ['Pass', VB.PASSES.map((p) => [p.label + ' pass', rows.filter((r) => r.pass === p.id)])],
+    ['Rotation', [1, 6, 5, 4, 3, 2].map((n) => [`Rotation ${n}`, rows.filter((r) => r.rot === n)])],
+    ['Setter', [['Front row', rows.filter((r) => r.setter === 'F')], ['Back row', rows.filter((r) => r.setter === 'B')]]],
+    ['Score', [...S.STAGES.map((x) => [`${x.label} (${x.hint.toLowerCase()})`, rows.filter((r) => r.stage === x.id)]), ['Late and within 2', rows.filter((r) => r.stage === 'late' && Math.abs(r.margin) <= 2)], ['Behind by 3+', rows.filter((r) => r.margin <= -3)]]],
+  ];
+
+  VB.views.setter = function setter(root) {
+    const cfg = store.settings();
+    const all = VB.app.rows();
+    root.append(VB.app.scopeHead('Setter'));
+    if (!all.length) return root.append(VB.app.noData());
+    const team = VB.app.team();
+    // A setter's own attack is not a set to anyone, so it is left out of the shares.
+    const rows = all.filter((r) => r.type !== 'Dump');
+    const dumps = all.length - rows.length;
+    const play = (rs, t) => VB.watch(rs, `${team.name}: ${t}`);
+
+    const lanes = VB.LANES.map((l) => ({ ...l, rows: rows.filter((r) => r.lane === l.id) }));
+    const laned = lanes.reduce((n, l) => n + l.rows.length, 0) || 1;
+    const W = 640;
+    const strip = s('svg', { viewBox: `0 0 ${W} 190`, class: 'lanes', role: 'group', 'aria-label': 'Share of sets by lane' });
+    const top = Math.max(...lanes.map((l) => l.rows.length)) || 1;
+    strip.append(s('rect', { x: 0, y: 14, width: W, height: 176, class: 'ct-floor' }), s('line', { x1: 0, y1: 14, x2: W, y2: 14, class: 'ct-net' }), s('line', { x1: 0, y1: 108, x2: W, y2: 108, class: 'ct-line' }));
+    lanes.forEach((l, i) => {
+      const box = l.id === 'back' ? { x: 0, y: 109, w: W, h: 80 } : { x: (i * W) / 3, y: 16, w: W / 3, h: 91 };
+      const t = l.rows.length / top;
+      const q = S.summary(l.rows);
+      const bg = court.heat('share', t * 0.9);
+      const ink = court.inkOn(bg);
+      const g = s('g', { class: 'hz-cell' }, s('rect', { x: box.x + 1, y: box.y, width: box.w - 2, height: box.h, fill: bg, class: 'hz' }),
+        s('text', { x: box.x + box.w / 2, y: box.y + box.h / 2 + 4, 'font-size': 26, fill: ink, class: 'hz-num' }, S.pct(l.rows.length / laned)),
+        s('text', { x: box.x + box.w / 2, y: box.y + box.h / 2 + 24, fill: ink, class: 'hz-sub' }, `${l.rows.length} sets, ${S.pct(q.killPct)} kill${q.ta < cfg.minN ? ' (small sample)' : ''}`),
+        s('text', { x: box.x + 10, y: box.y + 18, fill: ink, class: 'hz-zone' }, l.label));
+      if (l.rows.length) ui.clickable(g, `${l.label}, ${l.rows.length} sets. Watch.`, () => play(l.rows, 'sets ' + l.label.toLowerCase()));
+      strip.append(g);
+    });
+
+    const keyOf = { num: (r) => r.num || null, type: (r) => r.type || null, lane: (r) => r.lane || null }[by];
+    const nameOf = { num: VB.app.who, type: (x) => x, lane: (x) => VB.label(VB.LANES, x) }[by];
+    let cols = S.mix(rows, keyOf);
+    if (by === 'lane') cols = VB.LANES.map((l) => cols.find((c) => c.id === l.id)).filter(Boolean);
+    const extra = cols.length > 9 ? cols.splice(8) : [];
+
+    const head = h('tr', {}, h('th'), h('th', { scope: 'col' }, 'Sets'), cols.map((c) => h('th', { scope: 'col', class: 'col-name' }, nameOf(c.id))), extra.length ? h('th', { scope: 'col', class: 'col-name' }, 'Others') : null);
+    const cell = (label, name, hit, n) => {
+      const share = n ? hit.length / n : 0;
+      const bg = court.heat('share', share / 0.7);
+      const td = h('td', { class: 'heat' }, h('span', { style: hit.length ? { background: bg, color: court.inkOn(bg) } : null }, hit.length ? (n >= cfg.minN ? S.pct(share) : String(hit.length)) : '·'));
+      if (!hit.length) return td;
+      const q = S.summary(hit);
+      ui.tip(td, () => [h('strong', {}, `${name}: ${hit.length} of ${n} (${S.pct(share)})`), h('div', {}, label), h('div', {}, `${q.k} kills, ${S.eff(q.eff)} efficiency`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+      return ui.clickable(td, `${label}, ${name}, ${hit.length} of ${n}. Watch.`, () => play(hit, `${label.toLowerCase()}, ${name}`));
+    };
+    const bodies = VB.views.setterRows(rows).map(([name, lines]) => h('tbody', {}, name ? h('tr', { class: 'rowhead' }, h('th', { colspan: cols.length + 3, scope: 'rowgroup' }, name)) : null,
+      lines.filter(([, rs]) => rs.length).map(([label, rs]) => {
+        const known = rs.filter((r) => keyOf(r) != null);
+        return h('tr', { class: known.length < cfg.minN ? 'small-n' : '' }, ui.clickable(h('th', { scope: 'row' }, label), `${label}. Watch ${rs.length}.`, () => play(rs, label.toLowerCase())), h('td', {}, String(known.length)),
+          cols.map((c) => cell(label, nameOf(c.id), known.filter((r) => keyOf(r) === c.id), known.length)),
+          extra.length ? cell(label, 'Others', known.filter((r) => extra.some((x) => x.id === keyOf(r))), known.length) : null);
+      })));
+
+    const back = S.goBack(rows);
+    const share = new Map(S.mix(rows, (r) => r.num || null).map((m) => [m.id, m.share]));
+    const repeat = [['kill', 'After a kill'], ['miss', 'After an error or block'], ['dug', 'After being dug']].filter(([k]) => back[k].length).map(([k, label]) => {
+      const list = back[k];
+      const same = list.filter((x) => x.same);
+      const usual = list.reduce((n, x) => n + (share.get(x.prev.num) || 0), 0) / list.length;
+      const el = h('div', { class: 'tell' }, h('b', {}, label), h('span', {}, ' same attacker next '), h('span', { class: 'tell-n' }, `${same.length} of ${list.length}`),
+        h('small', {}, `${S.pct(same.length / list.length)}, their usual share ${S.pct(usual)}`, list.length < cfg.minN ? h('em', { class: 'flag' }, 'small sample') : null));
+      return same.length ? ui.clickable(el, `${label}, same attacker next ${same.length} of ${list.length}. Watch.`, () => play(same.map((x) => x.cur), `${label.toLowerCase()}, back to the same attacker`)) : el;
+    });
+    const tells = S.setterTells(rows, VB.app.who).filter((t) => t.z >= 1.3);
+    const seen = new Set();
+    const top6 = tells.filter((t) => !seen.has(t.condId) && seen.add(t.condId)).slice(0, 6);
+
+    root.append(
+      h('p', { class: 'lede' }, `Where ${team.name}'s ${rows.length} sets went.${dumps ? ` ${dumps} setter attacks are left out.` : ''} Click anything to watch it.`),
+      h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', {}, h('h2', {}, 'Goes back to the same attacker?'), h('div', { class: 'tells one' }, repeat.length ? repeat : h('p', { class: 'muted' }, 'Needs a few attacks in a row from one set.')))),
+      top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
+      h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
+        h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),
+        h('p', { class: 'muted small' }, `Share of sets in each row. Rows with fewer than ${cfg.minN} sets are faded and show counts.`)));
+  };
+})();
