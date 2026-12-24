@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -311,6 +311,42 @@ test('a first-ball swing knows who passed the serve', () => {
   // The swing after the covered block (x0-7) and the answer from the other side (x3-5) are not first ball.
   assert.deepEqual([...touches.passers(PACK, LINKED)], [['x0-3', '9'], ['x3-3', '2']]);
   assert.equal(touches.passers(null, LINKED).size, 0);
+});
+
+test('a season marks a match only when luck does not explain it', () => {
+  const Q = VB.season;
+  const k = { ...Q.METRICS.find((q) => q.key === 'miss'), rows: (d) => d.rows, val: (v) => v };
+  const night = (yes, n) => ({ m: { id: `${yes}/${n}` }, rows: Array.from({ length: n }, (_, i) => (i < yes ? 1 : 0)) });
+  const even = Q.track(k, [night(10, 100), night(12, 100), night(8, 100), night(14, 100)], null, 10);
+  assert.deepEqual(even.list.map((x) => x.out), [0, 0, 0, 0]);
+  assert.ok(Math.abs(even.mean - 0.11) < 1e-9);
+  const bad = Q.track(k, [night(10, 100), night(10, 100), night(10, 100), night(35, 100)], null, 10);
+  assert.deepEqual(bad.list.map((x) => [x.out, x.good]), [[0, null], [0, null], [0, null], [1, false]]); // more misses is worse
+  // Few serves, or fewer than three matches: shown, never marked.
+  assert.equal(Q.track(k, [night(10, 100), night(10, 100), night(10, 100), night(5, 5)], null, 10).list[3].out, 0);
+  assert.equal(Q.track(k, [night(10, 100), night(50, 100)], null, 10).ranges, false);
+  // Gaps stay gaps.
+  assert.deepEqual(Q.track(k, [night(1, 20), night(0, 0), night(2, 20)], null, 10).list.map((x) => x.i), [0, 2]);
+  assert.equal(Q.track(k, [night(0, 0)], null, 10), null);
+});
+
+test('season numbers match the other pages', () => {
+  const m = VB.SAMPLE.matches[0];
+  const raw = VB.SAMPLE.attacks.filter((a) => a.matchId === m.id);
+  const rows = VB.stats.enrichAll(raw, m, VB.DEFAULT_SET_TYPES);
+  const d = VB.season.read(m, rows, VB.SAMPLE.rallies[m.id], raw, m.teamA);
+  const of = (key, num = null) => VB.season.track(VB.season.METRICS.find((q) => q.key === key), [d], num, 10);
+  const own = rows.filter((r) => r.teamId === m.teamA);
+  const P = VB.points.summary(d.points);
+  assert.ok(Math.abs(of('hit').mean - VB.stats.summary(own).eff) < 1e-9);
+  assert.ok(Math.abs(of('first').mean - VB.stats.summary(own.filter((r) => r.phase === 'first')).killPct) < 1e-9);
+  assert.ok(Math.abs(of('side').mean - P.sideOut) < 1e-9 && Math.abs(of('score').mean - P.scoring) < 1e-9);
+  assert.ok(Math.abs(of('pass').mean - VB.touches.passAvg(d.passes)) < 1e-9);
+  assert.ok(Math.abs(of('hit', own[0].num).mean - VB.stats.summary(own.filter((r) => r.num === own[0].num)).eff) < 1e-9);
+  // A match from .xml or tagged by hand has swings and nothing else.
+  const plain = VB.season.read(m, rows, null, raw, m.teamA);
+  assert.equal(VB.season.track(VB.season.METRICS[0], [plain], null, 10), null);
+  assert.equal(plain.sets, null);
 });
 
 test('the film clock knows which rally is on, and does not switch while one is ending', () => {

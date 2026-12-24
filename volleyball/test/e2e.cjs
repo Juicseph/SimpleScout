@@ -143,6 +143,21 @@ const ok = (m) => console.log('ok  ' + m);
   await p.keyboard.press('Escape');
   ok(`rotation report matches a recount (rotation 4 won ${rot[4].so} of ${rot[4].rec} receiving) and plays whole rallies`);
 
+  // Season: the dots and the table hold the same clips, and a player's name switches the charts to them.
+  await go('#/season');
+  assert.equal(await p.locator('.trend').count(), 8);
+  const swung = +(await p.locator('.season').first().locator('tbody tr', { hasText: 'Hitting' }).first().locator('td').nth(1).locator('small').textContent());
+  await p.locator('.trend-box', { hasText: 'Hitting' }).first().locator('.tr-dot').first().click();
+  await p.waitForSelector('.watch[open]');
+  assert.equal(await p.locator('.cliplist li').count(), swung);
+  await p.keyboard.press('Escape');
+  await shot('season');
+  const someone = (await p.locator('.season').last().locator('.linkbtn').first().textContent()).trim();
+  await p.locator('.season').last().locator('.linkbtn').first().click();
+  assert.equal(await p.locator('.sec-head h2').first().textContent(), someone);
+  assert.equal(await p.locator('.trend').count(), 7);
+  ok(`season page: ${swung} swings behind the hitting dot, and ${someone} has their own charts`);
+
   /* First ball by who passed, on a hitter's page */
   const split = await p.evaluate(() => {
     const id = VB.app.team().id;

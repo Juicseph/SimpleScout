@@ -595,3 +595,41 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .screens.beside > * { flex: none; }
   .screens.beside .pane3d { aspect-ratio: 4 / 3; border: 0; }
 }
+
+/* Season: one small chart per measure. */
+.moved { border-block: 1px solid var(--line); padding: 12px 0; margin-block: 4px 18px; }
+.moved ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.moved li { display: grid; grid-template-columns: minmax(170px, max-content) minmax(0, 1fr); gap: 2px 18px; padding: 4px 0; align-items: baseline; }
+.moved-hits { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+@media (max-width: 640px) { .moved li { grid-template-columns: minmax(0, 1fr); } }
+.moved .linkbtn { font-size: inherit; padding-left: 0; }
+.moved .muted { margin: 8px 0 0; font-size: 13px; max-width: 95ch; }
+.trends { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 22px 30px; }
+.trend-box { margin: 0; min-width: 0; }
+.trend-head { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+.trend-head strong { font: 800 20px/1 var(--head); }
+.trend-box .muted { font-size: 12.5px; margin: 1px 0 4px; }
+.trend { display: block; width: 100%; height: auto; }
+.tr-grid { stroke: var(--line); stroke-width: 1; }
+.tr-tick { font: 500 11px var(--body); fill: var(--soft); }
+.tr-tick.end { text-anchor: end; }
+.tr-tick.mid { text-anchor: middle; }
+.tr-range { fill: var(--soft); opacity: .2; }
+.tr-mean { stroke: var(--soft); stroke-width: 1; }
+.tr-line { stroke: var(--ink); stroke-width: 2; }
+.tr-hit { fill: transparent; }
+.tr-dot circle { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.tr-dot.few circle { fill: var(--paper); stroke: var(--soft); }
+.tr-dot.out circle { fill: var(--accent); }
+.tr-dot:hover circle, .tr-dot:focus-visible circle { stroke: var(--accent); }
+.tr-dot:focus-visible { outline: none; }
+.tr-val { font: 800 13px var(--head); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--paper); stroke-width: 3; }
+.season th:first-child { position: sticky; left: 0; background: var(--paper); z-index: 1; }
+.season td small { display: block; color: var(--soft); font-size: 11px; font-weight: 400; }
+.season td.few { color: #7a726b; }
+.season td.out { font-weight: 800; box-shadow: inset 0 -2px 0 var(--accent); }
+.season td.out small { color: var(--ink); font-weight: 600; }
+.season td.all { font-weight: 600; }
+.season tr.on th { box-shadow: inset 3px 0 0 var(--accent); }
+.mhead { display: block; white-space: nowrap; }
+.mhead small { display: block; margin-left: auto; font-weight: 400; max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
