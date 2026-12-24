@@ -43,16 +43,38 @@
   // A match packed with this copy of the app by tools/make-starter.cjs. It opens first, and is added only once: deleting it sticks.
   VB.views.addStarter = async () => {
     const s = VB.STARTER;
-    if (!s || store.kv.starter === s.match.key) return;
+    if (!s) return;
     let match = [...store.data.matches.values()].find((x) => x.source && x.source.key === s.match.key);
+    const seen = store.kv.starter === s.match.key;
+    if (seen && !match) return;
+    if (match && !store.ralliesOf(match.id)) await addRallies(match, s.match);
+    if (match) await paintTeams(match, s.colors);
+    if (seen) return;
     if (!match) {
       const own = [...store.data.workspaces.values()].find((w) => w.id !== VB.SAMPLE.workspace.id && w.name.toLowerCase() === s.home.toLowerCase());
       match = await save(s.match, null, { an: s.home, bn: s.away, date: s.match.date, camera: s.camera, side: s.side, wsId: own && own.id, wsName: s.home, got: [], perSet: false, ...defaults(s.match) });
     }
-    if (s.replay) { match.replay = s.replay; await store.put('matches', match); }
+    await paintTeams(match, s.colors);
     await store.setKV('starter', s.match.key);
     VB.app.setScope({ wsId: match.wsId, teamId: match.teamA, matchIds: null });
   };
+
+  // Kit colors for the 3D view, unless the coach has picked some.
+  async function paintTeams(match, colors) {
+    for (const [k, t] of [['A', match.teamA], ['B', match.teamB]]) {
+      const team = store.data.teams.get(t);
+      if (colors && colors[k] && !team.colors) { team.colors = colors[k]; await store.put('teams', team); }
+    }
+  }
+
+  // Touches for a match that was imported before the app kept them. The coach's attacks stay as they are.
+  async function addRallies(match, m) {
+    const at = new Map(m.attacks.map((x, i) => [`${match.id}-i${String(i + 1).padStart(4, '0')}`, x]));
+    const mine = store.attacksOf(match.id).filter((a) => { const x = at.get(a.id); return x && x.rally && x.set === a.set && x.team === a.team; });
+    for (const a of mine) a.rally = at.get(a.id).rally;
+    if (mine.length) await store.put('attacks', ...mine);
+    await store.saveRallies(match.id, importer.rallyPack(m));
+  }
 
   function form(m, old, got) {
     const sample = VB.SAMPLE.workspace.id;
@@ -88,6 +110,7 @@
       'Line or cross is worked out from contact and landing, for hard balls from the left and right. Hard balls from the middle come in as Hard, with no direction.',
       'Positions are worked out from what each player did. Check them under Rosters in the film room.',
       m.kind === 'xml' ? 'The .xml rounds locations to about 1.5 m, does not say how fast a set was, and has no landing or direction for balls that hit the block. The .dvw has more detail if you can get it.' : null,
+      m.kind === 'xml' ? 'Rallies in 3D need the .dvw too, because the .xml does not have every touch.' : null,
       m.timed ? null : 'This file has no video times, so you will need to line up the film before clips play.',
     ].filter(Boolean);
 
@@ -176,6 +199,7 @@
     }
     await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));
     await store.put('attacks', ...attacks);
+    await store.saveRallies(match.id, importer.rallyPack(m));
     await store.put('matches', match);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     return match;

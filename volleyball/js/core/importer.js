@@ -93,6 +93,15 @@
     return `${m[3]}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`;
   }
 
+  // Files coded by zone, not by clicks: the middle of the zone, marked as rough.
+  function zoned(hit, code) {
+    const [from, to, sub] = [code[9], code[10], code[11]];
+    if ('EB'.includes(hit.skill)) hit.at = zoneMiddle(to, sub, true) || zoneMiddle(from, null, true);
+    else if (hit.skill === 'S') { const x = { 1: 7.8, 9: 6.2, 6: 4.5, 7: 2.8, 5: 1.2 }[from]; hit.at = x ? [x, -9.4] : null; hit.to = zoneMiddle(to, sub); }
+    else { if (hit.skill === 'A') hit.at = zoneMiddle(from, null, true); hit.to = zoneMiddle(to, sub); }
+    if (hit.at || hit.to) hit.rough = true;
+  }
+
   function parseDvw(text, fileName) {
     const sec = {};
     let at = null;
@@ -121,24 +130,38 @@
     let touches = []; // this rally so far
     let clock0 = null;
     let timed = true;
+    const rallies = []; // every touch, for the 3D view
+    let now = null;
     const player = (t, num) => (teams[t].players[num] = teams[t].players[num] || blankPlayer());
     for (const f of sec.SCOUT) {
       const code = f[0];
-      if (/^\*\*\dset/.test(code)) { score = [0, 0]; touches = []; continue; }
+      if (/^\*\*\dset/.test(code)) { score = [0, 0]; touches = []; now = null; continue; }
       const pt = /^[*a]p(\d+):(\d+)/.exec(code);
-      if (pt) { score = final = [+pt[1], +pt[2]]; touches = []; continue; }
+      if (pt) { score = final = [+pt[1], +pt[2]]; touches = []; if (now) now.won = code[0] === '*' ? 'A' : 'B'; now = null; continue; }
       const m = /^([*a])(\d\d)([SREABDF])(.)(.)/.exec(code);
       if (!m) continue;
       const team = m[1] === '*' ? 'A' : 'B';
       const num = String(Number(m[2]));
       const [skill, tempo, grade] = [m[3], m[4], m[5]];
-      if (skill === 'S') { serve = team; touches = []; }
+      if (skill === 'S') {
+        serve = team;
+        touches = [];
+        const six = (from) => f.slice(from, from + 6).map((n) => String(Number(n)));
+        rallies.push(now = { set: Number(f[8]), a: score[0], b: score[1], serve, rotA: Number(f[9]) || null, rotB: Number(f[10]) || null, six: { A: six(14), B: six(20) }, won: null, hits: [] });
+      }
       const p = player(team, num);
       p[skill]++;
       p.played = true;
       const prev = touches[touches.length - 1];
       if (skill === 'B' && prev && prev.attack && prev.team !== team) prev.attack.block = grade;
       const touch = { team, num, skill, grade };
+      if (now) {
+        const hit = { team, num, skill, tempo, grade, t: f[12] ? Number(f[12]) : null, at: gridPoint(f[4]), mid: gridPoint(f[5]), to: gridPoint(f[6]) };
+        if (!hit.at && !hit.to) zoned(hit, code);
+        if (skill === 'A' || skill === 'E') { const c = code.slice(6, 8); if (/^\w\w$/.test(c)) hit.code = c; }
+        if (skill === 'A') { if (/[HPT]/.test(code[12])) hit.style = code[12]; if (/\d/.test(code[13])) hit.blockers = Number(code[13]); }
+        now.hits.push(hit);
+      }
       if (skill === 'A') {
         const clean = (c) => (c && c !== '~' ? c : null);
         const lastTheirs = touches.map((x) => x.team).lastIndexOf(other(team));
@@ -159,6 +182,7 @@
           lineup: (team === 'A' ? f.slice(14, 20) : f.slice(20, 26)).map((n) => String(Number(n))),
         };
         a.lineup.forEach((n) => { if (teams[team].players[n]) teams[team].players[n].played = true; });
+        if (now) a.rally = [rallies.length - 1, now.hits.length - 1];
         attacks.push(a);
         touch.attack = a;
       }
@@ -168,7 +192,7 @@
     const info = (sec.MATCH && sec.MATCH[0]) || [];
     const us = /GENERATOR-NAM: *VolleyMetrics/i.test(text);
     const codes = codeList(attacks, (c) => (defs.get(c) || {}).name, (c) => guessType(c, defs.get(c)));
-    return finish({ kind: 'dvw', teams, attacks, codes, timed, date: dateOf(info[0], fileName, us), number: info[7] || null, final });
+    return finish({ kind: 'dvw', teams, attacks, rallies, codes, timed, date: dateOf(info[0], fileName, us), number: info[7] || null, final });
   }
 
   /* ---------- .xml ---------- */
@@ -246,7 +270,7 @@
     });
     const guess = (c) => (/slide/.test(c) ? 'Slide' : /back quick/.test(c) ? 'Back 1' : /quick far/.test(c) ? '31' : /^Middle/.test(c) ? '1'
       : { 'Left Side': 'Left', 'Right Side': 'Right', Pipe: 'Pipe', 'Right Side Back': 'D' }[c] || 'Other');
-    return finish({ kind: 'xml', teams, attacks, codes: codeList(attacks, (c) => c, guess), timed: true, date: dateOf('', fileName), number: null, final: [a, b] });
+    return finish({ kind: 'xml', teams, attacks, acts, codes: codeList(attacks, (c) => c, guess), timed: true, date: dateOf('', fileName), number: null, final: [a, b] });
   }
 
   /* ---------- shared ---------- */
@@ -309,6 +333,7 @@
     m.number = m.number || numberIn(files[0].name);
     if (dvw && xml) {
       m.sharpened = sharpen(dvw.attacks, xml.attacks);
+      for (const team of ['A', 'B']) sharpenHits(dvw.rallies, team, xml.acts[team]);
       if (m.sharpened < dvw.attacks.length / 2) throw new Error('The .dvw and .xml look like different matches. Import one match at a time.');
     }
     m.key = m.number ? 'no:' + m.number : `${m.date}|${m.teams.A.name}|${m.teams.B.name}`;
@@ -323,6 +348,17 @@
       if (best) { a.t = best.t; left.delete(best); n++; }
     }
     return n;
+  }
+
+  // The clip list also knows when each serve, pass, set and attack was played, to a fraction of a second.
+  function sharpenHits(rallies, team, acts) {
+    const left = new Set(acts);
+    for (const r of rallies) for (const h of r.hits) {
+      if (h.team !== team || h.t == null || !'SREA'.includes(h.skill)) continue;
+      let best = null;
+      for (const x of left) if (x.skill === h.skill && x.num === h.num && Math.abs(x.t - h.t) <= 1.5 && (!best || Math.abs(x.t - h.t) < Math.abs(best.t - h.t))) best = x;
+      if (best) { h.t = best.t; h.exact = true; left.delete(best); }
+    }
   }
 
   /*
@@ -341,6 +377,7 @@
         setter: x.setter, setterNo: x.setterNo, setterSet: true, type: types[x.code], shot: null, result: x.result,
         path: [], contact: x.contact, touch: x.touch, land: x.land,
       };
+      if (x.rally) a.rally = x.rally;
       // Sides change every set, and at 8 in the deciding set.
       const swapped = (x.set - 1 + (x.set === m.bestOf && Math.max(x.scoreA, x.scoreB) >= 8 ? 1 : 0)) % 2;
       const aSide = swapped ? rally.flipSide(side) : side;
@@ -356,5 +393,13 @@
     });
   }
 
-  VB.importer = { parse, build, decode, isStats, gridPoint, zoneMiddle, lineOrCross, PASS_GRADES, EXTRA_TYPES };
+  // Every touch of a match, for the 3D view. Null when the file does not have them.
+  function rallyPack(m) {
+    const rallies = (m.rallies || []).map((r) => ({ ...r, hits: r.hits.slice() }));
+    if (!rallies.some((r) => r.hits.length > 2)) return null;
+    const side = (t) => ({ setters: t.setters, players: Object.fromEntries(Object.entries(t.players).filter(([, p]) => p.played || p.libero).map(([n, p]) => [n, { pos: p.pos || null, libero: !!p.libero }])) });
+    return { teams: { A: side(m.teams.A), B: side(m.teams.B) }, rallies };
+  }
+
+  VB.importer = { parse, build, rallyPack, decode, isStats, gridPoint, zoneMiddle, lineOrCross, PASS_GRADES, EXTRA_TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);

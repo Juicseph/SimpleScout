@@ -27,10 +27,11 @@
             h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), m.videos.some((v) => v.pending) ? 'Video not added yet' : ui.count(m.videos.length, 'video'), m.camera === 'side' ? 'Side camera' : 'End line camera'].join(' · '))),
           h('div', { class: 'match-n' }, ...[['A', A], ['B', B]].map(([t, team]) => h('div', {}, h('strong', {}, String(n(t))), h('span', {}, `${team.name} attacks`)))),
           h('div', { class: 'match-act' },
-            m.replay && /^[\w-]+\.html$/.test(m.replay.file) ? h('a', { class: 'btn', href: m.replay.file, target: '_blank' }, m.replay.label) : null,
+            VB.replay.has(m) ? VB.replay.button(() => VB.replay.open(m)) : null,
             h('a', { class: 'btn', href: `#/room/${m.id}` }, atts.length ? 'Open film' : 'Start tagging'),
             h('button', { type: 'button', class: 'btn icon-only', 'aria-label': `More for ${m.title}`, onclick: (e) => ui.menu(e.currentTarget, [
               { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
+              m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Import this match again with its .dvw. Runs you traced and attacks you tagged yourself are kept.'), [{ label: 'Import stats file', kind: 'primary', run: () => VB.views.pickStats() }]) } : null,
               { label: 'Export this match', run: () => ui.download(`${m.title}.sideout.json`, JSON.stringify(store.backup(m.id))) },
               '-',
               { label: 'Delete match', run: () => ui.confirm(`Delete ${m.title}?`, `This removes ${atts.length} tagged attacks from the app. The video file on your computer is not touched. This cannot be undone.`, 'Delete match', async () => { await store.deleteMatch(m.id); VB.app.render(); }) },
@@ -81,6 +82,8 @@
     paintFiles();
     const seg = (key, opts, label) => { const box = h('div'); const paint = () => ui.swap(box, ui.segmented(opts, v[key], (x) => { v[key] = x; paint(); }, label)); paint(); return box; };
     const err = h('p', { class: 'form-err', role: 'alert' });
+    const kits = match && VB.replay.has(match) ? Object.fromEntries(['A', 'B'].map((t) => [t, VB.replay.colorsOf(match, t)])) : null;
+    const swatch = (t, k, label) => h('input', { type: 'color', value: kits[t][k], 'aria-label': label, oninput: (e) => { kits[t][k] = e.target.value; kits[t].picked = true; } });
 
     ui.modal(match ? 'Match details' : 'New match', h('div', { class: 'form' },
       h('datalist', { id: listId }, store.teamsOf(ws.id).map((t) => h('option', { value: t.name }))),
@@ -89,6 +92,8 @@
       h('div', { class: 'form-2' }, field('Date', inputs.date), h('div', { class: 'form-row' }, h('span', {}, 'Sets'), seg('bestOf', [{ value: 3, label: 'Best of 3' }, { value: 5, label: 'Best of 5' }], 'Sets'))),
       h('div', { class: 'form-row' }, h('span', {}, 'Camera'), seg('camera', [{ value: 'end', label: 'Behind the end line' }, { value: 'side', label: 'From the side' }], 'Camera'), h('small', {}, 'Turns the tagging court to match what you see.')),
       h('div', { class: 'form-row' }, h('span', {}, 'Tag attacks by'), seg('focus', [{ value: 'both', label: 'Both teams' }, { value: 'A', label: 'Team 1 only' }, { value: 'B', label: 'Team 2 only' }], 'Teams to tag')),
+      kits ? h('div', { class: 'form-row' }, h('span', {}, 'Colors in 3D'),
+        h('div', { class: 'swatches' }, ...['A', 'B'].map((t) => h('span', {}, teamName(match['team' + t]), swatch(t, 'main', `Main color, team ${t === 'A' ? 1 : 2}`), swatch(t, 'second', `Second color, team ${t === 'A' ? 1 : 2}`))))) : null,
       match ? null : h('div', { class: 'form-row' }, h('span', {}, 'Video'), files), err),
     [{ label: 'Cancel', run() {} }, { label: match ? 'Save' : 'Create match', kind: 'primary', run: async () => {
       const [an, bn] = [inputs.a.value.trim(), inputs.b.value.trim()];
@@ -115,6 +120,10 @@
       if (!match || cam !== v.camera) m.ctx = { ...(m.ctx || {}), ...(m.ctx ? { aSide: rally.freshCtx(v.camera).aSide } : rally.freshCtx(v.camera)) };
       if (v.focus !== 'both') m.ctx.team = v.focus;
       for (const g of got) { const x = VB.media.toVideo(g); m.videos.push(x); await VB.media.attach(x.id, g); }
+      if (kits) for (const t of ['A', 'B']) {
+        const { picked, ...colors } = kits[t];
+        if (picked) { const team = store.data.teams.get(m['team' + t]); team.colors = colors; await store.put('teams', team); }
+      }
       await store.put('matches', m);
       done(m);
     } }]);

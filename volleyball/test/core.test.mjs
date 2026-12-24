@@ -208,3 +208,52 @@ test('files it cannot read are refused with a reason', () => {
   assert.throws(() => importer.parse([{ name: 'a.dvw', text: '' }, { name: 'b.dvw', text: '' }]), /one match at a time/i);
   assert.equal(importer.decode(new Uint8Array([0x4e, 0xfa, 0xf1])), 'Núñ'.slice(0, 3));
 });
+
+test('a .dvw brings every touch, tied to its attack', () => {
+  const { m, list } = bring([{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m1') }]);
+  const { teams, rallies } = importer.rallyPack(m);
+  assert.equal(rallies.length, fixture.plan(VB, 'sample-m1').rallies.length);
+  assert.ok(rallies.every((r) => r.hits[0].skill === 'S' && r.hits[0].team === r.serve && r.six.A.length === 6 && r.six.B.length === 6 && r.won));
+  for (const a of list) {
+    const r = rallies[a.rally[0]];
+    const h = r.hits[a.rally[1]];
+    assert.deepEqual([h.skill, h.team, h.num, r.set, r.a, r.b], ['A', a.team, a.num, a.set, a.scoreA, a.scoreB]);
+  }
+  assert.deepEqual([teams.A.setters, teams.A.players[8].libero, teams.A.players[4].pos], [['4'], true, 'S']);
+  // Whole seconds only, so nothing may claim to be exact.
+  assert.ok(rallies.every((r) => r.hits.every((h) => !h.exact)));
+});
+
+test('touches coded by zone sit in that zone and are marked rough', () => {
+  const { m } = bring([{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m1') }]);
+  const hits = m.rallies.flatMap((r) => r.hits);
+  const serve = hits.find((h) => h.skill === 'S');
+  assert.deepEqual([serve.at, serve.to, serve.rough], [[4.5, -9.4], [2.25, 6.75], true]); // from 6, to 1C
+  assert.ok(hits.filter((h) => h.skill === 'E').every((h) => h.rough && h.at[1] < 0));
+  assert.ok(hits.filter((h) => h.skill === 'A').every((h) => !h.rough && h.at));
+});
+
+test('set times are exact only when the .xml has them', () => {
+  const pair = [{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m1') }, { name: BASE + '.xml', text: fixture.xml(VB, 'sample-m1') }];
+  const { m } = bring(pair);
+  let sets = 0;
+  for (const r of m.rallies) r.hits.forEach((h, i) => {
+    const next = r.hits[i + 1];
+    if (h.skill !== 'E' || !next || next.skill !== 'A') return;
+    sets++;
+    assert.ok(h.exact && next.exact && Math.abs(next.t - h.t - 1) < 0.02, `${next.t - h.t}`); // the fixture sets one second before contact
+  });
+  assert.ok(sets > 100);
+  const alone = bring([pair[1]]);
+  assert.equal(importer.rallyPack(alone.m), null);
+  assert.ok(alone.list.every((a) => !a.rally));
+});
+
+test('the sample match has rallies that agree with its attacks', () => {
+  const S = VB.SAMPLE;
+  for (const a of S.attacks) {
+    const r = S.rallies[a.matchId].rallies[a.rally[0]];
+    const h = r.hits[a.rally[1]];
+    assert.deepEqual([h.skill, h.team, h.num, h.t, r.set, r.a, r.b], ['A', a.team, a.num, a.t, a.set, a.scoreA, a.scoreB]);
+  }
+});

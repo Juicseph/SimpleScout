@@ -51,7 +51,10 @@
       onnext: () => stepAttack(1),
       onloaded: () => { paintTicks(); paintLine(); if (lining() && !sel && !draft) checkFirst(); },
       modes: [{ value: 'loop', label: 'Loop clip' }, { value: 'on', label: 'Keep playing' }, { value: 'next', label: 'Next clip' }],
+      instead: () => (VB.replay.has(match) ? VB.replay.button(in3d) : null),
     });
+    // The selected attack's rally, or the whole match from the top.
+    const in3d = () => { player.video.pause(); VB.replay.open(match, sel && sel.rally ? { start: sel.rally[0], at: sel.rally[1] } : {}); };
     const paintTicks = () => vid() && player.paintTicks(attacks.filter((a) => a.videoId === vid().id).map((a) => ({ t: a.t, cls: a.team === 'A' ? 'a' : 'b' })));
 
     async function openVideo(ix) {
@@ -131,6 +134,7 @@
         h('button', { type: 'button', class: 'btn dark', onclick: async () => addVideos(await VB.media.pick()) }, 'Add video'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'More', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },
+          VB.replay.has(match) ? { label: 'Watch in 3D', run: in3d } : null,
           attacks.length ? { label: 'Line up film and tags', run: () => { lineOpen = true; if (!lining()) { lineOpen = false; return ui.toast('Open the video first.'); } if (!sel) checkFirst(); else open(sel); } } : null,
           { label: 'Export this match', run: () => ui.download(`${match.title}.sideout.json`, JSON.stringify(store.backup(match.id))) },
         ]) }, ui.icon('more')));

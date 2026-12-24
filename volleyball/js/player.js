@@ -7,7 +7,7 @@
 
   /*
    * opts: onprev, onnext (buttons), modes [{value,label}], scope 'file' | 'clip'
-   * (what the scrubber spans), ontime(t).
+   * (what the scrubber spans), ontime(t), instead() (a second button for when there is no film).
    */
   function Player(opts) {
     let clip = null; // { match, video, start, end, mark }
@@ -100,7 +100,7 @@
       cover.replaceChildren(h('strong', {}, title), h('p', {}, text),
         ctx ? h('button', { type: 'button', class: 'btn primary', onclick: async () => {
           if (await VB.media.reopen(ctx.match, ctx.video)) { loaded = null; if (clip) cue(clip, true); else load(ctx.match, ctx.video); }
-        } }, label) : '');
+        } }, label) : '', opts.instead ? opts.instead() || '' : '');
       cover.hidden = false;
     }
 
@@ -180,13 +180,17 @@
     const player = Player({
       scope: 'clip', onprev: () => go(i - 1), onnext: () => go(i + 1),
       modes: [{ value: 'next', label: 'Play through' }, { value: 'loop', label: 'Loop clip' }, { value: 'stop', label: 'Stop after clip' }],
+      instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
     });
+    const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };
+    const go3d = VB.replay.button(in3d, 'btn dark');
 
     function show() {
       const r = rows[i];
       [...list.children].forEach((li, j) => li.classList.toggle('on', j === i));
       list.children[i].scrollIntoView({ block: 'nearest' });
       const a = r.a;
+      go3d.hidden = !VB.replay.ready(r);
       const ct = VB.court.make({ dir: geoDir(a), px: a.from === 'left' || a.from === 'right' ? 250 : 150, view: { y0: -9 }, label: 'Route for this clip' });
       VB.court.drawRoutes(ct, [r], { still: true, r: 4 });
       info.replaceChildren(ct.svg, h('dl', {},
@@ -206,7 +210,7 @@
 
     const root = h('dialog', { class: 'watch', 'aria-label': title },
       h('div', { class: 'watch-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${rows.length} clip${rows.length === 1 ? '' : 's'}`),
-        h('span', { class: 'grow' }),
+        h('span', { class: 'grow' }), go3d,
         h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.id}`); } }, 'Open in film room'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Close', onclick: () => close() }, ui.icon('x'))),
       h('div', { class: 'watch-body' }, player.el, h('div', { class: 'watch-side' }, info, list)));

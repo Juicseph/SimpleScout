@@ -185,7 +185,7 @@ const ok = (m) => console.log('ok  ' + m);
   /* Changing the opponent on one match must not rename that team in other film */
   await p.evaluate(() => VB.app.setScope({ wsId: 'sample-ws', teamId: null, matchIds: null }));
   await go('#/film');
-  await p.locator('.match', { hasText: 'Foothill' }).locator('.match-act button').click();
+  await p.locator('.match', { hasText: 'Foothill' }).locator('.match-act button[aria-label^="More"]').click();
   await p.locator('.menu button', { hasText: 'Match details' }).click();
   await p.locator('.dialog input').nth(1).fill('Cedar Falls');
   await p.locator('.dialog-foot .primary').click();

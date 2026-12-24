@@ -29,7 +29,7 @@
     if (!kv.seeded) {
       await addSample();
       await setKV('seeded', true);
-    }
+    } else await topUpSample();
   }
 
   function write(store, fn) {
@@ -55,6 +55,15 @@
     return write('kv', (s) => s.put(v, k));
   }
 
+  // Touch-by-touch rallies from a stats file. Kept beside the match, since only the 3D view reads them.
+  const RALLIES = 'rallies:';
+  const ralliesOf = (matchId) => kv[RALLIES + matchId] || null;
+  function saveRallies(matchId, pack) {
+    if (pack) return setKV(RALLIES + matchId, pack);
+    delete kv[RALLIES + matchId];
+    return write('kv', (s) => s.delete(RALLIES + matchId));
+  }
+
   const putHandle = (id, h) => write('handles', (s) => s.put(h, id));
   const getHandle = async (id) => (db ? req(db.transaction('handles').objectStore('handles').get(id)) : null);
   const delHandle = (id) => write('handles', (s) => s.delete(id));
@@ -72,6 +81,7 @@
     const m = data.matches.get(id);
     await del('attacks', ...attacksOf(id).map((a) => a.id));
     for (const v of m.videos) await delHandle(v.id);
+    if (ralliesOf(id)) await saveRallies(id, null);
     await del('matches', id);
   }
 
@@ -98,6 +108,18 @@
     await put('teams', ...copy.teams);
     await put('matches', ...copy.matches);
     await put('attacks', ...copy.attacks);
+    for (const [id, pack] of Object.entries(copy.rallies || {})) await saveRallies(id, pack);
+  }
+
+  // A sample added by an earlier version of the app has no rallies yet.
+  async function topUpSample() {
+    const s = VB.SAMPLE;
+    for (const [id, pack] of Object.entries((s && s.rallies) || {})) {
+      if (!data.matches.has(id) || ralliesOf(id)) continue;
+      await put('attacks', ...s.attacks.filter((a) => a.matchId === id && a.rally && data.attacks.has(a.id)).map((a) => ({ ...data.attacks.get(a.id), rally: a.rally })));
+      await saveRallies(id, pack);
+      await put('teams', ...s.teams.filter((t) => data.teams.has(t.id) && !data.teams.get(t.id).colors).map((t) => ({ ...data.teams.get(t.id), colors: t.colors })));
+    }
   }
 
   function backup(matchId) {
@@ -113,6 +135,7 @@
       for (const k of KINDS) out[k] = pick(k);
       out.settings = kv.settings || null;
     }
+    out.rallies = Object.fromEntries(out.matches.filter((m) => ralliesOf(m.id)).map((m) => [m.id, ralliesOf(m.id)]));
     return out;
   }
 
@@ -126,13 +149,17 @@
     const sample = VB.SAMPLE.matches.flatMap((m) => m.videos.map((v) => v.src));
     for (const m of json.matches) for (const v of m.videos || []) if (v.src && !sample.includes(v.src)) delete v.src;
     for (const k of KINDS) if (json[k].length) await put(k, ...json[k]);
+    for (const m of json.matches) {
+      const pack = json.rallies && json.rallies[m.id];
+      if (pack && Array.isArray(pack.rallies) && pack.teams && pack.teams.A && pack.teams.B) await saveRallies(m.id, pack);
+    }
     if (json.settings) await saveSettings(json.settings);
     return { matches: json.matches.length, attacks: json.attacks.length };
   }
 
   VB.store = {
     open, data, kv, put, del, setKV, putHandle, getHandle, settings, saveSettings, uid,
-    attacksOf, matchesOf, teamsOf, deleteMatch, deleteWorkspace, addSample, removeSample, backup, restore,
+    attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, addSample, removeSample, backup, restore,
     get saving() { return !!db; },
   };
 })();

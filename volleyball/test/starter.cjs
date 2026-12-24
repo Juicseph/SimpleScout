@@ -17,13 +17,11 @@ const fixture = require('./fixture.cjs');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'starter-'));
 const file = path.join(tmp, 'match.dvw');
-const page3d = path.join(tmp, 'rally.html');
 fs.writeFileSync(file, fixture.dvw(window.VB, 'sample-m1'));
-fs.writeFileSync(page3d, '<title>3D</title>');
 const tool = path.join(__dirname, '../tools/make-starter.cjs');
 const copy = path.join(tmp, 'copy');
 const make = (...a) => execFileSync('node', [tool, ...a], { encoding: 'utf8', stdio: 'pipe' });
-make('--out', copy, '--home', 'Harbor', '--away', 'Mesa', '--replay', page3d, '--replay-label', 'See it in 3D', file);
+make('--out', copy, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112233,#445566', file);
 assert.throws(() => make('--out', path.join(__dirname, 'x'), '--home', 'Harbor', '--away', 'Mesa', file), 'real data must not land in the app folder');
 assert.ok(!fs.existsSync(path.join(copy, 'test')) && !fs.existsSync(path.join(copy, 'tools')));
 
@@ -45,7 +43,8 @@ async function fresh() {
   await see(p, copy);
   assert.deepEqual(await titles(p), ['Harbor vs Mesa']);
   assert.match(await p.locator('.match-main p').textContent(), /Video not added yet/);
-  assert.equal(await p.locator('.match-act a', { hasText: 'See it in 3D' }).getAttribute('href'), 'rally.html');
+  assert.equal(await p.locator('.match-act button', { hasText: 'Watch in 3D' }).count(), 1);
+  assert.deepEqual(await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source); return VB.replay.pack(m).teams.A.colors; }), { main: '#112233', second: '#445566' });
   assert.equal(await p.evaluate(() => VB.app.ws().name + '/' + VB.app.team().name), 'Harbor/Harbor');
   ok('a new browser opens on the starter match, home team first');
   await p.evaluate(() => { location.hash = '#/attackers'; });
@@ -56,6 +55,15 @@ async function fresh() {
   assert.equal(await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).length), 1);
   assert.equal(await p.evaluate(() => VB.store.data.matches.has('sample-m1')), true);
   ok('opening it again adds nothing, and the sample is still in the menu');
+  // A copy from before the app kept rallies, opened with this one.
+  await p.evaluate(async () => {
+    const m = [...VB.store.data.matches.values()].find((x) => x.source);
+    await VB.store.saveRallies(m.id, null);
+    await VB.store.put('attacks', ...VB.store.attacksOf(m.id).map(({ rally, ...a }, i) => (i ? a : { ...a, path: [[1, -4], [2, -1]] })));
+  });
+  await see(p, copy);
+  assert.ok(await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source); const a = VB.store.attacksOf(m.id); return VB.replay.has(m) && a.every((x) => x.rally) && a[0].path.length === 2; }));
+  ok('a starter match added by an older copy gets its rallies, and keeps traced runs');
   await p.evaluate(() => VB.store.deleteMatch([...VB.store.data.matches.values()].find((m) => m.source).id));
   await see(p, copy);
   assert.equal(await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).length), 0);

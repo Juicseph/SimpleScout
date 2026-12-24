@@ -2,7 +2,7 @@
  * Makes a copy of the app that opens on a real match, from its .dvw file (and .xml, if there is one).
  *   node volleyball/tools/make-starter.cjs --out ../my-copy --home "Ridgeline" --away "Copper Valley" match.dvw match.xml
  * Options: --camera end|side, --side near|far|left|right (where the home team starts set 1),
- *          --replay file.html --replay-label "Watch it in 3D" (a page to put a button for on the match).
+ *          --home-colors "#b8112b,#13264f" and --away-colors (main and second color, for the 3D view).
  * The copy holds real names and stats, so it is written outside this folder and should not be committed.
  */
 const fs = require('node:fs');
@@ -29,11 +29,12 @@ const match = importer.parse(files.map((f) => { const b = fs.readFileSync(f); re
 
 fs.cpSync(APP, out, { recursive: true, filter: (f) => !['test', 'tools'].includes(path.relative(APP, f).split(path.sep)[0]) });
 const starter = { home: opt.home, away: opt.away, camera: opt.camera, side: opt.side, match };
-if (opt.replay) { fs.copyFileSync(opt.replay, path.join(out, path.basename(opt.replay))); starter.replay = { file: path.basename(opt.replay), label: opt['replay-label'] || 'Watch in 3D' }; }
+const colors = (v) => { if (!v) return undefined; const [main, second] = v.split(','); if (![main, second].every((c) => /^#[0-9a-f]{6}$/i.test(c || ''))) throw new Error(`Colors look like "#b8112b,#13264f", not "${v}".`); return { main, second }; };
+starter.colors = { A: colors(opt['home-colors']), B: colors(opt['away-colors']) };
 fs.writeFileSync(path.join(out, 'sample/starter-match.js'), `VB.STARTER = ${JSON.stringify(starter)};\n`);
 const index = path.join(out, 'index.html');
 const tag = '<script src="sample/sample-data.js"></script>';
 const html = fs.readFileSync(index, 'utf8');
 if (!html.includes(tag)) throw new Error('index.html has changed: could not add the starter match.');
 fs.writeFileSync(index, html.replace(tag, `${tag}\n  <script src="sample/starter-match.js"></script>`));
-console.log(`${out}: ${match.attacks.length} attacks, ${match.sets} sets, ${match.date}`);
+console.log(`${out}: ${match.attacks.length} attacks, ${match.rallies.length} rallies, ${match.sets} sets, ${match.date}`);

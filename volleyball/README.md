@@ -65,9 +65,32 @@ What the files do not have, and what the app does about it:
 | Line or cross | Worked out from contact and landing, for hard balls from the left and right. Hard balls from the middle come in as *Hard*, with no direction. |
 | Positions | Worked out from what each player did in the match. Check them under **Rosters**. |
 | Landing after a block touch | In the `.dvw` only. The `.xml` gives the touch and not the landing. |
-| Exact spots and set speed | In the `.dvw` only. The `.xml` rounds locations to about 1.5 m and does not say how fast a set was. |
+| Every touch, for the 3D view | In the `.dvw` only. |
+| Exact spots and set tempo | In the `.dvw` only. The `.xml` rounds locations to about 1.5 m and has no tempo code for sets. |
 
 Importing the same match again replaces the imported attacks. It keeps runs you traced and attacks you tagged yourself.
+
+## Watch rallies in 3D
+
+Any match with a `.dvw` file gets a **Watch in 3D** button, on the Film page, in the film room and on the clips behind every stat. It plays each rally with twelve players in the right numbers and colors. The sample matches have it too.
+
+**It is a reconstruction from the stats file, not video.** Nothing is read from your film.
+
+| | |
+|---|---|
+| From the file | Who touched the ball, the kind of touch, where, how it was graded, the lineups, the score and the number of blockers. With the `.xml` too, serves, passes, sets and attacks are timed to a fraction of a second. |
+| Worked out | How the ball flies between touches, and set speed. |
+| Estimated | Ball and jump heights, footwork, arm swings, and where everyone without the ball stood. These follow common volleyball positions, not what happened. |
+
+Do not use it to grade footwork, block timing or defensive position. It cannot know them.
+
+- **All rallies** lists every rally with its score and ending. Filter by set, player or ending. Opened from a stat, it plays only those clips.
+- **Cameras:** broadcast, end line, hitter, block, any player's eyes, and free. Drag to look around. Keys `1` to `6` switch, `Space` plays, the arrows step a frame, `N` and `P` change rally.
+- **Set speed** shows the time from the setter's hands to the hitter, and the average speed of the ball on that path. It is calculated from the times in the file. It is not radar. A `.dvw` alone has only whole seconds, so then you see the kind of set and no number.
+- **Colors:** change them under **Match details**.
+- It needs a computer that can run 3D graphics, and lowers its own quality when it cannot keep up.
+
+A match you imported before this was added needs one more import of the same `.dvw`. Your traced runs are kept.
 
 ## How the numbers work
 
@@ -97,6 +120,10 @@ node --test volleyball/test/core.test.mjs
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
 
+`rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
+
 `tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
+
+The movement in the 3D view was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The body model is from MakeHuman (CC0). The 3D engine is three.js (MIT).
 
 Fonts are Fira Sans Extra Condensed and Inter, both under the SIL Open Font License in `fonts/`.

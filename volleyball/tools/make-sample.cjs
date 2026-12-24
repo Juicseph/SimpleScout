@@ -28,11 +28,11 @@ function choose(weights) {
 /* ---------- teams ---------- */
 const P = (num, name, pos) => ({ num, name, pos });
 const TEAMS = {
-  ridgeline: { id: 'sample-ridgeline', name: 'Ridgeline', color: '#2457a8', libero: '#e9edf2', skill: 1.02,
+  ridgeline: { id: 'sample-ridgeline', name: 'Ridgeline', color: '#2457a8', trim: '#101c33', libero: '#e9edf2', skill: 1.02,
     six: { S: P('4', 'L. Hart', 'S'), OH1: P('11', 'D. Kim', 'OH'), MB1: P('9', 'R. Castell', 'MB'), OPP: P('14', 'B. Novak', 'OPP'), OH2: P('2', 'P. Ames', 'OH'), MB2: P('21', 'C. Dorsey', 'MB'), L: P('8', 'V. Shaw', 'DS') } },
-  copper: { id: 'sample-copper', name: 'Copper Valley', color: '#8f2435', libero: '#f0d9a8', skill: 1.0,
+  copper: { id: 'sample-copper', name: 'Copper Valley', color: '#8f2435', trim: '#d9b36a', libero: '#f0d9a8', skill: 1.0,
     six: { S: P('3', 'K. Boone', 'S'), OH1: P('7', 'M. Reyes', 'OH'), MB1: P('12', 'T. Lang', 'MB'), OPP: P('10', 'J. Okafor', 'OPP'), OH2: P('15', 'S. Whitt', 'OH'), MB2: P('5', 'A. Pruitt', 'MB'), L: P('1', 'F. Nolan', 'DS') } },
-  foothill: { id: 'sample-foothill', name: 'Foothill', color: '#23694b', libero: '#f3efe2', skill: 0.95,
+  foothill: { id: 'sample-foothill', name: 'Foothill', color: '#23694b', trim: '#e0c25a', libero: '#f3efe2', skill: 0.95,
     six: { S: P('6', 'E. Varga', 'S'), OH1: P('13', 'N. Soto', 'OH'), MB1: P('17', 'G. Bell', 'MB'), OPP: P('22', 'H. Moss', 'OPP'), OH2: P('18', 'W. Tran', 'OH'), MB2: P('16', 'I. Crane', 'MB'), L: P('20', 'Q. Diaz', 'DS') } },
 };
 const ORDER = ['S', 'OH1', 'MB1', 'OPP', 'OH2', 'MB2'];
@@ -141,6 +141,7 @@ function simulate(cfg) {
   const ball = []; // {t0, t1, p0, p1, h}
   const bug = []; // {t, a, b, set, serve}
   const attacks = [];
+  const rallies = []; // every touch, in the shape js/core/importer.js reads from a .dvw
   const wins = { A: 0, B: 0 };
   let ctx = rally.freshCtx(cfg.camera);
   let t = 1;
@@ -190,13 +191,23 @@ function simulate(cfg) {
     const from = [7.6, -9.4];
     fly(t - 0.4, ts, at(S, from, 1.1), at(S, from, 2.4), 0.5);
     let winner = null;
+    const r2 = (p) => p && p.map((v) => Math.round(v * 100) / 100);
+    const flip = (p) => [9 - p[0], -p[1]];
+    const numOf = (team, role) => TEAMS[keyOf[team]].six[role].num;
+    const sixOf = (team) => [1, 2, 3, 4, 5, 6].map((z) => numOf(team, ORDER.find((r) => zoneOf(r, rotOf(team)) === z)));
+    const now = { set: ctx.set, a: ctx.a, b: ctx.b, serve: S, rotA: ctx.rotA, rotB: ctx.rotB, six: { A: sixOf('A'), B: sixOf('B') }, won: null, hits: [] };
+    const touch = (team, num, skill, tempo, grade, time, where) => now.hits.push({ team, num, skill, tempo, grade, t: Math.round(time * 100) / 100, exact: true, at: null, mid: null, to: null, ...where });
+    rallies.push(now);
     const roll = rnd();
     let P = [clamp(near(4.6, 1.8), 1, 8), clamp(near(-6.6, 0.8), -8.4, -4.5)];
     let tb = ts + 1.05;
     if (roll < 0.08) { // serve error
-      fly(ts, tb, at(S, from, 2.4), at(S, [near(5, 2), 9.9], 0.1), 1.1); winner = R;
+      const long = [near(5, 2), 9.9];
+      fly(ts, tb, at(S, from, 2.4), at(S, long, 0.1), 1.1); winner = R;
+      touch(S, sixOf(S)[0], 'S', 'M', '=', ts, { at: from, to: r2(long) });
     } else {
       fly(ts, tb, at(S, from, 2.4), at(R, P, roll < 0.13 ? 0.1 : 0.8), 1.2);
+      touch(S, sixOf(S)[0], 'S', 'M', roll < 0.13 ? '#' : '-', ts, { at: from, to: r2(flip(P)) });
       if (roll < 0.13) winner = S;
     }
     // server joins the defence
@@ -216,6 +227,7 @@ function simulate(cfg) {
       const digger = ['L', 'OH1', 'OH2', 'OPP', 'S'].filter((r) => (r === 'L' ? onCourt(T).includes('L') : !isFront(r, rot)) && !(r === 'S'))
         .map((r) => { const w = world(T, P); const c = last(k(T, r)) || { x: 0, y: 0 }; return [r, Math.hypot(c.x - w[0], c.y - w[1])]; }).sort((a, b) => a[1] - b[1])[0][0];
       to(T, digger, [P[0], P[1] - 0.2], tb, 0.55);
+      touch(T, numOf(T, digger), transition ? 'D' : 'R', 'M', { 3: '#', 2: '+', 1: '-', 0: '/' }[q], tb, { to: r2(flip(P)) });
       const sp = q === 3 ? [near(6, 0.35), -clamp(near(0.9, 0.2), 0.5, 1.4)] : q === 2 ? [near(5.2, 0.9), -clamp(near(2.1, 0.5), 1.2, 3.2)] : q === 1 ? [near(4.4, 1.4), -clamp(near(4, 0.6), 3, 5.4)] : [near(4, 1.8), -clamp(near(5.6, 0.8), 4, 7)];
       sp[0] = clamp(sp[0], 1.2, 8);
       const tp = tb + (q >= 2 ? 1.1 : 1.35);
@@ -231,6 +243,12 @@ function simulate(cfg) {
       const land = landFor(c, shot, result);
       fly(tp, tc, at(T, sp, 2.1), at(T, c, 2.85), { 4: 2.3, Go: 0.9, 1: 0.15, 31: 0.2, Slide: 0.4, Pipe: 0.8, D: 0.8, 5: 1.9, Dump: 0, Other: 1.7 }[type]);
 
+      const tempo = { 4: 'H', Go: 'T', 1: 'Q', 31: 'Q', Slide: 'N', Pipe: 'T', D: 'T', 5: 'H', Dump: 'O', Other: 'H' }[type];
+      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp, { at: r2(sp) });
+      const stuffed = result === 'blocked';
+      const tool = shot === 'tool';
+      touch(T, numOf(T, role), 'A', tempo, { kill: '#', error: '=', blocked: '/', dug: '-' }[result], tc, { at: r2(c), mid: stuffed || tool ? r2([c[0], 0]) : null, to: stuffed ? r2([c[0], 1]) : r2(land), style: { tip: 'T', roll: 'P' }[shot] || 'H', blockers: type === '1' || type === '31' ? 1 : 2 });
+      const hitIx = now.hits.length - 1;
       // the attacker runs the traced route
       if (type !== 'Dump') {
         to(T, role, run[0], tc - 1.15, 0.9);
@@ -245,13 +263,14 @@ function simulate(cfg) {
       const fr = ORDER.filter((r) => isFront(r, rotOf(D))).map((r) => { const w = last(k(D, r)); return [r, farSide(D) ? 9 - w.x : w.x]; }).sort((a, b) => Math.abs(a[1] - mirror) - Math.abs(b[1] - mirror));
       fr.slice(0, type === '1' || type === '31' ? 1 : 2).forEach(([r], i) => { to(D, r, [clamp(mirror + (i ? (mirror < 4.5 ? 0.75 : -0.75) : 0), 0.3, 8.7), -0.45], tc - 0.1, 0.8); jumps.push({ id: k(D, r), t: tc + 0.05, arm: true }); });
 
+      if (stuffed || tool) touch(D, numOf(D, fr[0][0]), 'B', tempo, stuffed ? '#' : '=', tc + 0.08, { at: r2([9 - c[0], -0.1]) });
       const noisy = (p) => [Math.round(near(p[0], 0.06) * 100) / 100, Math.round(near(p[1], 0.06) * 100) / 100];
       if (cfg.focus === 'both' || cfg.focus === T) {
         const player = TEAMS[key].six[role];
         const a = {
           id: `${cfg.id}-a${String(attacks.length + 1).padStart(3, '0')}`, matchId: cfg.id, videoId: cfg.id + '-v1', fileIx: 0, t: Math.round(tc * 100) / 100,
           team: T, set: ctx.set, scoreA: ctx.a, scoreB: ctx.b, rotA: ctx.rotA, rotB: ctx.rotB, rot, serve: S, from: rally.sideOf(ctx, T),
-          num: player.num, pos: player.pos, pass: q, setter: rally.setterRow(rot), setterNo: TEAMS[key].six.S.num, type, shot, result, path: run.map(noisy), land: noisy(land),
+          num: player.num, pos: player.pos, pass: q, setter: rally.setterRow(rot), setterNo: TEAMS[key].six.S.num, type, shot, result, path: run.map(noisy), land: noisy(land), rally: [rallies.length - 1, hitIx],
         };
         attacks.push(a);
       }
@@ -273,6 +292,7 @@ function simulate(cfg) {
       fly(tl, tl + 0.7, end, [end[0] + dir[0], end[1] + dir[1], 0.1], result === 'kill' ? 1 : 0.35);
       tb = tl;
     }
+    now.won = winner;
     t = tb + 1.6;
     ctx = rally.point(ctx, winner);
     if (rally.setIsOver(ctx, cfg.bestOf)) {
@@ -285,7 +305,7 @@ function simulate(cfg) {
       } else break;
     }
   }
-  return { tracks, jumps, ball, bug, attacks, hidden, duration: t + 0.5, ctx };
+  return { tracks, jumps, ball, bug, attacks, rallies, hidden, duration: t + 0.5, ctx };
 }
 
 /* ---------- renderer ---------- */
@@ -419,13 +439,15 @@ async function render(cfg, sim, file) {
     { id: 'sample-m2', A: 'foothill', B: 'copper', camera: 'side', focus: 'B', bestOf: 3, sets: 2, start: [4, 1], date: '2026-10-24', file: 'foothill-copper-valley.webm' },
   ];
   const ws = 'sample-ws';
-  const out = { workspace: { id: ws, name: 'Ridgeline (sample)' }, teams: Object.values(TEAMS).map((t) => ({ id: t.id, wsId: ws, name: t.name, roster: Object.values(t.six).sort((a, b) => a.num - b.num) })), matches: [], attacks: [] };
+  const out = { workspace: { id: ws, name: 'Ridgeline (sample)' }, teams: Object.values(TEAMS).map((t) => ({ id: t.id, wsId: ws, name: t.name, colors: { main: t.color, second: t.trim }, roster: Object.values(t.six).sort((a, b) => a.num - b.num) })), matches: [], attacks: [], rallies: {} };
   const jobs = [];
   for (const c of cfgs) {
     const sim = simulate(c);
     const [A, B] = [TEAMS[c.A], TEAMS[c.B]];
     out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file }] });
     out.attacks.push(...sim.attacks);
+    const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries(Object.values(x.six).map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
+    out.rallies[c.id] = { teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
     console.log(c.id, 'attacks', sim.attacks.length, 'minutes', (sim.duration / 60).toFixed(1), 'sets', sim.bug.filter((b) => !b.serve).map((b) => `${b.a}-${b.b}`).join(' '));
     jobs.push([c, sim]);
   }
