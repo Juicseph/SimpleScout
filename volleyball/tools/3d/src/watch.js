@@ -404,6 +404,7 @@ async function main() {
     return s;
   };
 
+  let follow = null; // running next to the film: { index, at, playing, rate }, at in the file's own seconds
   let test = null; // the test-a-defense mode, when the app asks for it
   let live = null; // the set whose speed is on screen
   /* a drawing made on a wider picture is shown smaller here, so none of it is cut off */
@@ -1447,6 +1448,12 @@ async function main() {
   };
 
   addEventListener('keydown', (e) => {
+    if (M.sync) {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('select')) return;
+      if (e.target.closest?.('button') && 'Enter '.includes(e.key)) return;
+      e.preventDefault();
+      return void parent.postMessage({ type: 'side-out-3d', do: 'key', key: e.key, shift: e.shiftKey }, '*');
+    }
     if ($('#about').open || F_.open || e.ctrlKey || e.metaKey || e.altKey || !D) return;
     const k = e.key;
     const cams = Object.keys(SHOTS);
@@ -1478,6 +1485,13 @@ async function main() {
     else if (k === 'n') go(1);
     else if (k === 'p') go(-1);
   });
+  if (M.sync) {
+    document.body.classList.add('sync');
+    addEventListener('message', (e) => {
+      if (inside && e.source === window.parent && e.data && e.data.type === 'side-out-3d' && e.data.sync) follow = { ...e.data.sync };
+    });
+    opt.speed = true;
+  }
   addEventListener('resize', () => D && marks());
   addEventListener('message', (e) => {
     if (inside && e.source === window.parent && e.data && e.data.type === 'side-out-3d' && e.data.go !== undefined) open(e.data.go, e.data.at).then(() => play(true));
@@ -1540,6 +1554,12 @@ async function main() {
     get D() {
       return D;
     },
+    get shown() {
+      return onScreen;
+    },
+    get rallies() {
+      return M.rallies;
+    },
     info: () => ({ ...r.info.render, q, W, H }),
     cam,
     orbit,
@@ -1560,12 +1580,61 @@ async function main() {
       rate = v;
     },
   };
+  /* Next to the film: file seconds to rally seconds, by the touches timed exactly, and then stay with it. */
+  const rallyTime = (at) => {
+    const E = D.ev.filter((e) => e.file != null);
+    if (!E.length) return at;
+    const X = E.filter((e) => e.exact);
+    if (X.length < 2) return at + E.reduce((s, e) => s + e.t - e.file, 0) / E.length;
+    const k = X.findIndex((e) => e.file > at);
+    if (k === 0) return X[0].t + at - X[0].file;
+    if (k < 0) return X[X.length - 1].t + at - X[X.length - 1].file;
+    const [a, b] = [X[k - 1], X[k]];
+    return mix(a.t, b.t, (at - a.file) / Math.max(0.01, b.file - a.file));
+  };
+  let opening = false;
+  const wall = () => performance.timeOrigin + performance.now();
+  let onScreen = null; // which film time is on screen, and since when
+  const keepUp = () => {
+    if (!follow) return;
+    if (follow.index !== ix) {
+      if (opening) return;
+      opening = true;
+      canvas.style.opacity = 0.25; // still the last rally, so do not pass it off as this one
+      open(follow.index).finally(() => {
+        opening = false;
+        canvas.style.opacity = '';
+      });
+      return;
+    }
+    if (opening) return;
+    // The message is a frame old or more by now. If the film stalls, do not run off without it.
+    const since = follow.playing ? clamp((wall() - follow.wall) / 1000, 0, 0.6) * follow.rate : 0;
+    const to = clamp(rallyTime(follow.at + since), T0(), T1());
+    playing = follow.playing && to < T1();
+    rate = follow.rate;
+    const off = to - t;
+    if (Math.abs(off) < 0.0005) return;
+    t = !follow.playing || Math.abs(off) > 0.12 ? to : t + off * 0.6;
+    hud();
+    dirty = true;
+  };
   const loop = (ms) => {
     requestAnimationFrame(loop);
     const real = (ms - prev) / 1000;
     const dt = Math.min(0.1, real);
     prev = ms;
     if (document.hidden || !D || filming) return;
+    if (M.sync) {
+      keepUp();
+      if (dirty) {
+        dirty = false;
+        const at = wall();
+        draw(t);
+        onScreen = { t, wall: at };
+      }
+      return;
+    }
     if (playing && held) {
       stay -= dt;
       if (stay <= 0) show(null);
@@ -1610,7 +1679,8 @@ async function main() {
       prev = x;
       loop(x);
     });
-    if (HASH.t === undefined && !test) play(true);
+    if (HASH.t === undefined && !test && !M.sync) play(true);
+    if (M.sync) parent.postMessage({ type: 'side-out-3d', do: 'synced' }, '*');
   }
   window.READY = 1;
 }

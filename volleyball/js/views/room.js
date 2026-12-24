@@ -55,6 +55,7 @@
     });
     // The selected attack's rally, or the whole match from the top.
     const in3d = () => { player.video.pause(); VB.replay.open(match, sel && sel.rally ? { start: sel.rally[0], at: sel.rally[1] } : {}); };
+    const two = VB.beside(player);
     const paintTicks = () => vid() && player.paintTicks(attacks.filter((a) => a.videoId === vid().id).map((a) => ({ t: a.t, cls: a.team === 'A' ? 'a' : 'b' })));
 
     async function openVideo(ix) {
@@ -135,6 +136,7 @@
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'More', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },
           VB.replay.has(match) ? { label: 'Watch in 3D', run: in3d } : null,
+          VB.replay.has(match) ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: () => two.toggle() } : null,
           attacks.length ? { label: 'Line up film and tags', run: () => { lineOpen = true; if (!lining()) { lineOpen = false; return ui.toast('Open the video first.'); } if (!sel) checkFirst(); else open(sel); } } : null,
           { label: 'Export this match', run: () => ui.download(`${match.title}.sideout.json`, JSON.stringify(store.backup(match.id))) },
         ]) }, ui.icon('more')));
@@ -664,6 +666,6 @@
       if (last && player.ready && !lining()) player.seek(last.t + 1);
     });
 
-    return () => { document.removeEventListener('keydown', onKey); player.destroy(); };
+    return () => { document.removeEventListener('keydown', onKey); two.set(false); player.destroy(); };
   };
 })();

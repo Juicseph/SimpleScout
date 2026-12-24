@@ -313,6 +313,16 @@ test('a first-ball swing knows who passed the serve', () => {
   assert.equal(touches.passers(null, LINKED).size, 0);
 });
 
+test('the film clock knows which rally is on, and does not switch while one is ending', () => {
+  const m = VB.SAMPLE.matches[0];
+  const c = VB.touches.clock(m, VB.SAMPLE.rallies[m.id], VB.SAMPLE.attacks.filter((a) => a.matchId === m.id));
+  assert.equal(c.length, VB.SAMPLE.rallies[m.id].rallies.length);
+  c.forEach((r, i) => {
+    assert.ok(r.on < r.from && r.from <= r.to);
+    if (i && c[i - 1].videoId === r.videoId) assert.ok(r.on > c[i - 1].to, `rally ${i} comes on during the one before`);
+  });
+});
+
 test('a defense is measured against real landing spots', () => {
   const D = VB.defense;
   const at = (land, o = {}) => ({ id: String(land), m: { id: 'm' }, num: '4', shot: 'cross', result: 'kill', ...o, a: { contact: [1, -0.8], land, rally: null, ...o.a } });

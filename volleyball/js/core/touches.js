@@ -49,6 +49,22 @@
     return out;
   }
 
+  /* When each rally is on film. shift: film time minus the file's own clock, so the 3D view can follow the film. */
+  function clock(match, pack, attacks) {
+    const out = [];
+    for (const r of list(match, pack, attacks)) {
+      const now = out[out.length - 1];
+      if (now && now.ri === r.ri) { now.to = r.a.t; if (now.shift == null && r.hit.t != null) now.shift = r.a.t - r.hit.t; }
+      else out.push({ ri: r.ri, videoId: r.a.videoId, from: r.a.t, to: r.a.t, shift: r.hit.t == null ? null : r.a.t - r.hit.t });
+    }
+    // The 3D comes on a little before the serve, but not while the rally before it is still ending.
+    out.forEach((r, i) => {
+      const last = out[i - 1];
+      r.on = Math.max(r.from - 3.2, last && last.videoId === r.videoId ? Math.min(last.to + 2.2, r.from - 1.2) : -Infinity);
+    });
+    return out.filter((r) => r.shift != null);
+  }
+
   /* Serves. pass: what the receivers made of it, 0 to 3. An ace is a 0 and an error has none. */
   function serves(rows) {
     return rows.filter((r) => r.kind === 'S').map((r) => {
@@ -175,5 +191,5 @@
     return `#${r.num} · ${r.kind === 'S' ? serveKind(r.hit).toLowerCase() + ' serve · ' : ''}${how ? how() : KINDS[r.kind].toLowerCase()}`;
   };
 
-  VB.touches = { list, serves, passes, digs, blocks, defended, setTimes, passers, halves, quantile, mean, passAvg, serveKind, ownSpot, flip, say, KINDS, PASS, other };
+  VB.touches = { list, clock, serves, passes, digs, blocks, defended, setTimes, passers, halves, quantile, mean, passAvg, serveKind, ownSpot, flip, say, KINDS, PASS, other };
 })(typeof window !== 'undefined' ? window : globalThis);

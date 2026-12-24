@@ -19,6 +19,7 @@
     const video = h('video', { playsinline: true, preload: 'auto' });
     const cover = h('div', { class: 'cover', hidden: true });
     const stage = h('div', { class: 'stage' }, video, cover);
+    const screens = h('div', { class: 'screens' }, stage);
     // Drawings go over the picture itself, not the black bars beside it.
     const ink = VB.ink.layer(stage, () => {
       const [W, H, w, k] = [stage.clientWidth, stage.clientHeight, video.videoWidth || 16, video.videoHeight || 9];
@@ -40,7 +41,7 @@
       btn('next', 'Next clip', () => opts.onnext()),
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
       btn('pen', 'Draw on the film', () => drawHere()),
-      btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || stage).requestFullscreen())));
+      btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || (screens.children.length > 1 ? el : stage)).requestFullscreen())));
 
     playBtn.addEventListener('click', (e) => { toggle(); if (e.detail) playBtn.blur(); });
     stage.addEventListener('click', (e) => { if (e.target === video) toggle(); });
@@ -114,6 +115,7 @@
       time.textContent = opts.scope === 'clip' && clip
         ? `${Math.max(0, t - a).toFixed(1)} / ${(b - a).toFixed(1)} s` : `${ui.clock(t)} / ${ui.clock(b)}`;
       if (opts.ontime) opts.ontime(t);
+      if (api.onpaint) api.onpaint();
     }
     let marked = [];
     function paintTicks(marks = marked) {
@@ -205,15 +207,18 @@
     }
 
     paintSpeeds();
-    return {
-      el: h('div', { class: 'player' }, stage, bar), stage, bar, video, load, cue, toggle, seek, skip, step, play, nudgeSpeed, paintTicks, paint, draw: drawHere, stopDrawing: (keep) => ink.finish(keep),
+    const el = h('div', { class: 'player' }, screens, bar);
+    const api = {
+      el, stage, screens, onpaint: null, bar, video, load, cue, toggle, seek, skip, step, play, nudgeSpeed, paintTicks, paint, draw: drawHere, stopDrawing: (keep) => ink.finish(keep),
       get drawing() { return ink.busy; },
       clearClip() { clip = null; ended = false; },
       get clip() { return clip; },
       get ready() { return !!loaded; },
+      get at() { return current; },
       showCover,
       destroy() { ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
     };
+    return api;
   }
 
   function clipOf(row) {
@@ -247,6 +252,8 @@
     });
     const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };
     const go3d = VB.replay.button(in3d, 'btn dark');
+    const two = VB.beside(player);
+    const goTwo = h('button', { type: 'button', class: 'btn dark', 'aria-pressed': 'false', onclick: (e) => { const on = two.toggle(); goTwo.setAttribute('aria-pressed', on); goTwo.textContent = on ? 'Film only' : 'Film and 3D'; root.classList.toggle('wide', on); if (e.detail) goTwo.blur(); } }, 'Film and 3D');
 
     function show() {
       const r = rows[i];
@@ -254,6 +261,7 @@
       list.children[i].scrollIntoView({ block: 'nearest' });
       const a = r.a;
       go3d.hidden = !VB.replay.ready(r);
+      goTwo.hidden = go3d.hidden && !two.on;
       if (r.point) return showPoint(r);
       if (r.touch) return showTouch(r);
       const ct = VB.court.make({ dir: geoDir(a), px: a.from === 'left' || a.from === 'right' ? 250 : 150, view: { y0: -9 }, label: 'Route for this clip' });
@@ -295,11 +303,11 @@
 
     const root = h('dialog', { class: 'watch', 'aria-label': title },
       h('div', { class: 'watch-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${rows.length} clip${rows.length === 1 ? '' : 's'}`),
-        h('span', { class: 'grow' }), go3d,
+        h('span', { class: 'grow' }), goTwo, go3d,
         h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.touch ? r.a.attackId || '' : r.id}`); } }, 'Open in film room'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Close', onclick: () => close() }, ui.icon('x'))),
       h('div', { class: 'watch-body' }, player.el, h('div', { class: 'watch-side' }, info, list)));
-    function close() { document.removeEventListener('keydown', onKey); player.destroy(); root.close(); root.remove(); }
+    function close() { document.removeEventListener('keydown', onKey); two.set(false); player.destroy(); root.close(); root.remove(); }
     root.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
     // On the document, because nothing in here has focus after a click on the picture.
     function onKey(e) {

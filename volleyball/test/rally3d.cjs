@@ -1,6 +1,6 @@
 /*
  * Checks the 3D view from the coach's side: opening it from a match, from the clips behind a stat, and from an imported file.
- *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|files]
+ *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|beside|files]
  * Uses only the invented sample and fixture matches. Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -90,6 +90,57 @@ async function fromSample() {
 }
 
 /* A coach's own work in the viewer: moving players, drawing, saving a video. */
+// The film on one side and the same rally in 3D on the other, in step.
+async function beside() {
+  const { ctx, p } = await start('beside');
+  p.setDefaultTimeout(45000);
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.watch(VB.stats.enrichAll(VB.store.attacksOf(m.id), m, VB.store.settings().setTypes).slice(0, 4), 'First four'); });
+  await p.waitForFunction(() => { const v = document.querySelector('.watch video'); return v && v.readyState > 1; });
+  await p.locator('.playbar select').selectOption('loop'); // stay on each clip until told
+  await p.locator('.cliplist button').first().click();
+  await p.locator('.watch-head button', { hasText: 'Film and 3D' }).click();
+  await p.waitForSelector('.pane3d iframe');
+  const f = await (await p.$('.pane3d iframe')).contentFrame();
+  await f.waitForFunction('window.READY', null, { timeout: 60000 });
+  const rows = VB.SAMPLE.attacks.filter((a) => a.matchId === 'sample-m1').slice(0, 4);
+  // Paused on contact in two different rallies: the 3D must be on that rally, at that touch.
+  for (const a of [rows[0], rows[2]]) {
+    await p.evaluate((t) => { const v = document.querySelector('.watch video'); v.pause(); v.currentTime = t; }, a.t);
+    await f.waitForFunction(([ri, hi]) => { const { D } = APP; const e = D && D.ev.find((x) => x.i === hi); return e && D.rally === APP.rallies[ri] && Math.abs(APP.t - e.t) < 0.04; }, a.rally);
+  }
+  await shot(p, '3d-beside');
+  ok('paused on a contact, the 3D shows the same rally at the same touch');
+
+  // Rows 2 and 3 are clips from different rallies, so playing on from the end of one means a change of rally.
+  await p.locator('.playbar button[aria-label="Next clip"]').click();
+  await f.waitForFunction((ri) => APP.D.rally === APP.rallies[ri] && document.querySelector('#busy').hidden, rows[1].rally[0]);
+  const off = [];
+  for (let i = 0; i < 12; i++) {
+    await p.waitForTimeout(120);
+    const film = await p.evaluate(() => { const v = document.querySelector('.watch video'); return { t: v.currentTime, at: performance.timeOrigin + performance.now(), on: !v.paused }; });
+    const pic = await f.evaluate(() => { const e = APP.D.ev.find((x) => x.exact); return { t: APP.shown.t - e.t + e.file, at: APP.shown.wall }; });
+    if (film.on) off.push(Math.abs(pic.t - film.t - (pic.at - film.at) / 1000));
+  }
+  off.sort((a, b) => a - b);
+  // The 3D can only be as current as its last frame, and frames are slow without a graphics card.
+  const frame = await f.evaluate(() => new Promise((done) => { let n = 0; const t0 = performance.now(); const go = () => (++n > 8 ? done((performance.now() - t0) / 8000) : requestAnimationFrame(go)); requestAnimationFrame(go); }));
+  const typical = off[off.length >> 1];
+  assert.ok(off.length > 6 && typical < Math.max(0.08, frame / 2), `typically ${typical} s apart, over ${off.length} looks, with ${frame} s a frame`);
+  ok(`while playing, the two stay together (typically ${Math.round(typical * 1000)} ms apart, with ${Math.round(frame * 1000)} ms a frame on this machine)`);
+
+  const paused = () => p.evaluate(() => document.querySelector('.watch video').paused);
+  const was = await paused();
+  await f.locator('#gl').click();
+  await f.locator('body').press(' ');
+  await p.waitForFunction((v) => document.querySelector('.watch video').paused !== v, was);
+  await p.locator('.pane-bar button').first().click();
+  assert.match(await p.locator('.pane-off').textContent(), /0\.1 s/);
+  await p.locator('.watch-head button', { hasText: 'Film only' }).click();
+  assert.equal(await p.locator('.pane3d').count(), 0);
+  ok('keys in the 3D pane work the film, the 3D can be nudged, and film only takes it away');
+  await ctx.close();
+}
+
 // Real swings against a defense the coach sets up.
 async function defense() {
   const { ctx, p } = await start('defense');
@@ -276,7 +327,7 @@ async function fromFiles() {
   await ctx.close();
 }
 
-const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense };
+const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, beside };
 const only = process.argv[3]; // one part by name, to run them side by side
 Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);
