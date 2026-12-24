@@ -38,15 +38,32 @@
   }
 
   /* opts.start: rally to open. opts.at: touch in it to start from. opts.only: { title, list: [[rally, touch]] }, the clips behind a stat. */
-  function open(match, opts = {}) {
+  const open = (match, opts = {}) => stage(match.title, () => ({ ...pack(match), ...opts }), (d) => keep(match, d));
+
+  // A play from the playbook, once for each hitter. onkeep gets the spots and drawings added to one of them.
+  function openDrawn(play, team, other, onkeep) {
+    const players = (nums, posOf, libero) => Object.fromEntries(nums.map((n) => [n, { pos: posOf(n) || null, libero: n === libero }]));
+    const list = VB.plays.rallies(play, other.six);
+    const data = {
+      drawn: { name: play.name }, rallies: list, start: Math.max(0, play.runs.findIndex((r) => r.num === play.to)),
+      teams: {
+        A: { name: team.name, colors: { ...COLORS.A, ...(team.colors || {}) }, players: players(play.six, team.posOf, team.libero), setters: [play.setter] },
+        B: { name: other.name, colors: other.colors || { main: '#5b6470', second: '#d9dde2' }, players: players(other.six, other.posOf), setters: [other.setter] },
+      },
+    };
+    return stage(play.name, () => data, (d) => list[d.index] && onkeep(list[d.index].plan.num, d));
+  }
+
+  // The viewer over the app. data: what it asks for once it is up. onkeep: spots and drawings to save.
+  function stage(title, data, onkeep) {
     const last = document.activeElement;
-    const frame = h('iframe', { src: 'rally3d.html', title: `${match.title} in 3D`, allow: 'fullscreen' });
-    const root = h('dialog', { class: 'replay', 'aria-label': `${match.title} in 3D` }, frame);
+    const frame = h('iframe', { src: 'rally3d.html', title: `${title} in 3D`, allow: 'fullscreen' });
+    const root = h('dialog', { class: 'replay', 'aria-label': `${title} in 3D` }, frame);
     const hear = (e) => {
       if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'side-out-3d') return;
-      if (e.data.do === 'ready') { frame.contentWindow.postMessage({ type: 'side-out-3d', match: { ...pack(match), ...opts } }, '*'); frame.focus(); }
+      if (e.data.do === 'ready') { frame.contentWindow.postMessage({ type: 'side-out-3d', match: data() }, '*'); frame.focus(); }
       if (e.data.do === 'close') close();
-      if (e.data.do === 'keep') keep(match, e.data);
+      if (e.data.do === 'keep') onkeep(e.data);
       if (e.data.do === 'setups' && Array.isArray(e.data.setups)) store.setKV('defenses', e.data.setups);
     };
     function close() {
@@ -100,5 +117,5 @@
 
   const button = (run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, 'Watch in 3D');
 
-  VB.replay = { has, pack, open, openClips, openPlay, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
+  VB.replay = { has, pack, open, openClips, openPlay, openDrawn, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
 })();

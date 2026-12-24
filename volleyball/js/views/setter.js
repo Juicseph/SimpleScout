@@ -53,7 +53,6 @@
       return box(h('p', {}, h('b', {}, 'No forecast here. '), `Tried on ${T.n} sets it had not seen, the rotation and the pass said no more about where the ball goes than ${subject}’s usual split does: ${usual}.`),
         h('p', { class: 'muted small' }, 'Either this setter is hard to read, or there is too little film to tell. It is tried again whenever you add film.'));
     }
-    const phase = VB.PHASES.find((p) => p.id === ask.phase).label.toLowerCase();
     const now = { rot: ask.rot, pass: +ask.pass, phase: ask.phase };
     const odds = M.odds(now);
     const same = (r) => r.rot === ask.rot && F.CUES.pass(r) === F.CUES.pass(now);

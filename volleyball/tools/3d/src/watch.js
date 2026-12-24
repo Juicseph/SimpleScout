@@ -517,7 +517,7 @@ async function main() {
         chip.style.setProperty('--c', S.color);
         chip.replaceChildren(
           el('b', {}, S.sec === null ? S.name : `${S.sec.toFixed(2)} s · ${Math.round(S.mph)} mph`),
-          el('span', {}, S.sec === null ? 'No exact time in this file' : `${S.name}, hands to hitter · calculated`),
+          el('span', {}, S.sec === null ? 'No exact time in this file' : `${S.name}, hands to hitter · ${M.drawn ? 'your tempo' : 'calculated'}`),
         );
       }
       const { x, y, on } = beside(S, chip.offsetWidth, chip.offsetHeight, 64);
@@ -656,9 +656,9 @@ async function main() {
     const E = test ? { k: '', t: test.say(R), by: R.hits[R.test.hi] } : ending(R);
     D.end = E;
     people.officials(D);
-    arena.say(`SET ${R.set}  •  ${R.a}–${R.b}`);
-    $('#title').textContent = `Set ${R.set}, ${R.a}–${R.b}`;
-    $('#sub').textContent = test ? `Swing ${i + 1} of ${M.rallies.length} · ${E.t}` : `${nameOf(R.serve)} serving · ${E.t}${F.end === 'only' ? ` · ${M.only.title}` : ''}`;
+    arena.say(M.drawn ? 'PLAYBOOK' : `SET ${R.set}  •  ${R.a}–${R.b}`);
+    $('#title').textContent = M.drawn ? `${M.drawn.name}: ${R.plan.title.toLowerCase()}` : `Set ${R.set}, ${R.a}–${R.b}`;
+    $('#sub').textContent = M.drawn ? R.plan.say : test ? `Swing ${i + 1} of ${M.rallies.length} · ${E.t}` : `${nameOf(R.serve)} serving · ${E.t}${F.end === 'only' ? ` · ${M.only.title}` : ''}`;
     if (test) test.shown(R);
     $('#sa').textContent = R.a;
     $('#sb').textContent = R.b;
@@ -697,6 +697,7 @@ async function main() {
   };
   const label = () => {
     if (test) return void ($('#rec').textContent = 'What if: defenders placed by you. Not video');
+    if (M.drawn) return void ($('#rec').textContent = 'A play drawn up by the coach, not video');
     const n = yours ? (M.rallies[ix].fix || []).length : 0;
     $('#rec').textContent = `Reconstruction from match stats, not video${n ? ` · ${n} ${n === 1 ? 'spot' : 'spots'} set by coach` : ''}`;
   };
@@ -948,7 +949,11 @@ async function main() {
     const pad = 16 * k;
     // score
     let x = pad;
-    const cells = [
+    const cells = M.drawn ? [
+      [$('#na').textContent, v('--h'), v('--hi')],
+      [M.drawn.name, '#fff', '#14161b'],
+      [R.plan.title, '#14161b', '#fff'],
+    ] : [
       [$('#na').textContent, v('--h'), v('--hi')],
       [$('#sa').textContent, '#fff', '#14161b'],
       [$('#nb').textContent, v('--v'), v('--vi')],
@@ -999,7 +1004,7 @@ async function main() {
     // set speed
     if (live && live.fade > 0.02) {
       const S = live;
-      const [a, c] = S.sec === null ? [S.name, 'No exact time in this file'] : [`${S.sec.toFixed(2)} s · ${Math.round(S.mph)} mph`, `${S.name}, hands to hitter · calculated`];
+      const [a, c] = S.sec === null ? [S.name, 'No exact time in this file'] : [`${S.sec.toFixed(2)} s · ${Math.round(S.mph)} mph`, `${S.name}, hands to hitter · ${M.drawn ? 'your tempo' : 'calculated'}`];
       g.font = HEAD(24 * k);
       const aw = g.measureText(a).width;
       g.font = BODY(13.5 * k, 500);
@@ -1076,7 +1081,7 @@ async function main() {
     const c = await pickCodec(...SIZES[shape]);
     $('#fgo').disabled = !c;
     $('#fnote').textContent = c
-      ? `About ${Math.round(secs)} seconds, from the ${SHOTS[view()].name.toLowerCase()} camera${view() !== shot ? ', which fits a tall picture better' : ''}. It says on the video that it is a reconstruction.${c.kind === 'avc' ? '' : ' This browser can only write a kind of MP4 that iPhones may not play. Chrome or Edge on a Mac or Windows computer writes the usual kind.'}`
+      ? `About ${Math.round(secs)} seconds, from the ${SHOTS[view()].name.toLowerCase()} camera${view() !== shot ? ', which fits a tall picture better' : ''}. It says on the video that it is a ${M.drawn ? 'play drawn up, not film' : 'reconstruction'}.${c.kind === 'avc' ? '' : ' This browser can only write a kind of MP4 that iPhones may not play. Chrome or Edge on a Mac or Windows computer writes the usual kind.'}`
       : 'This browser cannot save video. Open Side Out in Chrome or Edge and try again.';
   };
   const picks = (attr, set) =>
@@ -1134,7 +1139,7 @@ async function main() {
       });
       if (!got) return pageOf('#fopts');
       const R = M.rallies[ix];
-      const name = `${nameOf('A')} ${nameOf('B')} set ${R.set} ${R.a}-${R.b}.mp4`.replace(/[^\w .-]+/g, '');
+      const name = M.drawn ? `${M.drawn.name} ${R.plan.title.toLowerCase()}.mp4`.replace(/[^\w .-]+/g, '') : `${nameOf('A')} ${nameOf('B')} set ${R.set} ${R.a}-${R.b}.mp4`.replace(/[^\w .-]+/g, '');
       drop_();
       url = URL.createObjectURL(got.blob);
       $('#fout').src = url;
@@ -1160,7 +1165,7 @@ async function main() {
   const nameEv = (e, i) =>
     i === D.ev.length - 1 || (i === D.ev.length - 2 && D.end.by && e.i === M.rallies[ix].hits.indexOf(D.end.by))
       ? e.skill === 'A' && D.end.k === 'kill' && e.team === D.win
-        ? 'Kill'
+        ? M.drawn ? 'Swing' : 'Kill'
         : e.skill === 'S' && D.end.k === 'ace'
           ? 'Ace'
           : KIND[e.skill]
@@ -1313,9 +1318,20 @@ async function main() {
   $('#about').onclick = (e) => {
     if (e.target.id === 'about') e.target.close();
   };
-  if (M.byHand)
+  if (M.drawn) {
+    document.body.classList.add('drawn');
+    $('#open').textContent = 'Each option';
+    $('#list h2').textContent = 'Who gets the ball';
+    $('#filmh').textContent = 'Save this play as a video';
+    $('#filep').innerHTML = '<b>Drawn up by you:</b> the pass, the runs, the set times and where each swing goes.';
+    // the parts about match files do not apply to a drawing
+    for (const q of document.querySelectorAll('#about p')) if (/^(Worked out|Estimated|The officials)/.test(q.textContent)) q.hidden = true;
+    for (const q of document.querySelectorAll('#about p')) if (/^Yours/.test(q.textContent)) q.innerHTML = '<b>Yours too:</b> any spot you set with Move players, and anything you draw. They are kept with the play.';
+    $('#clockp').after(el('p', {}, el('b', {}, 'Worked out: '), 'how the ball flies on your set times, jump heights, footwork, and where everyone without a run goes.'));
+    $('#clockp').innerHTML = '<b>Made up:</b> the serve, the other side and how they block and dig. They follow the ball and do not fall for fakes, so this shows what the play looks like, not whether it would work.';
+  } else if (M.byHand)
     $('#filep').innerHTML = '<b>From your charting:</b> who touched the ball, what kind of touch it was, where on the court, and how good it was. The score and line-ups come from it too. A touch without a spot is put where that kind of ball is usually played, and a player nobody named wears a shirt without a number.';
-  $('#clockp').innerHTML = M.byHand
+  if (!M.drawn) $('#clockp').innerHTML = M.byHand
     ? '<b>Times:</b> a touch charted with the film stopped is good to a frame. One charted while the film ran is only as exact as the key press, so no set speed is shown for it.'
     : M.rallies.some((x) => x.hits.some((h) => h.exact))
     ? '<b>Times:</b> serves, passes, sets and attacks are timed to the split second from the .xml file. Digs and blocks are fitted between them.'
@@ -1390,7 +1406,7 @@ async function main() {
     const kids = [];
     for (const i of list) {
       const x = M.rallies[i];
-      if (x.set !== set) {
+      if (x.set !== set && !M.drawn) {
         set = x.set;
         kids.push(el('h3', {}, `Set ${set}`));
       }
@@ -1406,9 +1422,9 @@ async function main() {
               play(true);
             },
           },
-          el('span', { class: 'sc' }, `${x.a}–${x.b}`),
-          el('span', { class: 'ds' }, el('i', { class: ends[i].by.team }), ends[i].t),
-          el('span', { class: 'nt' }, x.hits.length === 1 ? '1 touch' : `${x.hits.length} touches`, x.fix || x.ink ? el('b', {}, x.fix && x.ink ? ' · moved, drawn' : x.fix ? ' · moved' : ' · drawn') : ''),
+          M.drawn ? null : el('span', { class: 'sc' }, `${x.a}–${x.b}`),
+          el('span', { class: 'ds' }, el('i', { class: ends[i].by.team }), M.drawn ? x.plan.title : ends[i].t),
+          el('span', { class: 'nt' }, M.drawn ? x.plan.say : x.hits.length === 1 ? '1 touch' : `${x.hits.length} touches`, x.fix || x.ink ? el('b', {}, x.fix && x.ink ? ' · moved, drawn' : x.fix ? ' · moved' : ' · drawn') : ''),
         ),
       );
     }

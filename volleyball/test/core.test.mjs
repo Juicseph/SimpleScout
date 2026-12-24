@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast', 'plays']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -700,4 +700,73 @@ test('forecast odds add up, follow the pass, and a match is never used to foreca
   const flip = rows.map((r) => (r.m === 'm0' ? r : { ...r, lane: { left: 'right', right: 'left', middle: 'back', back: 'middle' }[r.lane] }));
   assert.equal(FC.test(flip).ok, false);
   assert.equal(FC.usable([{ lane: 'left', type: 'Dump' }, { lane: '', type: 'x' }]).length, 0);
+});
+
+/* ---------- playbook ---------- */
+const PL = VB.plays;
+const JOB = { 1: 'S', 2: 'OH', 3: 'MB', 4: 'OPP', 5: 'OH', 6: 'MB', 9: 'DS' };
+const ctx = { posOf: (n) => JOB[n], libero: '9', types: VB.DEFAULT_SET_TYPES, known: {}, liked: () => null };
+const newPlay = (o = {}) => PL.start({ id: 'p', name: 'Play', teamId: 't', wsId: 'w', six: ['1', '2', '3', '4', '5', '6'], rot: 1, ...ctx, ...o });
+
+test('a new play gives every hitter a run they can make, and the libero the pass', () => {
+  for (const rot of PL.ORDER) {
+    const p = newPlay({ six: MU.turnTo(['1', '2', '3', '4', '5', '6'], 1, rot), rot });
+    assert.ok(PL.valid(p), `rotation ${rot}`);
+    assert.equal(p.setter, '1');
+    assert.equal(p.passer, '9');
+    assert.equal(PL.clash(p), null, `rotation ${rot}`);
+    assert.ok(p.runs.length >= 3 && !p.runs.some((r) => r.num === '1' || r.num === '9'));
+    for (const r of p.runs) {
+      const lane = VB.DEFAULT_SET_TYPES.find((t) => t.id === r.type).lane;
+      assert.equal(lane === 'back', PL.isBack(p.six, r.num), `#${r.num} ${r.type}`);
+      if (lane === 'back') assert.ok(r.at[1] <= PL.LINE);
+    }
+  }
+});
+
+test('a play uses the team’s own set times and spots, and what each hitter likes', () => {
+  const swings = [...Array(6)].map((_, i) => ({ type: 'Go', sec: 0.8 + i * 0.02, at: [0.4, -1.3] })).concat({ type: '1', sec: 0.2, at: [5, -1] });
+  const known = PL.learn(swings);
+  assert.deepEqual(known, { Go: { sec: 0.85, n: 6, at: [0.4, -1.3] } });
+  const p = newPlay({ known, liked: (n) => (n === '2' ? 'Go' : n === '3' ? 'Slide' : n === '4' ? 'Pipe' : null) });
+  const of = (n) => p.runs.find((r) => r.num === n);
+  assert.deepEqual([of('2').type, of('2').sec, of('2').at], ['Go', 0.85, [0.4, -1.3]]);
+  assert.equal(of('3').type, '1'); // the right side is taken, so the middle does not start with a slide into them
+  assert.equal(of('4').type, '5'); // a front-row hitter is not given a back-row set
+});
+
+test('runs stay possible, and two that would collide are named', () => {
+  const r = PL.fix({ num: '5', type: 'Pipe', from: [4, -3], at: [12, -1], sec: 9, shot: [20, -4], style: 'H' }, true);
+  assert.deepEqual([r.at, r.sec, r.shot], [[9.2, PL.LINE], 2.2, [8.8, 0.6]]);
+  assert.ok(r.from[1] <= r.at[1] - 1.2 && Math.hypot(r.from[0] - r.at[0], r.from[1] - r.at[1]) >= 1.9);
+  const p = newPlay();
+  p.runs = [PL.run('3', 'Slide', VB.DEFAULT_SET_TYPES), { ...PL.run('4', '5', VB.DEFAULT_SET_TYPES), sec: 0.9 }];
+  assert.deepEqual(PL.clash(p), ['3', '4']);
+  assert.equal(PL.peak(0.3), null);
+  assert.ok(PL.peak(1.35) > 4 && PL.peak(0.95) < 3.6);
+});
+
+test('turning a play keeps the runs of whoever stays in their row', () => {
+  const p = newPlay();
+  p.runs.find((r) => r.num === '3').sec = 0.71;
+  const q = PL.reseat(p, { six: MU.turnTo(p.base, 1, 6), rot: 6, ...ctx });
+  assert.ok(PL.valid(q));
+  assert.equal(q.six[5], '1');
+  assert.equal(q.runs.find((r) => r.num === '3').sec, 0.71);
+  for (const r of q.runs) assert.equal(VB.DEFAULT_SET_TYPES.find((t) => t.id === r.type).lane === 'back', PL.isBack(q.six, r.num));
+});
+
+test('each hitter gets the ball once, on the time that was drawn', () => {
+  const p = newPlay();
+  const list = PL.rallies(p, ['1', '2', '3', '4', '5', '6']);
+  assert.deepEqual(list.map((r) => r.plan.num), p.runs.map((r) => r.num));
+  for (const [i, r] of list.entries()) {
+    const ev = VB.flight.contacts(r, () => 0.5);
+    VB.flight.clock(ev);
+    const [set, hit] = [ev.find((e) => e.skill === 'E'), ev.find((e) => e.skill === 'A')];
+    assert.ok(Math.abs(hit.t - set.t - p.runs[i].sec) < 0.02);
+    assert.deepEqual(hit.c, p.runs[i].at);
+    assert.equal(r.plan.runs.length, p.runs.length);
+  }
+  for (const bad of [null, {}, { ...p, setter: '77' }, { ...p, passer: p.setter }, { ...p, runs: [{ num: '2' }] }, { ...p, runs: [p.runs[0], p.runs[0]] }, { ...p, pass: [NaN, 1] }]) assert.equal(PL.valid(bad), false);
 });

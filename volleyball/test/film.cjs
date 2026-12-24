@@ -1,8 +1,8 @@
 /*
  * Drives the film room in Chromium: charting every touch by hand, court lines, two swings side by side,
- * and the matchup page.
+ * the matchup page, and the playbook.
  *   node volleyball/test/film.cjs            everything
- *   node volleyball/test/film.cjs matchup    one part: chart, lines, compare or matchup
+ *   node volleyball/test/film.cjs matchup    one part: chart, lines, compare, matchup, playbook or playbook3d
  * Needs Playwright. Uses the sample match's own film.
  */
 const { chromium } = require('playwright');
@@ -249,10 +249,94 @@ async function matchup(b) {
   await p.close();
 }
 
+async function newPlay(p) {
+  await p.goto(URL_ + '#/playbook');
+  await p.waitForSelector('.page h1');
+  await p.locator('.btn', { hasText: 'New play' }).first().click();
+  await p.waitForSelector('.pb-row');
+}
+const played = (p) => p.evaluate(() => VB.store.kv.plays);
+
+async function playbook(b) {
+  const p = await open(b);
+  await newPlay(p);
+  const [a] = await played(p);
+  eq([a.name, a.rot, a.runs.length, a.six[0]], ['Play 1', 1, 4, a.setter], 'a new play has a run for every hitter');
+  const mean = await p.evaluate((q) => { const F = VB.app.rowsOf(q.teamId).filter((r) => r.type === q.runs[0].type); const t = new Map(); for (const m of VB.store.matchesOf(q.wsId)) for (const [k, v] of VB.touches.setTimes(VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id))) t.set(k, v); const x = F.filter((r) => t.has(r.id)).map((r) => t.get(r.id)); return x.reduce((n, v) => n + v, 0) / x.length; }, a);
+  assert.ok(Math.abs(mean - a.runs[0].sec) < 0.006, `${mean} against ${a.runs[0].sec}`);
+  console.log(`ok  it starts at the team’s own set time, ${a.runs[0].sec} s`);
+
+  /* Drag where the first hitter meets the ball, then nudge the pass by key. */
+  const mark = p.locator(`.pb-court [data-part="at"][data-num="${a.runs[0].num}"]`);
+  const box = await mark.locator('.pb-contact').boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(box.x + 50, box.y - 4, { steps: 6 });
+  await p.mouse.up();
+  const [m] = await played(p);
+  assert.ok(m.runs[0].at[0] > a.runs[0].at[0] + 0.6, JSON.stringify([a.runs[0].at, m.runs[0].at]));
+  await p.locator('.pb-court [data-part="pass"]').focus();
+  await p.keyboard.press('ArrowRight');
+  await p.keyboard.press('Shift+ArrowUp');
+  const [k] = await played(p);
+  eq(k.pass.map((v, i) => Math.round((v - a.pass[i]) * 10) / 10), [0.1, 0.5], 'a run moves by dragging, the pass by arrow keys');
+
+  /* Another set, its speed, who gets the ball, and two runs into each other. */
+  const row = (n) => p.locator('.pb-row').nth(n);
+  const mb = a.runs.find((r) => r.type === '1').num;
+  await p.locator(`[aria-label="Set for #${mb}"]`).selectOption('Slide');
+  const right = a.runs.find((r) => r.type === '5').num;
+  const slide = (await played(p))[0].runs.find((r) => r.num === mb);
+  await p.locator(`[aria-label^="Set time to #${right},"]`).fill(String(Math.round(slide.sec * 20) / 20 + 0.1));
+  await p.locator(`[aria-label^="Set time to #${right},"]`).dispatchEvent('change');
+  assert.match(await p.locator('.pb-bump').textContent(), /would run into each other/);
+  await p.locator(`[aria-label="Set for #${right}"]`).selectOption('');
+  assert.equal(await p.locator('.pb-bump').isVisible(), false);
+  await p.locator('.pb-row', { has: p.locator(`[aria-label="Set for #${mb}"]`) }).locator('button').click();
+  const [z] = await played(p);
+  eq([z.to, z.runs.length, z.runs.find((r) => r.num === mb).type], [mb, 3, 'Slide'], 'sets, speeds and who gets the ball are kept, and runs that collide are named');
+  assert.equal(await row(0).count(), 1);
+
+  /* Turning, a copy, a backup and back, and the shelf. */
+  await p.locator('[aria-label="Rotation"] button', { hasText: '6' }).click();
+  const [t] = await played(p);
+  eq([t.rot, t.six[5], await p.evaluate((q) => VB.plays.valid(q), t)], [6, t.setter, true], 'the play turns to another rotation');
+  await p.locator('.btn', { hasText: 'Make a copy' }).click();
+  await p.waitForFunction(() => VB.store.kv.plays.length === 2);
+  await p.evaluate(async () => { const s = JSON.parse(JSON.stringify(VB.store.backup())); s.plays.push({ id: 'broken' }); await VB.store.setKV('plays', []); await VB.store.restore(s); });
+  await p.goto('about:blank');
+  await p.goto(URL_ + '#/playbook');
+  await p.waitForSelector('.pb-card');
+  eq(await p.locator('.pb-card b').allTextContents(), ['Play 1', 'Play 1 copy'], 'plays survive a restart and a backup, and a broken one is left out');
+  await p.close();
+}
+
+async function playbook3d(b) {
+  const p = await open(b);
+  await newPlay(p);
+  const [a] = await played(p);
+  await p.locator('.btn', { hasText: 'Watch in 3D' }).click();
+  await p.waitForTimeout(400);
+  const f = p.frames().find((x) => /rally3d/.test(x.url()));
+  await f.waitForFunction(() => window.APP && APP.D && document.querySelector('#busy').hidden, null, { timeout: 50000 });
+  await f.evaluate(() => document.querySelector('#play').classList.contains('on') && document.querySelector('#play').click());
+  eq([await f.locator('#title').textContent(), await f.locator('#rec').textContent(), await f.locator('#sa').isVisible()], [`Play 1: ball to #${a.runs[0].num}`, 'A play drawn up by the coach, not video', false], 'the 3D view says it is a drawn play, with no score');
+  eq(await f.evaluate(() => [...document.querySelectorAll('#rows .ds')].map((x) => x.textContent)), a.runs.map((r) => `Ball to #${r.num}`), 'every hitter can get the ball');
+  // Everyone jumps on their own set time, at the spot that was drawn.
+  const seen = await f.evaluate(() => { const D = APP.D; const E = D.ev.find((e) => e.skill === 'E').t; return D.rally.plan.runs.map((r) => { const q = D.actors.find((x) => x.id === 'A' + r.num); const w = q.at(E + r.sec, 'hand_r'); return { num: r.num, off: Math.hypot(w.x + 4.5 - r.at[0], -w.z - r.at[1]), up: q.at(E + r.sec, 'pelvis').y }; }); });
+  assert.ok(seen.every((x) => x.off < 0.35 && x.up > 1.2), JSON.stringify(seen));
+  console.log(`ok  all ${seen.length} hitters are in the air at their own time and spot`);
+  await f.evaluate(() => document.querySelectorAll('#rows button')[1].click());
+  await f.waitForFunction(() => APP.D.rally === APP.rallies[1] && document.querySelector('#busy').hidden, null, { timeout: 30000 });
+  eq(await f.locator('#title').textContent(), `Play 1: ball to #${a.runs[1].num}`, 'the next option plays');
+  await f.locator('button', { hasText: 'Close' }).last().click({ force: true }).catch(() => {});
+  await p.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   const only = process.argv[2];
-  const parts = { chart: [charting], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], compare: [compare], matchup: [matchup] };
+  const parts = { chart: [charting], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
   for (const [name, list] of Object.entries(parts)) if (!only || only === name) await Promise.all(list.map((f) => f(b)));
   await b.close();
   assert.deepEqual(errors, []);

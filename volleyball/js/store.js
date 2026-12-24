@@ -89,6 +89,7 @@
     for (const m of matchesOf(id)) await deleteMatch(m.id);
     await del('teams', ...teamsOf(id).map((t) => t.id));
     await del('workspaces', id);
+    if (kv.plays) await setKV('plays', kv.plays.filter((p) => p.wsId !== id));
   }
 
   // Takes away only what the sample brought, so film a coach added beside it stays.
@@ -142,6 +143,7 @@
       out.settings = kv.settings || null;
       out.defenses = kv.defenses || [];
       out.reels = kv.reels || [];
+      out.plays = kv.plays || [];
     }
     out.rallies = Object.fromEntries(out.matches.filter((m) => ralliesOf(m.id)).map((m) => [m.id, ralliesOf(m.id)]));
     return out;
@@ -169,6 +171,10 @@
     if (Array.isArray(json.reels) && json.reels.length) {
       const mine = (kv.reels || []).filter((r) => !json.reels.some((x) => x && x.id === r.id));
       await setKV('reels', [...mine, ...json.reels.filter(VB.reels.valid)]);
+    }
+    if (Array.isArray(json.plays) && json.plays.length) {
+      const mine = (kv.plays || []).filter((p) => !json.plays.some((x) => x && x.id === p.id));
+      await setKV('plays', [...mine, ...json.plays.filter(VB.plays.valid)]);
     }
     return { matches: json.matches.length, attacks: json.attacks.length };
   }

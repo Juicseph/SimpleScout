@@ -143,6 +143,10 @@ export function direct(R, opt) {
       else e.h *= S;
     }
   });
+  /* a play a coach drew up: every hitter's own run, whether the ball goes to them or not */
+  const plan = R.plan ? R.plan.runs : [];
+  const runOf = (p) => (p.team === 'A' ? plan.find((r) => r.num === p.num) : null);
+  for (const e of ev) if (e.p && e.skill === 'A' && runOf(e.p)) e.from = runOf(e.p).from;
   clock(ev);
   // back on their feet from a jump and playing the ball again at once: it has to be in front of them, whatever spot the file rounds to
   ev.forEach((e, i) => {
@@ -603,6 +607,11 @@ export function direct(R, opt) {
       let to;
       let pose = 'stand';
       let ov = { h: 0.96, pit: 0.12 };
+      const mine = eSet ? runOf(p) : null;
+      if (mine) {
+        go(p, s0 + 0.05, Math.max(s0 + 0.4, Math.min(tSet + 0.1, tSet + mine.sec - 1.65)), mine.from, { face: toward(team, mine.from, [spot[0], -0.5]), pose, ov, fast: true });
+        continue;
+      }
       if (p === hit) {
         if (eHit.h < 2.5) continue;
         const c = court(team, eHit.c);
@@ -894,7 +903,8 @@ export function direct(R, opt) {
     const d = dist(p.at, sp);
     const from = Math.max(p.t + 0.02, t0 + (p.S ? 0.05 : 0.22));
     a.to(from, ...court(p.team, p.at));
-    const arrive = clamp(from + 0.3 + d / 2.7, from + 0.12, e.t - 0.26);
+    const pace = plan.length ? clamp(d / Math.max(0.1, e.t - 0.65 - from), 1.8, 2.7) : 2.7; // in a drawn play there is time to run in without a sprint
+    const arrive = clamp(from + 0.3 + d / pace, from + 0.12, e.t - 0.26);
     if (d > 1.2) a.turn(from, a.head[a.head.length - 1][1]);
     a.key(from + 0.2, 'stand', { h: 0.96 });
     a.set({ t: e.t, C: [...e.c, e.h], to, face: fc, arrive });
@@ -912,9 +922,9 @@ export function direct(R, opt) {
     cut(p, t0);
     const c = court(e.team, e.c);
     const deep = c[1] < -2.4;
-    const d0 = laneDir(c[0], e.code, e.tempo, deep);
+    const d0 = e.from ? [c[0] - e.from[0], c[1] - e.from[1]] : laneDir(c[0], e.code, e.tempo, deep);
     const dir = e.team === 'A' ? d0 : [-d0[0], -d0[1]];
-    const slide = e.tempo === 'N' && !fake && e.t - Math.max(p.t, t0) > 1.5;
+    const slide = e.tempo === 'N' && (!fake || e.from) && e.t - Math.max(p.t, t0) > 1.5;
     const C = [...e.c, e.h];
     const rise = clamp(e.h - (a.hip + 1.215 * a.body.S) + 0.03, 0.3, 0.68);
     const to = e.t - Math.sqrt((2 * rise) / G) * 0.98;
@@ -957,6 +967,10 @@ export function direct(R, opt) {
       if (room < 0.95) {
         steps = 2;
         back = Math.min(0.9, far);
+      }
+      if (e.from && steps === 4) {
+        back = clamp(dist(e.from, T), 1.4, 2.9);
+        if (back < 2.2) steps = 3;
       }
       const m0 = to - (steps === 4 ? 1.22 : steps === 3 ? 0.86 : 0.62);
       const s0 = [T[0] - u[0] * back, T[1] - u[1] * back];
@@ -1042,21 +1056,29 @@ export function direct(R, opt) {
         const okPass = '#+!'.includes(prev.grade || '#') && court(T, e.c)[1] > -3;
         const sx = court(T, e.c)[0];
         let decoy = null;
-        if (mb && okPass && !quick && hit.tempo !== 'N' && free(mb, e.t - 0.5) && e.t - mb.t > 0.9) {
+        const fakes = [];
+        for (const r of T === 'A' ? plan : []) {
+          const p = P[T].find((q) => q.num === r.num);
+          if (!p || p === hit.p || p === e.p) continue;
+          const f = { team: T, p, c: court(T, r.at), h: r.at[1] < -2.4 ? 2.66 : 2.74, t: e.t + r.sec, tempo: r.tempo, code: r.code, from: r.from };
+          approach(f, Math.min(prev.t + 0.15, f.t - 1.9), true);
+          fakes.push(p);
+        }
+        if (!R.plan && mb && okPass && !quick && hit.tempo !== 'N' && free(mb, e.t - 0.5) && e.t - mb.t > 0.9) {
           const f = { team: T, p: mb, c: court(T, [clamp(sx - 0.75, 1.5, 7.5), -0.85]), h: 2.72, t: e.t + 0.4, tempo: 'Q', code: 'X1' };
           if (Math.abs(court(T, f.c)[0] - court(T, hit.c)[0]) > 1.8) {
             approach(f, prev.t + 0.2, true);
             decoy = mb;
           }
         }
-        cover(T, e.t + 0.14, hit.t, hit, [decoy].filter(Boolean).concat(e.p === hit.p ? [] : []));
+        cover(T, e.t + 0.14, hit.t, hit, [decoy, ...fakes].filter(Boolean));
         if (e.p !== hit.p) {
           const h = court(T, hit.c);
           const q = [mix(court(T, e.c)[0], h[0], 0.45), -2.0];
           if (free(e.p, hit.t) && hit.t - e.p.t > 0.4) go(e.p, e.p.t + 0.05, hit.t - 0.05, q, { face: toward(T, q, h), pose: 'low', ov: { h: 0.84 } });
         }
         defend(O, e.t + (quick ? 0.0 : 0.16), hit, blk, dg, quick);
-        if (decoy) busy.set(decoy, decoy.a.tLand + 0.25);
+        for (const p of [decoy, ...fakes]) if (p) busy.set(p, p.a.tLand + 0.25);
       } else if (next && next.team === O) {
         toBase(T, e.t + 0.2, next.t + 0.6, [e.p]);
         for (const p of P[O]) if (p !== next.p && free(p, e.t + 0.3)) go(p, e.t + 0.3, next.t, p.front ? [NETX[p.job], -2.6] : baseSpot(p), { face: face(O), pose: 'ready' });
@@ -1073,7 +1095,7 @@ export function direct(R, opt) {
       const tSet = st ? st.t : hit.t;
       if (st) st.prevGrade = e.grade;
       runOffense(T, t0, tSet, st, hit, [e.p]);
-      if (e.p !== (hit && hit.p) && e.p !== (st && st.p) && tSet - e.t > 0.7) {
+      if (e.p !== (hit && hit.p) && !runOf(e.p) && e.p !== (st && st.p) && tSet - e.t > 0.7) {
         const q = e.p.front && !e.p.S && e.p.job !== 'M' ? [e.p.job === 'L' ? 0.4 : 8.7, -4.2] : [clamp(e.p.at[0], 1.5, 7.5), clamp(e.p.at[1] + 0.8, -6.4, -4.4)];
         go(e.p, e.t + 0.32, tSet + 0.1, q, { face: face(T), pose: 'stand', ov: { h: 0.95, pit: 0.14 } });
       }

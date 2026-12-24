@@ -2,7 +2,7 @@
 (function () {
   const VB = window.VB;
   const { h, ui, store } = VB;
-  const NAV = [['film', 'Film'], ['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['rotations', 'Rotations'], ['setter', 'Setter'], ['tempo', 'Set speed'], ['serve', 'Serve and pass'], ['defense', 'Block and dig'], ['matchup', 'Matchup'], ['season', 'Season'], ['report', 'Report'], ['reels', 'Reels']];
+  const NAV = [['film', 'Film'], ['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['rotations', 'Rotations'], ['setter', 'Setter'], ['tempo', 'Set speed'], ['serve', 'Serve and pass'], ['defense', 'Block and dig'], ['matchup', 'Matchup'], ['playbook', 'Playbook'], ['season', 'Season'], ['report', 'Report'], ['reels', 'Reels']];
   let leave = null;
   let scope = { wsId: null, teamId: null, matchIds: null };
 
@@ -127,7 +127,7 @@
   }
 
   // A report wears the colors of the team it is about.
-  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'season', 'report'];
+  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'season', 'report'];
   function wear(el, t, against) {
     const c = VB.tone.team(t.colors);
     const d = against && VB.tone.team(against.colors);
@@ -168,7 +168,7 @@
   const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
-  VB.pages = ['film', 'room', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'season', 'report', 'reels'];
+  VB.pages = ['film', 'room', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'season', 'report', 'reels'];
   VB.app = { ws, team, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches };
 
   store.open().then(async () => {
