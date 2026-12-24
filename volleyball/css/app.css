@@ -71,6 +71,12 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 .topbar nav a { display: flex; align-items: center; white-space: nowrap; padding: 3px clamp(8px, .76vw, 13px) 0; text-decoration: none; font-weight: 600; font-size: 14px; color: #c9c3bd; border-bottom: 3px solid transparent; }
 .topbar nav a:hover { color: #fff; }
 .topbar nav a.on { color: #fff; border-color: #e0481b; }
+.subbar { display: flex; gap: 2px; padding: 0 24px; background: #2a2624; overflow-x: auto; scrollbar-width: none; }
+.subbar a { flex: none; padding: 7px 11px 8px; font-weight: 600; font-size: 13.5px; color: #cfc8c1; text-decoration: none; border-radius: 0; }
+.subbar a:first-child { margin-left: -11px; }
+.subbar a:hover { color: #fff; }
+.subbar a.on { color: #fff; box-shadow: inset 0 -3px #ff6a33; }
+.subbar a:focus-visible, .topbar nav a:focus-visible { outline-offset: -3px; outline-color: #ff6a33; }
 .topbar .btn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 .warnbar { background: #ffe3a8; color: #3a2a00; padding: 8px 24px; font-weight: 500; }
 
@@ -971,3 +977,64 @@ b.good1, b.good2 { color: var(--good); } b.bad1, b.bad2 { color: var(--bad); }
 .sheet .sheet-cols td { white-space: nowrap; }
 .sheet .sheet-lanes .mix { height: 8px; gap: 1px; }
 .sheet .sheet-key { margin-right: 7px; white-space: nowrap; } .sheet .sheet-key i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 3px; }
+
+/* What decided it */
+.wp { display: block; width: 100%; }
+.wp-turn { fill: var(--team-tint); }
+.wp-even { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 3 4; }
+.st-tick.wp-y { text-anchor: end; } .st-tick.acc-after { text-anchor: start; }
+.wp-area { fill: var(--team-deep); fill-opacity: .08; }
+.wp-line { fill: none; stroke: var(--team-deep); stroke-width: 2; stroke-linejoin: round; }
+.wp-cross { stroke: var(--ink); stroke-width: 1; }
+.wp-hit { fill: transparent; cursor: pointer; }
+.wp-dot { stroke: var(--paper); stroke-width: 2; } .wp-dot.won { fill: var(--good); } .wp-dot.lost { fill: var(--bad); }
+.res { font-weight: 700; } .res.won { color: var(--good); } .res.lost { color: var(--bad); }
+.swings { list-style: none; margin: 6px 0 4px; padding: 0; }
+.swing-row { display: grid; grid-template-columns: 40px minmax(62px, auto) minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 4px; border-top: 1px solid var(--line); }
+.swing-row:hover { background: var(--hover); }
+.swing-row b { font: 800 18px/1 var(--head); text-align: right; }
+.sw-score { font-weight: 600; font-variant-numeric: tabular-nums; }
+.top-gap { margin-top: 30px; }
+.changes td:last-child, .changes th:last-child { width: 1%; }
+.maps .linkbtn { text-align: left; }
+
+/* On court */
+.oo-pick { margin-bottom: 26px; }
+.oo-two { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
+.oo-side, .oo-gap { background: var(--card); border-radius: 6px; padding: 14px 16px; }
+.oo-side.on { box-shadow: inset 0 4px var(--team); }
+.oo-side dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 8px 0 0; align-items: baseline; }
+.oo-side dt { color: var(--soft); } .oo-side dd { margin: 0; }
+.oo-side dd b { font: 800 25px/1 var(--head); } .oo-side dd b:hover { text-decoration: underline; }
+.oo-gap { display: grid; align-content: center; gap: 4px; font-size: 12.5px; }
+.oo-gap strong { font: 800 40px/1 var(--head); }
+.oo-gap.good1 { background: var(--good-1); } .oo-gap.good2 { background: var(--good); color: #fff; } .oo-gap.bad1 { background: var(--bad-1); } .oo-gap.bad2 { background: var(--bad); color: #fff; }
+@media (max-width: 760px) { .oo-two { grid-template-columns: 1fr; } }
+.page .chip.on { background: var(--team); color: var(--team-ink); border-color: var(--team); }
+
+/* Serve risk, set accuracy */
+.riskplot, .accplot { display: block; width: 100%; }
+.risk-curve { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 6 5; }
+.risk-dot circle { fill: var(--soft); stroke: var(--paper); stroke-width: 2; } .risk-dot text { font: 800 15px var(--head); fill: #fff; text-anchor: middle; }
+.risk-dot.more circle { fill: var(--good); } .risk-dot.less circle { fill: var(--bad); }
+.risk-dot { cursor: pointer; } .risk-dot:focus { outline: none; } .risk-dot:hover circle, .risk-dot:focus-visible circle { stroke: var(--ink); }
+.risk-say { display: grid; gap: 2px; padding: 10px 14px; margin-bottom: 6px; border-radius: 6px; background: var(--card); }
+.risk-say.more { background: var(--good-1); } .risk-say.less { background: var(--bad-1); }
+.risk-say b { font: 800 20px/1.1 var(--head); }
+.risk-worth { margin-top: 20px; }
+.block-tells { margin: 12px 0 18px; }
+.acc-head { margin-top: 22px; }
+.acc-side { stroke: var(--line); stroke-width: 1.5; }
+.acc-box { fill: var(--good); fill-opacity: .1; stroke: var(--good); stroke-width: 1.5; }
+.acc circle { fill: var(--good); fill-opacity: .8; stroke: var(--floor); stroke-width: 1.5; } .acc.off circle { fill: var(--bad); }
+.acc-near { background: var(--good); } .acc-off { background: var(--bad); }
+
+/* Find rallies */
+.find-box { width: 100%; min-height: 46px; font-size: 17px; padding: 8px 14px; }
+.find { display: grid; gap: 10px; margin-bottom: 22px; } .find .filters { margin: 0; } .find-chips { align-items: center; }
+.find .chip.typed { opacity: .72; cursor: default; }
+.find-head { margin-bottom: 4px; }
+.found th small { display: block; margin-left: 0; font-weight: 400; color: var(--soft); }
+.found td:nth-child(3), .found th:nth-child(3), .found td.find-how, .found th:nth-child(6) { text-align: left; padding-left: 22px; }
+.find-how b { margin-right: 5px; }
+.cut-job + .cut-job { margin-top: 20px; }

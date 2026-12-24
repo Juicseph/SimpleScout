@@ -74,7 +74,7 @@
       type: () => S.mix(faced, (r) => r.type || null).map((m) => [/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(m.id) ? `${m.id} set` : m.id, m.rows]),
       num: () => S.mix(faced, (r) => r.num || null).map((m) => [`#${m.id}`, m.rows]),
       lane: () => VB.LANES.map((l) => [l.label, faced.filter((r) => r.lane === l.id)]),
-      block: () => [0, 1, 2, 3].map((n) => [['No block', 'One blocker', 'Two blockers', 'Three blockers'][n], faced.filter((r) => r.blockers === n)]),
+      block: () => VB.wall.KINDS.map((k) => [k.label, faced.filter((r) => r.blockers === k.n)]),
       pass: () => VB.PASSES.map((p) => [`${p.label} pass`, faced.filter((r) => r.pass === p.id)]),
       shot: () => S.mix(faced, (r) => r.shot || null).map((m) => [VB.label(VB.SHOTS, m.id), m.rows]),
     };

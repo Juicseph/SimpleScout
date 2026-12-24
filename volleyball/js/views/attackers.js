@@ -115,7 +115,8 @@
 
     if (!num) {
       main.append(h('div', { class: 'main-head' }, h('h2', {}, team.name), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Contact and landing of each attack. Trace runs in the film room to add approaches.')), court.resultLegend(all),
-        h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`), VB.posColor(posOf(n))))), VB.views.toneKey(`${team.name}’s average`));
+        h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`), VB.posColor(posOf(n))))), VB.views.toneKey(`${team.name}’s average`),
+        VB.views.blockTable(all, cfg.minN) || '');
       return;
     }
 
@@ -162,6 +163,7 @@
               landed.length < cfg.minN && landed.length ? h('p', { class: 'muted small' }, `Counts, not percentages: only ${landed.length} attacks here.`) : null,
               h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Shot', 'Att', 'Share', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
                 h('tbody', {}, shotRows.map((m) => { const q = S.summary(m.rows); return ui.clickable(h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, VB.label(VB.SHOTS, m.id)), h('td', {}, String(m.n)), h('td', {}, S.pct(m.share)), toned(S.pct(q.killPct), m.rows, VB.views.hitTone.kill), toned(S.eff(q.eff), m.rows, VB.views.hitTone.eff)), null, () => play(m.rows, VB.label(VB.SHOTS, m.id).toLowerCase())); }))))),
+          VB.views.againstBlock({ rows, title, play, minN: cfg.minN }),
           whoPassed({ rows, title, play, minN: cfg.minN, passes: active ? 0 : T.passes(VB.app.touches().all).filter((r) => r.teamId === team.id && r.num === num).length }),
           tells.length ? h('section', {}, h('h3', {}, 'Strongest tells'), VB.views.tellList(tells, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : null,
           h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, m.id, `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, m.id), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]

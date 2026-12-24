@@ -6,6 +6,53 @@
 
   const long = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
 
+  /* Writes a reel to one video, in a dialog of its own. src: where the pictures come from. starting, closed: around the writing. */
+  VB.views.saveReel = async function saveReel(reel, { src, starting = () => {}, closed = () => {} }) {
+    const need = await R.missing(reel);
+    const canvas = h('canvas', { width: 1280, height: 720 });
+    const bar = h('i');
+    const line = h('p', { role: 'status' }, 'Starting');
+    let quit = false;
+    let url = null;
+    const body = h('div', { class: 'reel-save' });
+    const dlg = ui.modal(`Save ${reel.name}`, body, [], { class: 'wide', onclose: () => { quit = true; if (url) URL.revokeObjectURL(url); closed(); } });
+    const shut = () => dlg.close();
+    const b = (label, run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, label);
+    const ask = () => {
+      if (!need.length) return start();
+      const { match, video } = need[0];
+      body.replaceChildren(h('p', {}, `To copy its picture into a video, the app needs to be shown ${video.name} (${match.title}). The file stays on this computer.`),
+        h('div', { class: 'row' }, b('Choose video', async () => { if (await VB.media.reopen(match, video)) { need.shift(); ask(); } }, 'btn primary'), b('Cancel', shut)));
+    };
+    async function start() {
+      const film = reel.items.some((x) => x.as === 'film');
+      body.replaceChildren(canvas, h('div', { class: 'bar' }, bar), line, film ? h('p', { class: 'muted' }, 'Film plays through once while it is copied, so keep this tab in front. The video has no sound.') : h('p', { class: 'muted' }, 'The video has no sound.'), h('div', { class: 'row' }, b('Stop', shut)));
+      const from = performance.now();
+      starting();
+      try {
+        const got = await R.make(reel, { canvas, src, on: (k, x) => {
+          if (quit) return false;
+          bar.style.width = k * 100 + '%';
+          const left = ((performance.now() - from) / k) * (1 - k);
+          line.textContent = `Clip ${reel.items.findIndex((y) => y.id === x.id) + 1} of ${reel.items.length}, ${Math.round(k * 100)}%${performance.now() - from > 4000 ? `, about ${long(Math.max(5, Math.ceil(left / 5000) * 5))} left` : ''}`;
+          return true;
+        } });
+        if (!got || quit) return;
+        url = URL.createObjectURL(got.blob);
+        const name = `${reel.name.replace(/[^\w .-]+/g, '').trim() || 'Reel'}.mp4`;
+        const file = new File([got.blob], name, { type: 'video/mp4' });
+        const save = h('a', { class: 'btn primary', href: url, download: name }, 'Save to this computer');
+        body.replaceChildren(h('video', { src: url, controls: true, playsinline: true }), h('p', { class: 'muted' }, `${(got.blob.size / 1e6).toFixed(1)} MB, ${canvas.width} by ${canvas.height}.${got.kind === 'avc' ? '' : ' This browser can only write a kind of MP4 that iPhones may not play. Chrome or Edge on a Mac or Windows computer writes the usual kind.'}`),
+          h('div', { class: 'row' }, save, navigator.canShare && navigator.canShare({ files: [file] }) ? b('Share', () => navigator.share({ files: [file] }).catch(() => {})) : null, b('Close', shut)));
+        save.focus();
+      } catch (e) {
+        if (quit) return;
+        body.replaceChildren(h('p', {}, e.name === 'SecurityError' ? 'This browser does not let the page copy that film. Choose the file by hand with Add video in the film room, then try again.' : `The video could not be made. ${e.message}`), h('div', { class: 'row' }, b('Close', shut)));
+      }
+    }
+    ask();
+  };
+
   VB.views.reels = function reels(root, [id]) {
     const wsId = VB.app.ws().id;
     const mine = R.all().filter((r) => r.wsId === wsId);
@@ -210,54 +257,7 @@
     paintTrack();
     at(i, 0, false);
 
-    /* ---- the file ---- */
-    async function record() {
-      stop();
-      const need = await R.missing(reel);
-      const canvas = h('canvas', { width: 1280, height: 720 });
-      const bar = h('i');
-      const line = h('p', { role: 'status' }, 'Starting');
-      let quit = false;
-      let url = null;
-      const body = h('div', { class: 'reel-save' });
-      const dlg = ui.modal(`Save ${reel.name}`, body, [], { class: 'wide', onclose: () => { quit = true; if (url) URL.revokeObjectURL(url); if (root.isConnected) at(i, 0, false); } });
-      const shut = () => dlg.close();
-      const b = (label, run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, label);
-      const ask = () => {
-        if (!need.length) return start();
-        const { match, video } = need[0];
-        body.replaceChildren(h('p', {}, `To copy its picture into a video, the app needs to be shown ${video.name} (${match.title}). The file stays on this computer.`),
-          h('div', { class: 'row' }, b('Choose video', async () => { if (await VB.media.reopen(match, video)) { need.shift(); ask(); } }, 'btn primary'), b('Cancel', shut)));
-      };
-      async function start() {
-        const film = reel.items.some((x) => x.as === 'film');
-        body.replaceChildren(canvas, h('div', { class: 'bar' }, bar), line, film ? h('p', { class: 'muted' }, 'Film plays through once while it is copied, so keep this tab in front. The video has no sound.') : h('p', { class: 'muted' }, 'The video has no sound.'), h('div', { class: 'row' }, b('Stop', shut)));
-        const from = performance.now();
-        turn++; // the preview lets go of the film and the 3D view
-        ready = false;
-        try {
-          const got = await R.make(reel, { canvas, src, on: (k, x) => {
-            if (quit) return false;
-            bar.style.width = k * 100 + '%';
-            const left = ((performance.now() - from) / k) * (1 - k);
-            line.textContent = `Clip ${reel.items.findIndex((y) => y.id === x.id) + 1} of ${reel.items.length}, ${Math.round(k * 100)}%${performance.now() - from > 4000 ? `, about ${long(Math.max(5, Math.ceil(left / 5000) * 5))} left` : ''}`;
-            return true;
-          } });
-          if (!got || quit) return;
-          url = URL.createObjectURL(got.blob);
-          const name = `${reel.name.replace(/[^\w .-]+/g, '').trim() || 'Reel'}.mp4`;
-          const file = new File([got.blob], name, { type: 'video/mp4' });
-          const save = h('a', { class: 'btn primary', href: url, download: name }, 'Save to this computer');
-          body.replaceChildren(h('video', { src: url, controls: true, playsinline: true }), h('p', { class: 'muted' }, `${(got.blob.size / 1e6).toFixed(1)} MB, ${canvas.width} by ${canvas.height}.${got.kind === 'avc' ? '' : ' This browser can only write a kind of MP4 that iPhones may not play. Chrome or Edge on a Mac or Windows computer writes the usual kind.'}`),
-            h('div', { class: 'row' }, save, navigator.canShare && navigator.canShare({ files: [file] }) ? b('Share', () => navigator.share({ files: [file] }).catch(() => {})) : null, b('Close', shut)));
-          save.focus();
-        } catch (e) {
-          if (quit) return;
-          body.replaceChildren(h('p', {}, e.name === 'SecurityError' ? 'This browser does not let the page copy that film. Choose the file by hand with Add video in the film room, then try again.' : `The video could not be made. ${e.message}`), h('div', { class: 'row' }, b('Close', shut)));
-        }
-      }
-      ask();
-    }
+    const record = () => { stop(); return VB.views.saveReel(reel, { src, starting() { turn++; ready = false; }, closed() { if (root.isConnected) at(i, 0, false); } }); }; // while it is written, the preview lets go of the film and the 3D view
 
     function onKey(e) {
       if (document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|BUTTON|A)$/.test(e.target.tagName)) return;

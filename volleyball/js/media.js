@@ -6,6 +6,7 @@
 (function () {
   const VB = window.VB;
   const live = new Map(); // videoId -> object URL for this session
+  const files = new Map(); // videoId -> the File behind it, for cutting
   const ACCEPT = 'video/*,.mp4,.mov,.m4v,.webm,.mkv';
 
   async function pick(multiple = true) {
@@ -39,6 +40,7 @@
   async function attach(videoId, { file, handle }) {
     if (live.has(videoId)) URL.revokeObjectURL(live.get(videoId));
     live.set(videoId, URL.createObjectURL(file));
+    files.set(videoId, file);
     if (handle) {
       try { await VB.store.putHandle(videoId, handle); } catch (e) { console.warn('Could not remember this file', e); }
     }
@@ -60,6 +62,9 @@
       return { need: 'file' }; // moved, renamed or deleted
     }
   }
+
+  // The file itself, or null while the app has not been shown it. A sample film opened by its path has none.
+  async function file(video) { if (!files.has(video.id)) await source(video); return files.get(video.id) || null; }
 
   // Must run inside a click. Reopens every video of the match it can.
   async function reopen(match, video) {
@@ -88,5 +93,5 @@
     return hit;
   }
 
-  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, reopen, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
+  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, file, reopen, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
 })();

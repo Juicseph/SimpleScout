@@ -164,7 +164,7 @@ Pause any clip and press `D`. Draw arrows, circles, lines or words. The clip sto
 Plain HTML, CSS and JavaScript with no build step. Scripts load in order from `index.html` so the page works from `file://`.
 
 ```bash
-node --test volleyball/test/core.test.mjs
+node --test volleyball/test/*.test.mjs
 ```
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.

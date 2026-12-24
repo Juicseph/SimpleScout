@@ -156,7 +156,7 @@
     root.append(
       h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${dumps} setter attacks are left out.` : ''} Click anything to watch it.`),
       h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', {}, h('h2', {}, 'Goes back to the same attacker?'), h('div', { class: 'tells one' }, repeat.length ? repeat : h('p', { class: 'muted' }, 'Needs a few attacks in a row from one set.')))),
-      forecast(rows, subject, play), compare,
+      forecast(rows, subject, play), compare, VB.views.setAccuracy(rows, play, cfg.minN) || '',
       top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),

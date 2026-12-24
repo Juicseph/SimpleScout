@@ -18,6 +18,8 @@
 
   // "#7 M. Reyes" as a shirt number and a name. other: not on the team this page is about.
   VB.views.named = function named(label, other) {
+    const both = typeof label === 'string' && /^#\d+( and #\d+)+$/.test(label);
+    if (both) return label.split(' and ').map((x) => named(x, other));
     const m = typeof label === 'string' && /^#(\d+)(?:\s+(.*))?$/.exec(label);
     return m ? [h('span', { class: 'shirt' + (other ? ' other' : '') }, h('span', { class: 'sr' }, '#'), m[1]), m[2] ? [' ', h('span', { class: 'shirt-name' }, m[2])] : null] : label;
   };

@@ -16,14 +16,15 @@
     const team = VB.app.team();
     const got = VB.app.touches();
     const mine = (r) => r.teamId === team.id;
-    const isServe = tab === 'serve';
+    const isServe = tab !== 'pass';
+    const risk = tab === 'risk';
     const every = isServe ? T.serves(got.all).filter(mine) : T.passes(got.all).filter(mine);
     const nums = S.mix(every, (r) => r.num).map((m) => m.id);
-    if (!nums.includes(who)) who = '';
+    if (!nums.includes(who) || risk) who = '';
     root.append(VB.app.scopeHead('Serve and pass',
-      nums.length ? ui.select([{ value: '', label: isServe ? 'Every server' : 'Every passer' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': isServe ? 'Server' : 'Passer' }) : null));
+      nums.length && !risk ? ui.select([{ value: '', label: isServe ? 'Every server' : 'Every passer' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': isServe ? 'Server' : 'Passer' }) : null));
     if (!got.all.length) return root.append(VB.app.noTouches('serves or passes'));
-    root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'serve', label: 'Serving' }, { value: 'pass', label: 'Passing' }], tab, (v) => { tab = v; who = ''; VB.app.render(); }, 'Serving or passing')));
+    root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'serve', label: 'Serving' }, { value: 'risk', label: 'Serve risk' }, { value: 'pass', label: 'Passing' }], tab, (v) => { tab = v; who = ''; VB.app.render(); }, 'Serving, serve risk or passing')));
     const rows = who ? every.filter((r) => r.num === who) : every;
     // To compare with: the rest of the team for one player, the other side for a team.
     const base = who ? every.filter((r) => r.num !== who) : (isServe ? T.serves(got.all) : T.passes(got.all)).filter((r) => !mine(r));
@@ -36,6 +37,7 @@
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
     const small = h('p', { class: 'muted small' }, `Passes are graded 0 to 3 from the file. Faded rows have fewer than ${cfg.minN}.`);
 
+    if (risk) return VB.views.serveRisk(root, { rows, all: T.serves(got.all), team, play, minN: cfg.minN });
     if (isServe) serving(); else passing();
     root.append(small);
 

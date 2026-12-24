@@ -56,7 +56,7 @@
       const swing = R.hits.findIndex((h, i) => i > 0 && (h.skill === 'A' || h.team !== T));
       out.push({
         touch: true, point: true, id: `${m.id}:${s.ri}`, m, R, ri: s.ri, team: T, teamId, set: R.set, own, opp, margin: own - opp, stage: s.stage,
-        rot: T === 'A' ? R.rotA : R.rotB, serving, won, end: `${won ? 'won' : 'lost'}-${E.k}`, how: E.t, num: E.by.num, result: won ? 'kill' : 'error',
+        rot: T === 'A' ? R.rotA : R.rotB, serving, won, end: `${won ? 'won' : 'lost'}-${E.k}`, how: E.t, say: E.by.team === T ? E.t : E.t.replace(' by #', ' by their #'), num: E.by.num, result: won ? 'kill' : 'error',
         first: won && !serving && E.k === 'kill' && R.hits[swing] === E.by, six: (R.six && R.six[T]) || [], server: R.hits[0].num,
         span: [s.a.t, l.a.t], a: s.a,
       });

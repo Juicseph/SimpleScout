@@ -239,10 +239,11 @@
   const inkIn = (row) => { const c = clipOf(row); return (row.m.ink || []).some((n) => n.v === row.a.videoId && n.t >= c.start && n.t <= c.end); };
 
   /* Clip viewer: opened by any stat, table cell, zone or route. */
-  function watch(rows, title) {
+  // from: the row to start on.
+  function watch(rows, title, from) {
     if (!rows.length) return;
     rows = rows.slice().sort(VB.stats.order);
-    let i = 0;
+    let i = Math.max(0, rows.indexOf(from));
     const list = h('ol', { class: 'cliplist' });
     const info = h('div', { class: 'clipinfo' });
     const go = (j, auto) => {
@@ -277,6 +278,7 @@
       const known = new Set(rows.map((x) => x.a));
       return [...rows.filter((x) => !!x.touch === !!r.touch), ...more.filter((x) => !known.has(x.a))].sort(VB.stats.order);
     }
+    const goLike = h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.views.findLike(r); } }, 'Find more like this');
     const two = VB.beside(player);
     const goTwo = h('button', { type: 'button', class: 'btn dark', 'aria-pressed': 'false', onclick: (e) => { const on = two.toggle(); goTwo.setAttribute('aria-pressed', on); goTwo.textContent = on ? 'Film only' : 'Film and 3D'; root.classList.toggle('wide', on); if (e.detail) goTwo.blur(); } }, 'Film and 3D');
 
@@ -286,6 +288,7 @@
       list.children[i].scrollIntoView({ block: 'nearest' });
       const a = r.a;
       goCompare.hidden = !VB.compare.can(r);
+      goLike.hidden = !VB.views.canFind(r);
       go3d.hidden = !VB.replay.ready(r);
       goTwo.hidden = go3d.hidden && !two.on;
       if (r.point) return showPoint(r);
@@ -302,7 +305,7 @@
     }
     // A whole rally.
     function showPoint(r) {
-      info.replaceChildren(h('dl', {}, ...[['Point', r.won ? 'Won' : 'Lost'], ['How', r.how], ['Rally', r.serving ? `Served by #${r.server}` : `Receiving #${r.server}`], ['Score', `Set ${r.set}, ${r.own}–${r.opp}`], ['Rotation', r.rot || '–'], ['Touches', r.R.hits.length]]
+      info.replaceChildren(h('dl', {}, ...[['Point', r.won ? 'Won' : 'Lost'], ['How', r.say], ['Rally', r.serving ? `Served by #${r.server}` : `Receiving #${r.server}`], ['Score', `Set ${r.set}, ${r.own}–${r.opp}`], ['Rotation', r.rot || '–'], ['Touches', r.R.hits.length]]
         .flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
       player.cue(clipOf(r)).then(() => player.paintTicks([{ t: r.span[0] }, { t: r.span[1] }]));
     }
@@ -329,7 +332,7 @@
 
     const root = h('dialog', { class: 'watch', 'aria-label': title },
       h('div', { class: 'watch-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${rows.length} clip${rows.length === 1 ? '' : 's'}`),
-        h('span', { class: 'grow' }), goReel, goCompare, goTwo, go3d,
+        h('span', { class: 'grow' }), goLike, goReel, goCompare, goTwo, go3d,
         h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.touch ? r.a.attackId || '' : r.id}`); } }, 'Open in film room'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Close', onclick: () => close() }, ui.icon('x'))),
       h('div', { class: 'watch-body' }, player.el, h('div', { class: 'watch-side' }, info, list)));
