@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -311,6 +311,23 @@ test('a first-ball swing knows who passed the serve', () => {
   // The swing after the covered block (x0-7) and the answer from the other side (x3-5) are not first ball.
   assert.deepEqual([...touches.passers(PACK, LINKED)], [['x0-3', '9'], ['x3-3', '2']]);
   assert.equal(touches.passers(null, LINKED).size, 0);
+});
+
+test('rallies become points for one team, with how each ended', () => {
+  const P = VB.points;
+  const us = P.list(ALL, 'us');
+  assert.deepEqual(us.map((r) => [r.ri, r.serving, r.won, r.end, r.first]), [[0, true, false, 'lost-kill', false], [1, true, true, 'won-ace', false], [2, true, false, 'lost-error', false], [3, false, false, 'lost-kill', false]]);
+  assert.deepEqual(P.list(ALL, 'them').map((r) => r.end), ['won-kill', 'lost-ace', 'won-error', 'won-kill']);
+  const q = P.summary(P.list(ALL, 'them'));
+  assert.deepEqual([q.sideOut, q.scoring, q.won, q.lost, q.net], [2 / 3, 1, 3, 1, 2]);
+  assert.deepEqual(P.list(ALL, 'nobody'), []);
+});
+
+test('runs given up are points in a row in one set', () => {
+  const row = (won, set = 1, own = 0, opp = 0) => ({ won, set, own, opp, rot: 4, m: M3 });
+  const pts = [row(true), row(false, 1, 5, 2), row(false), row(false), row(true), row(false), row(false), row(false, 2, 0, 0), row(false, 2), row(false, 2), row(false, 2)];
+  assert.deepEqual(VB.points.runs(pts).map((r) => [r.rows.length, r.set, r.from, r.to]), [[4, 2, [0, 0], [0, 4]], [3, 1, [5, 2], [5, 5]]]);
+  assert.deepEqual(VB.points.lineup([{ six: ['1', '2', '3', '4', '5', '6'] }, { six: [] }]), { six: ['1', '2', '3', '4', '5', '6'], n: 1, of: 2, count: 1 });
 });
 
 test('set times need both ends timed exactly', () => {

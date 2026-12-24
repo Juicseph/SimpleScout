@@ -549,3 +549,30 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .fates { table-layout: fixed; min-width: 620px; }
 .fates th:nth-child(1) { width: 17%; } .fates th:nth-child(2) { width: 7%; } .fates th:nth-child(3) { width: 43%; text-align: left; padding-left: 12px; }
 .fates .mix { height: 14px; }
+
+/* Rotations: one row each, bars share a scale down the column. */
+.rots .rb { width: 24%; padding-left: 16px; text-align: left; }
+.rots .rb:last-child { width: 17%; }
+.rb-in { display: flex; align-items: center; gap: 8px; }
+.rb-track { position: relative; flex: 1; min-width: 60px; height: 12px; background: var(--hover); border-radius: 2px; }
+.rb-track i { position: absolute; top: 0; bottom: 0; left: 0; background: #6b625b; border-radius: 0 3px 3px 0; }
+.rb-track b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); box-shadow: 0 0 0 1px var(--paper); }
+.rb-track.two { background: linear-gradient(90deg, transparent calc(50% - .5px), var(--soft) 0 calc(50% + .5px), transparent 0); }
+.rb-track.two i { left: auto; }
+.rb-track .plus, .sharebar.plus i { background: #1f5f9e; }
+.rb-track .minus, .sharebar.minus i { background: #c4350d; }
+.rb-track .minus { border-radius: 3px 0 0 3px; }
+.rb-num { min-width: 34px; font-weight: 600; }
+.rb-n { min-width: 58px; font-size: 12.5px; color: var(--soft); }
+.rb.few .rb-track i { opacity: .45; }
+.rots tr.on > * { background: var(--card); }
+.rot-grid { display: grid; grid-template-columns: 270px 1fr 1fr; gap: 34px; align-items: start; margin-top: 10px; }
+.rot-grid h3, .rot-one .maps h3 { margin-bottom: 4px; }
+.ends .mixcol { min-width: 130px; }
+.runs tr > :last-child, .runs.many tr > :nth-last-child(2) { text-align: left; padding-left: 20px; }
+.who circle { fill: var(--card); stroke: var(--ink); stroke-width: 1.4; }
+.who.setter circle { fill: var(--ink); }
+.who.setter .who-num { fill: var(--card); }
+.who-num { font: 800 17px var(--head); text-anchor: middle; fill: var(--ink); }
+.who-pos { font: 500 11px var(--body); text-anchor: middle; fill: var(--soft); }
+@media (max-width: 960px) { .rot-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -11,6 +11,7 @@ import { makePeople } from './people.js';
 import { makePicture, QL } from './picture.js';
 import { env, smooth, world } from './anim.js';
 import { film, frames, pickCodec } from './film.js';
+import '../../../js/core/points.js';
 import '../../../js/ink.js';
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -32,29 +33,7 @@ let FPSS = 1 / 60; // how long one drawn frame lasts, for shutter blur
 /* ---- words for what happened ---- */
 const KIND = { S: 'Serve', R: 'Pass', E: 'Set', A: 'Attack', B: 'Block', D: 'Dig', F: 'Free ball', O: 'Over' };
 const TEMPO = { Q: 'Quick', N: 'Slide', T: 'Fast set', U: 'Super', M: 'Medium', H: 'High ball', O: 'Set' };
-export function ending(R) {
-  const H = R.hits;
-  const l = H[H.length - 1];
-  const w = R.won;
-  const p = H[H.length - 2];
-  const lastBy = (team, skills) => [...H].reverse().find((h) => h.team === team && skills.includes(h.skill));
-  if (l.skill === 'S') return l.team === w ? { k: 'ace', t: `Ace by #${l.num}`, by: l } : { k: 'error', t: `Serve error by #${l.num}`, by: l };
-  if (l.skill === 'R' && l.team !== w) {
-    const s = H[0];
-    return { k: 'ace', t: `Ace by #${s.num}`, by: s };
-  }
-  if (l.skill === 'A') return l.team === w ? { k: 'kill', t: `Kill by #${l.num}`, by: l } : { k: 'error', t: `Hitting error by #${l.num}`, by: l };
-  if (l.skill === 'B' && l.team === w) return { k: 'block', t: `Block by #${l.num}`, by: l };
-  const a = lastBy(w, 'A');
-  const b = lastBy(w, 'B');
-  const ia = H.lastIndexOf(a);
-  const ib = H.lastIndexOf(b);
-  const since = (i) => i >= 0 && H.slice(i + 1).every((h) => h.team !== w);
-  if (since(ib) && ib > ia) return { k: 'block', t: `Block by #${b.num}`, by: b };
-  if (since(ia)) return { k: 'kill', t: `Kill by #${a.num}`, by: a };
-  void p;
-  return { k: 'error', t: `${{ E: 'Setting', B: 'Blocking', D: 'Digging', F: 'Ball-handling', R: 'Passing' }[l.skill] || 'Ball-handling'} error by #${l.num}`, by: l };
-}
+const { ending } = globalThis.VB.points; // shared with the app's own reports
 /* Time from hands to hitter and average speed along the ball's path. Raw file times only; nothing is claimed without them. */
 const PACE = [
   [0.7, '#ff5a1f', 'Under 0.7 s'],

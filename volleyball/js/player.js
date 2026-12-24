@@ -221,7 +221,7 @@
     const m = row.m;
     const v = m.videos.find((x) => x.id === row.a.videoId);
     const c = m.clip || set;
-    return { match: m, video: v || { id: 'missing', name: 'the video for this attack' }, start: Math.max(0, row.a.t - c.pre), end: row.a.t + c.post };
+    return { match: m, video: v || { id: 'missing', name: 'the video for this attack' }, ...(row.span ? { start: Math.max(0, row.span[0] - 2), end: row.span[1] + c.post } : { start: Math.max(0, row.a.t - c.pre), end: row.a.t + c.post }) };
   }
 
   const inkIn = (row) => { const c = clipOf(row); return (row.m.ink || []).some((n) => n.v === row.a.videoId && n.t >= c.start && n.t <= c.end); };
@@ -254,6 +254,7 @@
       list.children[i].scrollIntoView({ block: 'nearest' });
       const a = r.a;
       go3d.hidden = !VB.replay.ready(r);
+      if (r.point) return showPoint(r);
       if (r.touch) return showTouch(r);
       const ct = VB.court.make({ dir: geoDir(a), px: a.from === 'left' || a.from === 'right' ? 250 : 150, view: { y0: -9 }, label: 'Route for this clip' });
       VB.court.drawRoutes(ct, [r], { still: true, r: 4 });
@@ -264,6 +265,12 @@
           .flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
       const c = clipOf(r);
       player.cue(c).then(() => player.paintTicks([{ t: a.t }]));
+    }
+    // A whole rally.
+    function showPoint(r) {
+      info.replaceChildren(h('dl', {}, ...[['Point', r.won ? 'Won' : 'Lost'], ['How', r.how], ['Rally', r.serving ? `Served by #${r.server}` : `Receiving #${r.server}`], ['Score', `Set ${r.set}, ${r.own}–${r.opp}`], ['Rotation', r.rot || '–'], ['Touches', r.R.hits.length]]
+        .flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
+      player.cue(clipOf(r)).then(() => player.paintTicks([{ t: r.span[0] }, { t: r.span[1] }]));
     }
     // A serve, pass, dig or block: who, how it went, and where on the court.
     function showTouch(r) {

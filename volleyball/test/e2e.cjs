@@ -115,6 +115,34 @@ const ok = (m) => console.log('ok  ' + m);
   await shot('defense');
   ok(`serve and pass, block and dig pages match a recount (${count.serves} serves, ${count.aces} aces, ${count.stuffed} stuffs of ${count.faced})`);
 
+  /* Rotations, against a recount from the raw rallies */
+  const rot = await p.evaluate(() => {
+    const id = VB.app.team().id;
+    const o = {};
+    for (const m of VB.app.scopeMatches()) {
+      const us = m.teamA === id ? 'A' : 'B';
+      for (const r of VB.SAMPLE.rallies[m.id].rallies) {
+        const q = (o[r['rot' + us]] = o[r['rot' + us]] || { rec: 0, so: 0, srv: 0, pts: 0 });
+        if (r.serve === us) { q.srv++; if (r.won === us) q.pts++; } else { q.rec++; if (r.won === us) q.so++; }
+      }
+    }
+    return o;
+  });
+  await go('#/rotations');
+  for (const [i, n] of [1, 6, 5, 4, 3, 2].entries()) {
+    const line = p.locator('.rots tbody tr').nth(i);
+    assert.deepEqual(await line.locator('.rb-n').allTextContents(), [`${rot[n].so} of ${rot[n].rec}`, `${rot[n].pts} of ${rot[n].srv}`]);
+  }
+  await p.locator('.rots tbody .linkbtn', { hasText: 'Rotation 4' }).click();
+  assert.match(await p.locator('.rot-one h2').textContent(), /Rotation 4/);
+  await shot('rotations');
+  await p.locator('.rots tbody tr').nth(3).locator('td.rb').first().click();
+  await p.waitForSelector('.watch[open]');
+  assert.equal(await p.locator('.cliplist li').count(), rot[4].rec);
+  assert.match(await p.locator('.clipinfo').textContent(), /Receiving #/);
+  await p.keyboard.press('Escape');
+  ok(`rotation report matches a recount (rotation 4 won ${rot[4].so} of ${rot[4].rec} receiving) and plays whole rallies`);
+
   /* First ball by who passed, on a hitter's page */
   const split = await p.evaluate(() => {
     const id = VB.app.team().id;
