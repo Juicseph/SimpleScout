@@ -6,6 +6,10 @@
 
   const data = { workspaces: new Map(), teams: new Map(), matches: new Map(), attacks: new Map() };
   const kv = {};
+  // What a coach made, besides the four kinds above. The rest (the page that is open, what was offered) is not worth a backup.
+  const MADE = /^(settings|defenses|reels|plays|receive|cards|matchup|importTypes|importPass|notes:.+|rallies:.+)$/;
+  let heard = null;
+  const told = (x) => { if (heard) heard(); return x; };
 
   const req = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
@@ -26,6 +30,7 @@
       console.error(e);
       db = null; // the app still runs, but the shell warns that nothing is saved
     }
+    VB.store.born = !kv.seeded;
     if (!kv.seeded) {
       await addSample();
       await setKV('seeded', true);
@@ -44,15 +49,16 @@
 
   function put(kind, ...objs) {
     for (const o of objs) data[kind].set(o.id, o);
-    return write(kind, (s) => objs.forEach((o) => s.put(o)));
+    return write(kind, (s) => objs.forEach((o) => s.put(o))).then(told);
   }
   function del(kind, ...ids) {
     for (const id of ids) data[kind].delete(id);
-    return write(kind, (s) => ids.forEach((id) => s.delete(id)));
+    return write(kind, (s) => ids.forEach((id) => s.delete(id))).then(told);
   }
   function setKV(k, v) {
     kv[k] = v;
-    return write('kv', (s) => s.put(v, k));
+    const done = write('kv', (s) => s.put(v, k));
+    return MADE.test(k) ? done.then(told) : done;
   }
 
   // Touch-by-touch rallies from a stats file. Kept beside the match, since only the 3D view reads them.
@@ -143,8 +149,19 @@
     }
   }
 
-  function backup(matchId) {
+  // As it is on disk right now. Another tab may have saved things this one has not seen.
+  async function fresh() {
+    if (!db) return backup();
+    const all = {};
+    for (const k of KINDS) all[k] = new Map((await req(db.transaction(k).objectStore(k).getAll())).map((x) => [x.id, x]));
+    const s = db.transaction('kv').objectStore('kv');
+    const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
+    return backup(null, all, Object.fromEntries(keys.map((k, i) => [k, vals[i]])));
+  }
+
+  function backup(matchId, data = VB.store.data, kv = VB.store.kv) {
     const pick = (kind, f) => [...data[kind].values()].filter(f || (() => true));
+    const ralliesOf = (id) => kv[RALLIES + id] || null;
     const out = { app: 'side-out-volleyball', version: 1, exportedAt: new Date().toISOString() };
     if (matchId) {
       const m = data.matches.get(matchId);
@@ -160,53 +177,84 @@
       out.plays = kv.plays || [];
       out.receive = kv.receive || {};
       out.cards = kv.cards || {};
+      out.matchup = kv.matchup || {};
+      out.notes = Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith('notes:')).map(([k, v]) => [k.slice(6), v]));
+      out.importTypes = kv.importTypes || {};
+      out.importPass = kv.importPass || {};
     }
     out.rallies = Object.fromEntries(out.matches.filter((m) => ralliesOf(m.id)).map((m) => [m.id, ralliesOf(m.id)]));
     return out;
   }
 
-  // Adds to what is here; a record with the same id is replaced by the file's copy.
-  async function restore(json) {
+  /*
+   * Adds to what is here. The same team under another id (the browser was cleared, or it comes from another computer) is taken as
+   * one team. A record that is in both becomes the file's copy, unless mine is set: then only what is missing comes in.
+   */
+  async function restore(json, { mine: keep = false } = {}) {
     if (!json || json.app !== 'side-out-volleyball' || !KINDS.every((k) => Array.isArray(json[k]))) {
       throw new Error('That file is not a Side Out backup.');
     }
     for (const k of KINDS) if (json[k].some((x) => !x || typeof x.id !== 'string')) throw new Error('That backup is damaged.');
+    json = VB.backup.rename(json, { workspaces: [...data.workspaces.values()], teams: [...data.teams.values()] }, VB.SAMPLE.workspace.id);
     // Only the bundled sample film has a path. Anything else must be a file the coach picks.
     const sample = VB.SAMPLE.matches.flatMap((m) => m.videos.map((v) => v.src));
     for (const m of json.matches) for (const v of m.videos || []) if (v.src && !sample.includes(v.src)) delete v.src;
-    for (const k of KINDS) if (json[k].length) await put(k, ...json[k]);
+    // Teams that were here keep their name and what the coach gave them; the file fills in the rest.
+    const teams = json.teams.map((t) => {
+      const here = data.teams.get(t.id);
+      if (!here || !keep) return t;
+      const roster = here.roster || [];
+      return { ...t, ...here, roster: [...roster, ...(t.roster || []).filter((p) => p && !roster.some((x) => x.num === p.num))] };
+    });
+    await put('workspaces', ...json.workspaces.filter((w) => !data.workspaces.has(w.id) || !keep));
+    await put('teams', ...teams);
+    for (const k of ['matches', 'attacks']) if (json[k].length) await put(k, ...json[k]);
     for (const m of json.matches) {
       const pack = json.rallies && json.rallies[m.id];
       if (pack && Array.isArray(pack.rallies) && pack.teams && pack.teams.A && pack.teams.B) await saveRallies(m.id, pack);
     }
-    if (json.settings) await saveSettings(json.settings);
-    if (Array.isArray(json.defenses) && json.defenses.length) {
-      const mine = (kv.defenses || []).filter((d) => !json.defenses.some((x) => x && x.id === d.id));
-      await setKV('defenses', [...mine, ...json.defenses.filter(VB.defense.valid)]);
-    }
-    if (Array.isArray(json.reels) && json.reels.length) {
-      const mine = (kv.reels || []).filter((r) => !json.reels.some((x) => x && x.id === r.id));
-      await setKV('reels', [...mine, ...json.reels.filter(VB.reels.valid)]);
-    }
-    if (Array.isArray(json.plays) && json.plays.length) {
-      const mine = (kv.plays || []).filter((p) => !json.plays.some((x) => x && x.id === p.id));
-      await setKV('plays', [...mine, ...json.plays.filter(VB.plays.valid)]);
-    }
+    // yours and theirs: the winner's go in last.
+    const both = (a, b) => (keep ? { ...b, ...a } : { ...a, ...b });
+    const plain = (x) => x && typeof x === 'object' && !Array.isArray(x);
+    const lists = (key, valid) => {
+      if (!Array.isArray(json[key]) || !json[key].length) return null;
+      const good = json[key].filter(valid);
+      const here = kv[key] || [];
+      const has = (l, x) => l.some((y) => y && y.id === x.id);
+      return setKV(key, keep ? [...here, ...good.filter((x) => !has(here, x))] : [...here.filter((x) => !has(json[key], x)), ...good]);
+    };
+    if (plain(json.settings)) await setKV('settings', both(kv.settings || {}, json.settings));
+    await lists('defenses', VB.defense.valid);
+    await lists('reels', VB.reels.valid);
+    await lists('plays', VB.plays.valid);
     if (json.receive && typeof json.receive === 'object') {
       const mine = { ...(kv.receive || {}) };
-      for (const [team, byRot] of Object.entries(json.receive)) mine[team] = { ...(mine[team] || {}), ...Object.fromEntries(Object.entries(byRot || {}).filter(([rot, f]) => /^[1-6]$/.test(rot) && VB.receive.valid(f))) };
+      for (const [team, byRot] of Object.entries(json.receive)) mine[team] = both(mine[team] || {}, Object.fromEntries(Object.entries(byRot || {}).filter(([rot, f]) => /^[1-6]$/.test(rot) && VB.receive.valid(f))));
       await setKV('receive', mine);
     }
     if (json.cards && json.cards.pairs && typeof json.cards.pairs === 'object') {
       const mine = kv.cards || {};
-      await setKV('cards', { ...mine, pairs: { ...(mine.pairs || {}), ...Object.fromEntries(Object.entries(json.cards.pairs).filter(([, d]) => VB.cards.valid(d))) } });
+      await setKV('cards', { ...mine, pairs: both(mine.pairs || {}, Object.fromEntries(Object.entries(json.cards.pairs).filter(([, d]) => VB.cards.valid(d)))) });
+    }
+    if (plain(json.matchup)) {
+      const mine = kv.matchup || {};
+      const six = (x) => plain(x) && x.rot >= 1 && x.rot <= 6 && Array.isArray(x.six) && x.six.length === 6 && x.six.every((n) => typeof n === 'string');
+      const id = (x) => x == null || typeof x === 'string';
+      const picks = Object.fromEntries(Object.entries(json.matchup).filter(([ws, x]) => data.workspaces.has(ws) && plain(x) && id(x.us) && id(x.them)));
+      const pairs = Object.fromEntries(Object.entries(plain(json.matchup.pairs) ? json.matchup.pairs : {}).filter(([k, x]) => plain(x) && k.split('|').every((t) => data.teams.has(t))));
+      const lines = Object.fromEntries(Object.entries(plain(json.matchup.lines) ? json.matchup.lines : {}).filter(([, x]) => six(x)));
+      await setKV('matchup', { ...both(mine, picks), pairs: both(mine.pairs || {}, pairs), lines: both(mine.lines || {}, lines) });
+    }
+    if (plain(json.notes)) for (const [team, text] of Object.entries(json.notes)) if (typeof text === 'string' && data.teams.has(team) && !(keep && kv['notes:' + team])) await setKV('notes:' + team, text);
+    for (const [key, ok] of [['importTypes', (v) => typeof v === 'string'], ['importPass', (v) => v === null || typeof v === 'number']]) {
+      if (plain(json[key]) && Object.keys(json[key]).length) await setKV(key, both(kv[key] || {}, Object.fromEntries(Object.entries(json[key]).filter(([, v]) => ok(v)))));
     }
     return { matches: json.matches.length, attacks: json.attacks.length };
   }
 
   VB.store = {
     open, data, kv, put, del, setKV, putHandle, getHandle, settings, saveSettings, uid,
-    delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, forgetTeams, addSample, removeSample, backup, restore,
+    delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, forgetTeams, addSample, removeSample, backup, fresh, restore, listen: (fn) => { heard = fn; },
     get saving() { return !!db; },
   };
 })();

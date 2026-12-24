@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d or cards
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d or cards
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -333,9 +333,21 @@ async function teams(b) {
   await p.waitForSelector('.team-pick[title="Granite Hill, no film yet"] img');
   const kept = await p.evaluate(async () => { const t = [...VB.store.data.teams.values()].find((x) => x.name === 'Granite Hill'); const i = new Image(); i.src = t.logo; await i.decode(); return [t.colors, i.width, i.height, t.note]; });
   eq(kept, [{ main: '#0a6b3c', second: '#e0b030' }, 320, 320, 'North Valley, 3rd'], 'a logo is trimmed and made small, and gives the team its colors');
+  // On the page: nothing behind it, a white line around its shape, clear beyond that.
+  await p.waitForFunction(() => { const i = document.querySelector('.team-pick img.logo'); return i.naturalWidth > 320; });
+  const edge = await p.evaluate(() => {
+    const i = document.querySelector('.team-pick img.logo');
+    const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    const g = c.getContext('2d'); g.drawImage(i, 0, 0);
+    const at = (x, y) => [...g.getImageData(x, y, 1, 1).data];
+    const e = (c.width - 320) / 2;
+    return [at(2, 2)[3], at(e + 160, Math.round(e / 2)), getComputedStyle(i.parentElement).backgroundColor, getComputedStyle(i).backgroundColor];
+  });
+  eq(edge, [0, [255, 255, 255, 255], 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'], 'a logo has a white outline and no white background');
   await p.locator('.team-pick', { has: p.locator('img') }).click();
   eq([await p.locator('.page-head p').textContent(), await p.locator('.blank-state h2').textContent()], ['North Valley, 3rd · No film yet', 'No film of Granite Hill yet'], 'a team without film opens, and says so');
-  for (const x of ['tendencies', 'setter', 'setter/forecast', 'setter/accuracy', 'tempo', 'rotations', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'season', 'report']) {
+  eq([await p.locator('.page-head .watermark img').count(), await p.locator('.blank-state .watermark img').count(), await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--app').trim())], [1, 1, '#0a6b3c'], 'its logo is behind the heading, and its color runs the buttons');
+  for (const x of ['tendencies', 'setter', 'setter/best', 'setter/forecast', 'setter/accuracy', 'tempo', 'rotations', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'season', 'report']) {
     await p.evaluate((to) => { location.hash = '#/' + to; }, x);
     await p.waitForFunction((to) => document.querySelector('main').classList.contains(to), x.split('/')[0]);
     assert.equal(await p.locator('.blank-state h2').textContent(), 'No film of Granite Hill yet', x);
@@ -407,6 +419,15 @@ async function statcheck(b) {
   await p.close();
 }
 
+// The app from a server, for what a page opened from disk cannot do in a test.
+async function serve() {
+  const root = path.join(__dirname, '..');
+  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.woff2': 'font/woff2' };
+  const server = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': type[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(r); });
+  await new Promise((go) => server.listen(0, '127.0.0.1', go));
+  return { server, url: `http://127.0.0.1:${server.address().port}/index.html` };
+}
+
 /*
  * One folder with film and stats files in it. The browser's private folder stands in for one on the computer: it gives the app the
  * same handles, but only to a page from a server, so this part runs from one.
@@ -415,11 +436,7 @@ async function folder(b) {
   globalThis.VB = globalThis.VB || {};
   require('../sample/sample-data.js');
   const fixture = require('./fixture.cjs');
-  const root = path.join(__dirname, '..');
-  const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webm': 'video/webm', '.woff2': 'font/woff2' };
-  const server = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': type[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(r); });
-  await new Promise((go) => server.listen(0, '127.0.0.1', go));
-  const url = `http://127.0.0.1:${server.address().port}/index.html`;
+  const { server, url } = await serve();
   const ctx = await b.newContext({ viewport: { width: 1200, height: 900 } });
   const p = await ctx.newPage();
   p.setDefaultTimeout(10000);
@@ -473,6 +490,158 @@ async function folder(b) {
   console.log('ok  where the browser asks first, one click looks, and nothing new is said plainly');
   await ctx.close();
   server.close();
+}
+
+/*
+ * The automatic backup, start to finish: it saves by itself, the browser is cleared, and everything comes back, film included.
+ * The browser's private folder stands in for one on the computer; it is not part of what gets cleared here.
+ */
+async function backup(b) {
+  globalThis.VB = globalThis.VB || {};
+  require('../sample/sample-data.js');
+  const fixture = require('./fixture.cjs');
+  const { server, url } = await serve();
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 900 } });
+  await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Season', { create: true }); });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(10000);
+  p.on('pageerror', (e) => errors.push('backup: ' + e.message));
+  p.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push('backup: ' + m.text()));
+  await p.goto(url);
+  await p.waitForSelector('.match');
+  await p.evaluate(async ([name, text]) => {
+    const dir = await window.showDirectoryPicker();
+    for (const [n, data] of [[name, text], ['Ridgeline Oct 17.webm', await (await fetch('sample/ridgeline-copper-valley-sideline.webm')).blob()]]) { const w = await (await dir.getFileHandle(n, { create: true })).createWritable(); await w.write(data); await w.close(); }
+  }, ['2026-10-17_900001_MADE-UP.dvw', fixture.dvw(VB, 'sample-m1', {})]);
+  const there = () => p.evaluate(async () => {
+    const out = [];
+    const dir = await (await window.showDirectoryPicker()).getDirectoryHandle('Side Out backups').catch(() => null);
+    if (dir) for await (const x of dir.values()) { const j = JSON.parse(await (await x.getFile()).text()); out.push([x.name.replace(/-\d{4}-\d\d-\d\d-[a-z0-9]{4}/, ''), j.matches.filter((m) => m.source).map((m) => m.title), j.attacks.filter((a) => !/^sample/.test(a.matchId)).length, Object.values(j.notes || {}), j.settings && j.settings.minN]); }
+    return out.sort();
+  });
+  // Put the app away, as when switching to another window: whatever is waiting is saved then.
+  const away = () => p.evaluate(async () => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); delete document.visibilityState; await VB.backups.save(); });
+  ok(/Had tags in another browser/.test(await p.locator('.backup-line').textContent()), 'an app nobody has worked in asks whether there is a backup');
+  eq([await away(), await there()], [undefined, []], 'and saves none of its own');
+
+  await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
+  await p.locator('.menu button', { hasText: 'Use a folder for all matches' }).click();
+  ok(await p.locator('dialog .check input').isChecked(), 'the match folder takes the backup too, unless the coach says no');
+  await p.getByRole('button', { name: 'Choose the folder' }).click();
+  await p.locator('dialog').getByRole('button', { name: 'Add 1 match' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && [...VB.store.data.matches.values()].some((m) => m.source));
+  await p.evaluate(async () => { const m = [...VB.store.data.matches.values()].find((x) => x.source); await VB.store.setKV('notes:' + m.teamA, 'Serve zone 1'); await VB.store.saveSettings({ minN: 7 }); });
+  await away();
+  const one = await there();
+  eq(one.map((x) => [x[0], x[1], x[2] > 50, x[3], x[4]]), [['side-out.json', ['Ridgeline vs Copper Valley'], true, ['Serve zone 1'], 7]], 'one file holds the match, its tags, the notes and the settings');
+  await p.waitForFunction(() => /Tags backed up to Season today at/.test(document.querySelector('.backup-line')?.textContent));
+  console.log('ok  the matches page says when it last saved');
+
+  // Clear the browser. Only its database goes: the folder is the coach's.
+  await p.goto(url.replace('index.html', 'sample/sample-data.js'));
+  await p.evaluate(() => new Promise((yes, no) => { const r = indexedDB.deleteDatabase('side-out-volleyball'); r.onsuccess = yes; r.onerror = no; }));
+  await p.goto(url);
+  await p.waitForSelector('.match');
+  eq(await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).length), 0, 'the browser is cleared');
+  await p.locator('.backup-line .linkbtn').click();
+  await p.waitForSelector('dialog .folder-item');
+  eq(await p.locator('dialog .folder-item strong').allTextContents(), ['Ridgeline vs Copper Valley'], 'the folder’s backup is offered');
+  eq((await there()).length, 1, 'and an empty app has not written over it');
+  await p.locator('dialog').getByRole('button', { name: 'Bring back' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && [...VB.store.data.matches.values()].some((m) => m.source));
+  await away();
+  const two = await there();
+  eq([two.length, two[0].slice(1), two[1].slice(1)], [2, one[0].slice(1), one[0].slice(1)], 'all of it is back, and saved again beside the first');
+  // The film: the match folder is shown again, and the match knows its film by name and size.
+  await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
+  await p.locator('.menu button', { hasText: 'Use a folder for all matches' }).click();
+  await p.getByRole('button', { name: 'Choose the folder' }).click();
+  await p.locator('dialog', { hasText: 'Every match in Season is in the app already' }).getByRole('button', { name: 'Close', exact: true }).last().click();
+  await p.evaluate(() => { location.hash = '#/room/' + [...VB.store.data.matches.values()].find((x) => x.source).id; });
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 0);
+  console.log('ok  its film is found again by itself');
+
+  // A match deleted by mistake: the fuller file stays, and the match comes back from it.
+  await p.evaluate(async () => { location.hash = '#/film'; await VB.store.deleteMatch([...VB.store.data.matches.values()].find((x) => x.source).id); });
+  await away();
+  eq((await there()).map((x) => [x[0], x[1].length]), [['side-out-2.json', 0], ['side-out.json', 1], ['side-out.json', 1]], 'after a delete the day starts a new file');
+  await p.reload();
+  await p.waitForSelector('.backup-line:not([hidden])');
+  await p.locator('.topbar .btn.dark').click();
+  await p.locator('.menu button', { hasText: 'Automatic backup: on' }).click();
+  await p.waitForSelector('.backup-list li:nth-child(3)');
+  await p.locator('.backup-list li').nth(1).getByRole('button', { name: 'Bring back' }).click();
+  await p.locator('dialog', { hasText: 'Not in the app' }).getByRole('button', { name: 'Bring back' }).last().click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && [...VB.store.data.matches.values()].some((m) => m.source));
+  console.log('ok  an earlier backup brings back a match deleted by mistake');
+
+  // A browser that wants a click first: one click for the match folder and the backup together.
+  await p.addInitScript(() => { FileSystemHandle.prototype.queryPermission = async () => (window.said ? 'granted' : 'prompt'); FileSystemHandle.prototype.requestPermission = async (o) => { window.said = true; window.mode = o.mode; return 'granted'; }; });
+  await p.reload();
+  await p.getByRole('button', { name: 'Look now' }).click();
+  await p.waitForFunction(() => VB.backups.state.on === 'ready' && VB.folder.state.on === 'ready');
+  eq([await p.evaluate(() => window.mode), await p.locator('.backup-line:not(.quiet):not([hidden])').count()], ['readwrite', 0], 'where the browser asks first, one click turns both back on');
+  await p.locator('dialog').getByRole('button', { name: 'Close', exact: true }).last().click();
+  // A file from a hand-made backup that differs asks before it replaces anything.
+  const asks = await p.evaluate(async () => { const j = JSON.parse(JSON.stringify(VB.store.backup())); const m = j.matches.find((x) => x.source); j.attacks = j.attacks.filter((a, i) => a.matchId !== m.id || i % 2); VB.backups.open(new File([JSON.stringify(j)], 'x.json')); await new Promise((r) => setTimeout(r, 300)); return document.querySelector('dialog')?.textContent || ''; });
+  ok(/would replace it/.test(asks), 'a file that would replace a match asks first');
+  await p.locator('dialog').getByRole('button', { name: 'Not now' }).click();
+  await p.evaluate(() => VB.backups.stop());
+  await p.waitForFunction(() => VB.backups.state.on === null);
+  eq(await p.locator('.backup-line:not([hidden])').count(), 0, 'turned off, it does not nag');
+  await ctx.close();
+  server.close();
+}
+
+// Best option: who scored in each rotation on each pass, every number with its clips, and a season long enough to trust it.
+async function best(b) {
+  const p = await open(b, '#/setter/best');
+  await p.waitForSelector('.bests');
+  eq(await p.locator('.tabs a.on').textContent(), 'Best option', 'a tab of the Setter page');
+  ok(/What happened, not a plan yet/.test(await p.locator('.fc-test').textContent()), 'one match of film is not called a plan');
+  // Every cell against the tags themselves.
+  const bad = await p.evaluate(() => {
+    const rows = VB.app.rows().filter((r) => r.type !== 'Dump');
+    const cols = [() => true, (r) => r.pass === 3, (r) => r.pass === 2, (r) => r.pass != null && r.pass < 2];
+    const off = [];
+    [1, 6, 5, 4, 3, 2].forEach((rot, i) => [...document.querySelectorAll('.bests tbody tr')[i].querySelectorAll('td')].forEach((td, j) => {
+      const there = rows.filter((r) => r.rot === rot && cols[j](r));
+      for (const line of td.querySelectorAll('.best-top, .best-most')) {
+        const num = /#(\d+)/.exec(line.textContent)[1];
+        const [, k, n] = /(\d+) of (\d+)/.exec(line.textContent.replace(/#\d+/, ''));
+        const mine = there.filter((r) => r.num === num);
+        if (mine.length !== +n || mine.filter((r) => r.result === 'kill').length !== +k) off.push([rot, j, line.textContent]);
+      }
+    }));
+    return [off, document.querySelectorAll('.best-top').length > 12];
+  });
+  eq(bad, [[], true], 'every cell agrees with the tags');
+  const first = p.locator('.best-top').first();
+  const n = +/of (\d+)/.exec(await first.textContent())[1];
+  await first.click();
+  await p.waitForSelector('.watch[open]');
+  eq(await p.locator('.cliplist li').count(), n, 'a click plays those swings');
+  await p.keyboard.press('Escape');
+  await p.locator('.best-ask .segmented').first().getByRole('button', { name: '4', exact: true }).click();
+  await p.locator('.best-ask .segmented').last().getByRole('button', { name: '3', exact: true }).click();
+  eq(await p.evaluate(() => { const rs = VB.app.rows().filter((r) => r.type !== 'Dump' && r.rot === 4 && r.pass === 3); return [...document.querySelectorAll('.best-list tbody tr')].reduce((t, tr) => t + +tr.children[2].textContent, 0) - rs.length; }), 0, 'one spot up close adds up');
+  // All the film of the other team, then eight made-up matches in which one hitter really is better.
+  await p.evaluate(async () => {
+    let seed = 5;
+    const u = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const from = VB.store.data.matches.get('sample-m1');
+    const own = VB.store.attacksOf('sample-m1').filter((a) => a.team === 'B' && a.type !== 'Dump');
+    for (let i = 0; i < 8; i++) {
+      const id = 'made-up-' + i;
+      await VB.store.put('matches', { ...from, id, title: 'Made up ' + i, date: `2026-09-${10 + i}`, source: null });
+      await VB.store.put('attacks', ...own.flatMap((a, k) => [0, 1].map((x) => ({ ...a, id: `${id}-${k}-${x}`, matchId: id, rally: null, result: u() < (a.num === '15' ? 0.55 : 0.28) ? 'kill' : 'dug' }))));
+    }
+    VB.app.setScope({ teamId: from.teamB, matchIds: null });
+    VB.app.render();
+  });
+  await p.waitForFunction(() => /This holds up/.test(document.querySelector('.fc-test').textContent));
+  eq(await p.locator('.best-list thead th').last().textContent(), 'Expect', 'with a season of film it says what to expect');
+  await p.close();
 }
 
 // Wristband cards: filled from film, changed by the coach, and printed at the size asked for.
@@ -693,7 +862,7 @@ async function pad3d(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d, cards };
+  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d, cards };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

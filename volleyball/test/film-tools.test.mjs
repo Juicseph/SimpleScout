@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const CORES = ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast', 'plays', 'story', 'onoff', 'risk', 'wall', 'placement', 'approach', 'finder', 'spotlight', 'receive', 'angles', 'mp4cut'];
+const CORES = ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast', 'plays', 'story', 'onoff', 'risk', 'wall', 'placement', 'approach', 'finder', 'spotlight', 'receive', 'angles', 'mp4cut', 'backup', 'options'];
 for (const f of CORES) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
@@ -299,4 +299,69 @@ test('a logo gives a team its two colors', () => {
   assert.deepEqual(from([300, 168, 5, 50], [12, 176, 20, 60], [400, 255, 255, 255]).second, '#ffffff');
   assert.equal(from([100, 255, 255, 255]), null);
   assert.equal(from([100, 40, 40, 40]).main, '#282828');
+});
+
+test('backups get a name a day, keep the fuller file, and only tidy up after themselves', () => {
+  const B = VB.backup;
+  assert.deepEqual(B.read('side-out-2026-10-17-k3f9-2.json'), { file: 'side-out-2026-10-17-k3f9-2.json', day: '2026-10-17', mark: 'k3f9', n: 2 });
+  for (const no of ['side-out-backup-2026-10-17.json', 'match.dvw', 'side-out-2026-10-17-k3f9.json.crswap']) assert.equal(B.read(no), null);
+  const last = { day: '2026-10-17', n: 1, matches: 3, attacks: 500 };
+  assert.equal(B.turn(null, '2026-10-17', last), 1);
+  assert.equal(B.turn(last, '2026-10-17', { matches: 3, attacks: 495 }), 1, 'a few tags undone');
+  assert.equal(B.turn(last, '2026-10-17', { matches: 2, attacks: 400 }), 2, 'a match deleted');
+  assert.equal(B.turn(last, '2026-10-17', { matches: 3, attacks: 300 }), 2, 'many tags gone');
+  assert.equal(B.turn(last, '2026-10-18', { matches: 0, attacks: 0 }), 1);
+  const mine = Array.from({ length: 20 }, (_, i) => B.name(`2026-10-${String(i + 1).padStart(2, '0')}`, 'aaaa'));
+  const gone = B.old([...mine, ...mine.map((x) => x.replace('aaaa', 'bbbb')), 'film.mp4'], 'aaaa');
+  assert.deepEqual(gone.sort(), mine.slice(0, 20 - B.KEEP).sort());
+});
+
+test('a backup finds its team again after the browser was cleared', () => {
+  const B = VB.backup;
+  const match = (id, ws, a, b, key) => ({ id, wsId: ws, teamA: a, teamB: b, title: 'x', date: '2026-10-17', videos: [], source: { key } });
+  const json = { workspaces: [{ id: 'oldspace00001', name: 'Ridgeline ' }], teams: [{ id: 'oldteam000001', wsId: 'oldspace00001', name: 'Ridgeline' }, { id: 'oldteam000002', wsId: 'oldspace00001', name: 'Mesa' }],
+    matches: [match('oldmatch00001', 'oldspace00001', 'oldteam000001', 'oldteam000002', 'k1'), match('oldmatch00002', 'oldspace00001', 'oldteam000001', 'oldteam000002', 'k2')], attacks: [{ id: 'a1', matchId: 'oldmatch00001' }], receive: { oldteam000001: { 1: 'form' } } };
+  const have = { workspaces: [{ id: 'newspace00001', name: 'ridgeline' }], teams: [{ id: 'newteam000001', wsId: 'newspace00001', name: 'Ridgeline' }], matches: [match('newmatch00001', 'newspace00001', 'newteam000001', 'x', 'k1')], attacks: [], rallies: () => null };
+  const got = B.rename(json, have, 'sample');
+  assert.equal(got.matches[0].wsId, 'newspace00001');
+  assert.equal(got.matches[0].teamA, 'newteam000001');
+  assert.equal(got.matches[0].teamB, 'oldteam000002', 'a team that is not here keeps its id');
+  assert.deepEqual(Object.keys(got.receive), ['newteam000001']);
+  assert.deepEqual(B.compare(json, have).map((r) => [r.m.id, r.kind, r.n]).sort(), [['oldmatch00001', 'twin', 1], ['oldmatch00002', 'new', 0]]);
+  const here = { ...have, matches: json.matches.map((m) => ({ ...m })), attacks: [{ id: 'a1', matchId: 'oldmatch00001' }] };
+  assert.deepEqual(B.compare(json, here).map((r) => r.kind), ['same', 'same']);
+  here.attacks.push({ id: 'a2', matchId: 'oldmatch00002' });
+  assert.deepEqual(B.compare(json, here).map((r) => [r.m.id, r.kind]).find((x) => x[1] !== 'same'), ['oldmatch00002', 'changed']);
+  assert.deepEqual([B.only(json, ['oldmatch00002']).matches.length, B.only(json, ['oldmatch00002']).attacks.length], [1, 0]);
+});
+
+test('the best option is only called one when it goes on scoring in film it has not seen', () => {
+  const O = VB.options;
+  let seed = 11;
+  const u = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  // Six hitters, four up at a time. edge: how much better 1 and 2 are than the rest, and 1 only in rotation 1.
+  const season = (matches, edge) => Array.from({ length: matches * 175 }, (_, i) => {
+    const rot = 1 + Math.floor(u() * 6);
+    const up = [0, 1, 2, 3, 4, 5].filter((k) => (k + rot) % 3);
+    const num = String(1 + up[Math.floor(u() * up.length)]);
+    const pass = [3, 2, 1, 0][Math.floor(u() * 4)];
+    const p = 0.28 + pass * 0.03 + (num === '2' || (num === '1' && rot === 1) ? edge : 0);
+    return { m: 'm' + Math.floor(i / 175), set: 1 + (Math.floor(i / 44) % 4), num, rot, pass, type: 'Go', result: u() < p ? 'kill' : 'dug' };
+  });
+  const order = Array.from({ length: 10 }, (_, i) => 'm' + i);
+  const yes = (matches, edge, times) => Array.from({ length: times }, () => O.test(season(matches, edge), order)).filter((t) => t.ok).length;
+  assert.ok(yes(8, 0, 60) <= 8, 'hitters who are all alike almost never pass');
+  assert.ok(yes(8, 0.2, 20) >= 18, 'a real difference does');
+  assert.ok(O.test(season(1, 0), order).by === 'set');
+  assert.ok(O.test(season(1, 0).slice(0, 60), order).few);
+  const rows = season(8, 0.2);
+  const M = O.train(rows);
+  assert.ok(['1', '2'].includes(O.rank(rows, 1, null, M).best.num), 'in rotation 1 either of the two good ones');
+  assert.deepEqual([3, 4, 6].map((rot) => O.rank(rows, rot, null, M).best.num), ['2', '2', '2'], 'elsewhere the one who is good everywhere');
+  assert.ok(O.rank(rows, 4, '3', M).best.rows.every((r) => r.rot === 4 && r.pass === 3));
+  // From results alone: a hitter needs three swings, and 2 of 2 is not better than 6 of 9.
+  const some = [...Array(9)].map((_, i) => ({ num: '4', rot: 1, pass: 3, result: i < 6 ? 'kill' : 'dug' })).concat([...Array(2)].map(() => ({ num: '5', rot: 1, pass: 3, result: 'kill' })), [...Array(12)].map(() => ({ num: '6', rot: 1, pass: 0, result: 'dug' })));
+  assert.equal(O.rank(some, 1, '3', null).best.num, '4');
+  assert.equal(O.rank(some, 1, '2', null).best, null);
+  assert.deepEqual([O.rank(some, 1, null, null).most.num, O.rank(some, 1, '1', null).best], ['6', null], 'nobody is best on no kills');
 });

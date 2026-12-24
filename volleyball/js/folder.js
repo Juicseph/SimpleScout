@@ -58,6 +58,11 @@
     await store.setKV('folderSeen', now);
 
     const ms = [...store.data.matches.values()];
+    // Film a match knows by name and size but has lost the way to, as after a backup came back.
+    for (const v of ms.flatMap((m) => [...m.videos, ...(m.angles || [])]).filter((x) => !x.pending && !x.src && x.size && !VB.media.picked(x))) {
+      const f = films.find((x) => x.name === v.name && x.size === v.size);
+      if (f && !(await store.getHandle(v.id).catch(() => null))) await VB.media.attach(v.id, { file: f.file, handle: f.handle });
+    }
     const has = (g) => ms.find((m) => m.source && g.stats.some((x) => x.info.key === m.source.key));
     const used = new Set(ms.flatMap((m) => [...m.videos, ...(m.angles || [])]).filter((v) => !v.pending).map((v) => `${v.name}|${v.size || ''}`));
     const free = films.filter((f) => !used.has(`${f.name}|${f.size}`));
@@ -110,10 +115,12 @@
     if (got.news.length || got.links.length) return review();
     ui.modal('Nothing new in the folder', h('p', {}, got.total ? `Every match in ${state.name} is in the app already.` : `There are no .dvw or .xml files in ${state.name} yet. Put each match's film and its stats file in it. They can be loose, or in a folder for each match.`), [{ label: 'Close', kind: 'primary', run() {} }]);
   }
-  async function choose() {
+  // save: the backup of the tags goes in there too.
+  async function choose(save = false) {
     if (!window.showDirectoryPicker) return once();
     let handle;
-    try { handle = await window.showDirectoryPicker({ id: 'matches', mode: 'read' }); } catch (e) { if (e.name !== 'AbortError') { console.warn(e); return once(); } return; }
+    try { handle = await window.showDirectoryPicker({ id: 'matches', mode: save ? 'readwrite' : 'read' }); } catch (e) { if (e.name !== 'AbortError') { console.warn(e); return once(); } return; }
+    if (save) { await store.putHandle('folder', handle).catch(() => {}); await VB.backups.use(handle); }
     return use(handle);
   }
   // Firefox and Safari: the browser hands over the files this once.
@@ -135,7 +142,8 @@
   async function again() {
     const handle = await kept();
     if (!handle) return choose();
-    if ((await handle.requestPermission({ mode: 'read' }).catch(() => 'denied')) !== 'granted') return;
+    if ((await handle.requestPermission({ mode: VB.backups.state.shares ? 'readwrite' : 'read' }).catch(() => 'denied')) !== 'granted') return;
+    if (VB.backups.state.shares) VB.backups.resume();
     after(await read(handle));
   }
   async function forget() {
@@ -147,13 +155,16 @@
   // Its part of the Add match menu.
   async function items() {
     if (!(await kept())) return [{ label: 'Use a folder for all matches', run: intro }];
-    return [{ heading: `Folder: ${state.name}` }, { label: 'Look for new files', run: again }, { label: 'Choose another folder', run: choose }, { label: 'Stop using this folder', run: forget }];
+    return [{ heading: `Folder: ${state.name}` }, { label: 'Look for new files', run: again }, { label: 'Choose another folder', run: () => choose() }, { label: 'Stop using this folder', run: forget }];
   }
   function intro() {
+    let save = VB.backups.can() && !VB.backups.state.on;
+    const ask = save;
     ui.modal('One folder for your matches', h('div', { class: 'form' },
       h('p', {}, 'Pick a folder on this computer and keep every match in it: the film, and the .dvw and .xml that go with it. The app works out which files belong together from their names, dates and folders, and offers to import them.'),
-      h('p', { class: 'muted' }, window.showDirectoryPicker ? 'It looks again each time you open the app. The files stay where they are.' : 'This browser cannot remember a folder, so you will show it again when you add matches. Chrome and Edge can. The files stay where they are.')),
-    [{ label: 'Cancel', run() {} }, { label: 'Choose the folder', kind: 'primary', run: () => { choose(); } }]);
+      h('p', { class: 'muted' }, window.showDirectoryPicker ? 'It looks again each time you open the app. The files stay where they are.' : 'This browser cannot remember a folder, so you will show it again when you add matches. Chrome and Edge can. The files stay where they are.'),
+      ask ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { save = e.target.checked; } }), 'Keep a backup of my tags in it too') : null),
+    [{ label: 'Cancel', run() {} }, { label: 'Choose the folder', kind: 'primary', run: () => { choose(save); } }]);
   }
 
   /* A line on the matches page when there is something to do. */
@@ -165,8 +176,8 @@
       const { news = [], links = [] } = state.found || {};
       const n = news.length + links.length;
       const line = state.busy ? [`Looking in ${state.name}…`]
-        : state.on === 'locked' ? [`Look in ${state.name} for new matches?`, h('button', { type: 'button', class: 'btn', onclick: again }, 'Look now')]
-          : state.on === 'lost' ? [`${state.name} is not where it was.`, h('button', { type: 'button', class: 'btn', onclick: choose }, 'Choose the folder again')]
+        : state.on === 'locked' ? [VB.backups.state.shares ? `Look in ${state.name} for new matches, and keep backing up to it?` : `Look in ${state.name} for new matches?`, h('button', { type: 'button', class: 'btn', onclick: again }, 'Look now')]
+          : state.on === 'lost' ? [`${state.name} is not where it was.`, h('button', { type: 'button', class: 'btn', onclick: () => choose() }, 'Choose the folder again')]
             : n ? [h('strong', {}, [news.length ? `${ui.count(news.length, 'new match', 'new matches')}` : '', links.length ? `film for ${ui.count(links.length, 'match', 'matches')}` : ''].filter(Boolean).join(', and ')), ` in ${state.name}`, h('button', { type: 'button', class: 'btn primary', onclick: review }, 'See what is there')] : null;
       el.hidden = !line;
       if (line) ui.swap(el, ...line);

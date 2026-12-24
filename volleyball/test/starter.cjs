@@ -26,6 +26,10 @@ const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwA
 fs.writeFileSync(path.join(tmp, 'dot.png'), Buffer.from(DOT, 'base64'));
 fs.writeFileSync(path.join(tmp, 'teams.json'), JSON.stringify([{ name: 'Mesa', note: 'West', colors: '#a80532,#5e6a71', logo: 'dot.png' }, { name: 'Harbor', note: 'West', colors: '#000000,#ffffff' }, { name: 'Juniper', logo: 'dot.png' }]));
 make('--out', copy, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112233,#445566', '--teams', path.join(tmp, 'teams.json'), file);
+// The next copy: Mesa's colors were packed wrong, and so were Harbor's.
+const next = path.join(tmp, 'next');
+fs.writeFileSync(path.join(tmp, 'teams2.json'), JSON.stringify([{ name: 'Mesa', note: 'West', colors: '#203040,#c0b45f', was: '#a80532,#5e6a71', logo: 'dot.png' }, { name: 'Harbor', colors: '#0a6b3c,#e0b030', was: '#112233,#445566' }]));
+make('--out', next, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112233,#445566', '--teams', path.join(tmp, 'teams2.json'), file);
 assert.throws(() => make('--out', path.join(__dirname, 'x'), '--home', 'Harbor', '--away', 'Mesa', file), 'real data must not land in the app folder');
 assert.ok(!fs.existsSync(path.join(copy, 'test')) && !fs.existsSync(path.join(copy, 'tools')));
 
@@ -74,6 +78,12 @@ async function fresh() {
   await see(p, copy);
   assert.ok(await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source); const a = VB.store.attacksOf(m.id); return VB.replay.has(m) && a.every((x) => x.rally) && a[0].path.length === 2; }));
   ok('a starter match added by an older copy gets its rallies, and keeps traced runs');
+  // The coach changed Harbor's colors; Mesa still has the ones it came with.
+  await p.evaluate(async () => { const t = VB.store.teamsOf(VB.app.ws().id).find((x) => x.name === 'Harbor'); await VB.store.put('teams', { ...t, colors: { main: '#123456', second: '#abcdef' } }); });
+  await see(p, next);
+  assert.deepEqual((await teams()).map((t) => [t[0], t[3]]), [['Harbor', '#123456'], ['Mesa', '#203040']]);
+  assert.ok(await p.evaluate(() => [...VB.store.data.teams.values()].every((t) => !('was' in t))));
+  ok('new packed colors replace the old packed ones, never the coach\'s own');
   await p.evaluate(() => VB.store.deleteMatch([...VB.store.data.matches.values()].find((m) => m.source).id));
   await see(p, copy);
   assert.equal(await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).length), 0);

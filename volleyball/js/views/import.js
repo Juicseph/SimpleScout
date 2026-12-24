@@ -73,7 +73,11 @@
     if (!teams || store.kv.starterTeams === teamsKey) return;
     for (const x of teams) {
       const t = await VB.views.teamNamed(x.name, wsId);
-      await store.put('teams', { ...x, ...t, listed: true });
+      const { was, ...more } = x;
+      const kept = { ...t };
+      // Colors an earlier copy came with, untouched since, make way for the new ones.
+      if (was && kept.colors && kept.colors.main === was.main && kept.colors.second === was.second) delete kept.colors;
+      await store.put('teams', { ...more, ...kept, listed: true });
     }
     await store.setKV('starterTeams', teamsKey);
   }

@@ -773,3 +773,18 @@ test('each hitter gets the ball once, on the time that was drawn', () => {
   }
   for (const bad of [null, {}, { ...p, setter: '77' }, { ...p, passer: p.setter }, { ...p, runs: [{ num: '2' }] }, { ...p, runs: [p.runs[0], p.runs[0]] }, { ...p, pass: [NaN, 1] }]) assert.equal(PL.valid(bad), false);
 });
+
+test('buttons, menu lines and the team row stay readable in any team color', () => {
+  const hx = [0, 51, 102, 153, 204, 255];
+  for (const r of hx) for (const g of hx) for (const b of hx) for (const second of ['#ffffff', '#000000', '#d0390f']) {
+    const main = '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const t = TN.team({ main, second });
+    const at = `${main} and ${second}`;
+    assert.ok(TN.contrast('#ffffff', t.dark) >= 4.5, `team row, ${at}`);
+    assert.ok(TN.contrast(t['app-ink'], t.app) >= 4.5, `button text, ${at}`);
+    assert.ok(TN.contrast(t.app, '#f5f2ef') >= 3, `button on the page, ${at}`);
+    assert.ok(TN.contrast(t.lit, '#2a2622') >= 3.9, `menu line, ${at}`);
+    assert.ok(TN.contrast(t['lit-ink'], t.lit) >= 4.5, `button on black, ${at}`);
+    assert.equal(t.away, t.ink === '#ffffff' ? 'multiply' : 'screen');
+  }
+});

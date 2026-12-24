@@ -14,7 +14,7 @@
     const ws = VB.app.ws().id;
     const film = store.matchesOf(ws);
     const teams = [...new Set(film.flatMap((m) => [m.teamA, m.teamB]))].map((id) => store.data.teams.get(id));
-    const head = (you, they, A, B) => h('div', { class: 'page-head' }, h('div', {}, A ? VB.teams.tile(A) : null, h('h1', {}, 'Matchup'), you), h('div', {}, B ? VB.teams.tile(B) : null, they));
+    const head = (you, they, A, B) => h('div', { class: 'page-head' }, h('div', {}, A ? VB.teams.watermark(A) : null, A ? VB.teams.tile(A) : null, h('h1', {}, 'Matchup'), you), h('div', {}, B ? VB.teams.watermark(B) : null, B ? VB.teams.tile(B) : null, they));
     if (teams.length < 2) return root.append(head(), h('div', { class: 'blank-state' }, h('h2', {}, 'Two teams are needed'), h('p', {}, 'Add a match, then come back to plan your rotations against theirs.')));
 
     /* What the coach chose, kept for each pair of teams. */

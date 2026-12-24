@@ -70,6 +70,7 @@
    * What a page needs of a kit. band: behind the title, with ink readable on it. stripe: the second color, told apart from
    * the band. deep: for marks and lines on a pale page. Gray, black and white kits fall back on whichever color has a hue.
    */
+  const BAR = '#2a2622'; // the menu
   const PLAIN = { main: '#1f3a68', second: '#d0390f' };
   function team(colors) {
     const pick = colors && /^#[0-9a-f]{6}$/i.test(colors.main) ? colors : PLAIN;
@@ -80,7 +81,13 @@
     const [b, o] = [toLch(band), toLch(other)];
     const near = Math.abs(b[0] - o[0]) < 0.12 && contrast(band, other) < 1.5;
     const hue = b[1] >= 0.04 ? band : o[1] >= 0.04 ? other : '#3d5a80';
-    return { band, ink: inkOn(band), stripe: near ? fromLch([b[0] > 0.6 ? b[0] - 0.25 : b[0] + 0.25, b[1], b[2]]) : other, deep: at(hue, Math.min(0.45, toLch(hue)[0])), tint: at(hue, 0.95, 0.03), hue };
+    // app: for buttons and marks on the page. lit: the same on black, only as light as it takes to see.
+    const paper = '#f5f2ef';
+    const app = b[1] >= 0.04 && contrast(band, paper) >= 3 ? band : at(hue, Math.min(0.45, toLch(hue)[0]));
+    let lit = [band, other].filter((c) => toLch(c)[1] >= 0.05).sort((p, q) => toLch(q)[0] - toLch(p)[0])[0] || hue;
+    for (let L = toLch(lit)[0]; contrast(lit, BAR) < 4 && L < 0.95; L += 0.02) lit = at(lit, L);
+    // away: a watermark under text may only move the band away from the text's color.
+    return { away: inkOn(band) === '#ffffff' ? 'multiply' : 'screen', app, 'app-ink': inkOn(app), lit, 'lit-ink': inkOn(lit), dark: at(band, Math.max(0.19, Math.min(0.36, b[0] - 0.1))), band, ink: inkOn(band), stripe: near ? fromLch([b[0] > 0.6 ? b[0] - 0.25 : b[0] + 0.25, b[1], b[2]]) : other, deep: at(hue, Math.min(0.45, toLch(hue)[0])), tint: at(hue, 0.95, 0.03), hue };
   }
 
   /*

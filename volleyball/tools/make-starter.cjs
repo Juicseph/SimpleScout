@@ -5,6 +5,7 @@
  *          --home-colors "#b8112b,#13264f" and --away-colors (main and second color, for the 3D view),
  *          --teams teams.json: teams to list with their logos, as
  *          [{ "name": "Mesa", "note": "West", "colors": "#1c5732,#c0b260", "logo": "mesa.png" }] with logo paths next to the .json.
+ *          "was" names the colors an earlier copy packed, to be replaced if the coach has not changed them.
  * The copy holds real names and stats, so it is written outside this folder and should not be committed.
  */
 const fs = require('node:fs');
@@ -35,11 +36,11 @@ const colors = (v) => { if (!v) return undefined; const [main, second] = v.split
 starter.colors = { A: colors(opt['home-colors']), B: colors(opt['away-colors']) };
 if (opt.teams) {
   const dir = path.dirname(path.resolve(opt.teams));
-  starter.teams = JSON.parse(fs.readFileSync(opt.teams, 'utf8')).map(({ name, note, colors: c, logo }) => {
+  starter.teams = JSON.parse(fs.readFileSync(opt.teams, 'utf8')).map(({ name, note, colors: c, was, logo }) => {
     if (!name) throw new Error('Every team in --teams needs a name.');
     const kind = logo && { '.png': 'png', '.webp': 'webp', '.jpg': 'jpeg', '.jpeg': 'jpeg' }[path.extname(logo).toLowerCase()];
     if (logo && !kind) throw new Error(`The logo of ${name} must be a PNG, JPG or WebP picture.`);
-    return { name, note, colors: colors(c), logo: logo && `data:image/${kind};base64,${fs.readFileSync(path.resolve(dir, logo)).toString('base64')}` };
+    return { name, note, colors: colors(c), was: colors(was), logo: logo && `data:image/${kind};base64,${fs.readFileSync(path.resolve(dir, logo)).toString('base64')}` };
   });
   starter.teamsKey = require('node:crypto').createHash('sha1').update(JSON.stringify(starter.teams)).digest('hex').slice(0, 12);
 }

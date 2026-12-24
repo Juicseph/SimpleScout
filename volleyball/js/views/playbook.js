@@ -158,7 +158,7 @@
       VB.app.go('#/playbook/' + play.id);
     };
     const make = () => (F.line ? add(F.line[1]) : askSix(`Line-up of ${team.name}`, null, 1, add));
-    root.append(h('div', { class: 'page-head' }, VB.teams.tile(team), h('h1', {}, 'Playbook'), h('div', { class: 'row' }, ui.select(list.map((t) => ({ value: t.id, label: t.name })), team.id, (v) => { chosen = v; VB.app.render(); }, { 'aria-label': 'Team' }), h('button', { type: 'button', class: 'btn', onclick: make }, ui.icon('plus', 15), 'New play'))),
+    root.append(h('div', { class: 'page-head' }, VB.teams.watermark(team), VB.teams.tile(team), h('h1', {}, 'Playbook'), h('div', { class: 'row' }, ui.select(list.map((t) => ({ value: t.id, label: t.name })), team.id, (v) => { chosen = v; VB.app.render(); }, { 'aria-label': 'Team' }), h('button', { type: 'button', class: 'btn', onclick: make }, ui.icon('plus', 15), 'New play'))),
       h('p', { class: 'lede' }, 'Draw up a play with your own players, set how fast each set is, and watch it in 3D from any angle.'));
     if (!mine.length) return root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No plays for ${team.name} yet`), h('p', {}, Object.keys(F.known).length ? 'A new play starts with the sets each hitter gets most in your film, at the speed your setters really run them.' : 'A new play starts with a run for every hitter. Move them, then watch it.'), h('button', { type: 'button', class: 'btn primary', onclick: make }, 'New play')));
     root.append(h('div', { class: 'pb-cards' }, mine.map((p) => h('a', { class: 'pb-card', href: '#/playbook/' + p.id }, drawing(p, { px: 250, still: true }).svg, h('b', {}, p.name), h('span', { class: 'muted small' }, `Rotation ${p.rot}: ${p.runs.map((r) => `#${r.num} ${r.type}`).join(', ') || 'no runs'}`)))));
@@ -187,7 +187,7 @@
     const warn = () => { const c = P.clash(play); bump.hidden = !c; bump.textContent = c ? `#${c[0]} and #${c[1]} would run into each other. Move one of the runs, or change its timing.` : ''; };
 
     const name = h('input', { value: play.name, maxlength: 40, 'aria-label': 'Name of the play', class: 'pb-title', onchange: () => { play.name = name.value.trim() || play.name; name.value = play.name; save(play); } });
-    root.append(h('div', { class: 'page-head' }, VB.teams.tile(team), h('h1', {}, 'Playbook'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/playbook' }, ui.icon('left', 15), 'All plays'), h('button', { type: 'button', class: 'btn primary', onclick: () => watch(play, F) }, ui.icon('play', 14), 'Watch in 3D'))));
+    root.append(h('div', { class: 'page-head' }, VB.teams.watermark(team), VB.teams.tile(team), h('h1', {}, 'Playbook'), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/playbook' }, ui.icon('left', 15), 'All plays'), h('button', { type: 'button', class: 'btn primary', onclick: () => watch(play, F) }, ui.icon('play', 14), 'Watch in 3D'))));
     const panel = h('div', { class: 'pb-side' });
     root.append(h('div', { class: 'pb-edit' }, h('div', { class: 'pb-court' }, pic.svg, bump, h('p', { class: 'muted small' }, 'Drag a shirt to where the run starts, a colored dot to where they meet the ball, and the orange ring to where the swing goes. The setter and the pass move too.')), panel));
 

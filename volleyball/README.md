@@ -63,7 +63,7 @@ The import screen shows how each set code comes in (X5 as Go, V5 as 4, and so on
 
 **Line up the film.** The times in the file belong to the video it was coded from. If yours starts earlier or later, the clips will be off. A bar above the film asks you to check the first attack. If the picture is not at contact, move the video to that contact and press **Move all tags here**. Then check an attack late in the match. If the film was cut between sets, use **Move this and later**. The menu at the top right of the film room opens this bar again.
 
-**One folder:** press **Add match** and choose **Use a folder for all matches**, then pick a folder. Put each match's film and stats files in it, loose or in folders of their own. The app looks each time you open it, works out which files belong together from their names, dates and teams, and offers what is new. You confirm every pair before anything comes in, and the files stay where they are. In Chrome and Edge it remembers the folder and may ask you to allow it. Safari and Firefox need the folder picked each time.
+**One folder:** press **Add match** and choose **Use a folder for all matches**, then pick a folder. Put each match's film and stats files in it, loose or in folders of their own. The app looks each time you open it, works out which files belong together from their names, dates and teams, and offers what is new. You confirm every pair before anything comes in, and the files stay where they are. In Chrome and Edge it remembers the folder and may ask you to allow it. Safari and Firefox need the folder picked each time. In Chrome and Edge the folder can also hold an [automatic backup](#your-video-and-your-tags) of your tags.
 
 What the files do not have, and what the app does about it:
 
@@ -82,7 +82,9 @@ Importing the same match again replaces the imported attacks. It keeps runs you 
 
 Every report starts with a row of your teams. Click one to switch to it. The heading under the row shows its logo, its name, a line of your own words and how the chosen film went.
 
-**Edit teams** at the end of the row, or **Teams and logos** in the top right menu, is where you add a team, pick its logo, choose its two colors and type the line under its name, such as a conference or a record. The app does not look up records or rankings. A team without colors takes them from its logo. You can list teams before you have film of them: they show pale in the row until their first match is in. Logos also show on the matches page, the planning pages and the printed report. They stay in this browser and in your backups, and none come with the app.
+**Edit teams** at the end of the row, or **Teams and logos** in the top right menu, is where you add a team, pick its logo, choose its two colors and type the line under its name, such as a conference or a record. The app does not look up records or rankings. A team without colors takes them from its logo. You can list teams before you have film of them. Logos also show on the matches page, the planning pages and the printed report. They stay in this browser and in your backups, and none come with the app.
+
+A logo needs no background of its own: the app cuts a white outline around its shape and puts it on the team's color, with the same logo large and faint behind the heading. A PNG with a clear background works best. The team's two colors also run the menu line, tabs and main buttons. **Use the logo's colors** in a team's menu takes them from the logo again.
 
 ## Check a stats file
 
@@ -132,6 +134,7 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Season:** side-out, points on serve, hitting, passing and serving, match by match, for the team and for each player. The gray bar behind each match is the range luck alone explains for that many swings or rallies, and only matches outside it are marked. We checked that on a sample and a real match: when nothing changes, about 1 match in 100 is still marked. It starts with the third match.
 - **Rotations:** side-out and points on serve in each of the six, net points, how rallies end, who swings at the first ball, who serves, and every run of three or more points given up. Click anything to watch those rallies from serve to last touch.
 - **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
+- **Best option:** the **Best option** tab of the **Setter** page. Which hitter has scored most in each rotation on each pass, next to who the setter went to most when that is someone else, and every hitter and set in one spot up close. A few swings in one rotation are mostly luck, so the app tests itself each time: it names the best hitter for each match using only the matches before it, or each set of a single match from the sets before, and compares how often those hitters scored with everyone else. Until they come out ahead by more than luck explains, the page says it shows what happened and is not a plan. On made-up teams with real differences it took about eight matches to pass four times in five; on teams with none it passed about 1 time in 20.
 - **Setter forecast:** the **Forecast** tab of the **Setter** page. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
 - **Matchup:** pick two teams from your film. It ranks your six starting rotations by how often your best blockers end up in front of the hitter you want to stop, says who to serve in each rotation, and lists the plays they run most off the first ball. **Face it in 3D** plays one from a defender's eyes.
 - **What decided it:** a match's chance of being won, rally by rally, the rallies that moved it most, and what changed from set to set. The chance is worked out from the score and how often each side won on serve and receive in that match, so it describes the match and does not predict the next one.
@@ -227,7 +230,10 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 
 - Files play from where they are. If you move or rename one, the app asks you to find it, and the tags stay.
 - MP4 (H.264) is the safest format. iPhone video saved as HEVC may not play in some browsers; [HandBrake](https://handbrake.fr) converts it for free. Hudl downloads are normally MP4. The app opens files, not YouTube or Hudl links.
-- Tags live in this browser on this computer. **Clearing the browser's site data deletes them.** Use **Back up everything** in the top right menu now and then, and to move to another computer or browser.
+- Tags live in this browser on this computer. **Clearing the browser's site data deletes them.**
+- **Automatic backup** in the top right menu fixes that in Chrome and Edge. Pick a folder once, such as your match folder, and the app saves a copy of your tags, rosters, plays, reels, line-ups, notes and settings in it, in a folder called `Side Out backups`: a few seconds after you change something, and when you leave the page. It keeps one file a day and the last 14 files, and starts a new file when a match or many tags were deleted that day, so the fuller one stays. Film is not copied. The browser may ask you to allow the folder again when you open the app; until you do, the matches page says the backup is waiting.
+- To get your tags back after clearing the browser, or on another computer, click **Bring back a backup** on the matches page and pick the same folder. You choose match by match, and nothing in the app is replaced without asking. Film in your match folder is found again by its name and size.
+- Other browsers cannot save to a folder by themselves. There, use **Back up everything** now and then, and **Open a backup or a shared match** to bring it back.
 - To share one match with another coach, use **Export this match**. They choose **Open a backup or a shared match**. The video is not inside the file, so send that separately.
 
 ## For developers
@@ -242,7 +248,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the game controller and the wristband cards. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `pad`, `pad3d` and `cards`.
+`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller and the wristband cards. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `backup`, `best`, `pad`, `pad3d` and `cards`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 

@@ -7,22 +7,48 @@
   const byName = (a, b) => a.name.localeCompare(b.name);
   const initials = (name) => (name.match(/[\p{L}\p{N}]+/gu) || ['?']).map((w) => w[0]).slice(0, 3).join('').toUpperCase();
 
-  // The logo, or the team's initials in its own colors.
+  const EDGE = 0.045; // of the longest side
+  const cut = new Map(); // logo -> the same with a white edge that follows its shape, like a sticker
+  async function outline(src) {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const e = Math.ceil(Math.max(img.naturalWidth, img.naturalHeight) * EDGE);
+    const c = h('canvas', { width: img.naturalWidth + 2 * e, height: img.naturalHeight + 2 * e });
+    const g = c.getContext('2d');
+    for (let k = 0; k < 40; k++) g.drawImage(img, e + e * 0.96 * Math.cos((k * Math.PI) / 20), e + e * 0.96 * Math.sin((k * Math.PI) / 20));
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(img, e, e);
+    return c.toDataURL('image/png');
+  }
+
+  // The logo with its edge, or the team's initials in its own colors.
   function badge(team) {
-    if (PICTURE.test(team.logo || '')) return h('img', { class: 'logo', src: team.logo, alt: '', draggable: 'false' });
+    const src = team.logo || '';
+    if (PICTURE.test(src)) {
+      const img = h('img', { class: 'logo', src: typeof cut.get(src) === 'string' ? cut.get(src) : src, alt: '', draggable: 'false' });
+      if (!cut.has(src)) cut.set(src, outline(src).then((x) => { cut.set(src, x); return x; }, () => { cut.set(src, src); return src; }));
+      if (typeof cut.get(src) !== 'string') cut.get(src).then((x) => { img.src = x; });
+      return img;
+    }
     const c = VB.tone.team(team.colors);
     return h('span', { class: 'logo initials', 'aria-hidden': 'true', style: { background: c.band, color: c.ink } }, initials(team.name));
   }
   const tile = (team) => h('span', { class: 'head-logo' }, badge(team));
+  // The logo large and faint, only where no numbers stand on it.
+  const watermark = (team) => (PICTURE.test(team.logo || '') ? h('span', { class: 'watermark', 'aria-hidden': 'true' }, h('img', { src: team.logo, alt: '', draggable: 'false' })) : null);
 
   const filmOf = (team) => store.matchesOf(team.wsId).filter((m) => m.teamA === team.id || m.teamB === team.id);
 
-  /* The row: always in the same order, so a team stays where the eye expects it. Teams without film are pale. */
+  /* The row: always in the same order, so a team stays where the eye expects it. */
   function row(list, on, pick) {
     return h('nav', { class: 'teams', 'aria-label': 'Teams' }, h('div', { class: 'teams-row' }, list.slice().sort(byName).map((t) => {
       const bare = !filmOf(t).length;
       const name = t.name + (bare ? ', no film yet' : '');
-      return h('button', { type: 'button', class: 'team-pick' + (t.id === on ? ' on' : '') + (bare ? ' bare' : ''), 'aria-current': t.id === on ? 'true' : null, 'aria-label': name, title: name, onclick: () => pick(t.id) }, badge(t), t.logo ? null : h('span', {}, t.name));
+      return h('button', { type: 'button', class: 'team-pick' + (t.id === on ? ' on' : ''), 'aria-current': t.id === on ? 'true' : null, 'aria-label': name, title: name, onclick: () => pick(t.id) }, badge(t), t.logo ? null : h('span', {}, t.name));
     }), h('button', { type: 'button', class: 'btn quiet teams-edit', onclick: dialog }, ui.icon('pen', 14), 'Edit teams')));
   }
   // Brings the chosen team into view where the row is wider than the window, without moving the page.
@@ -46,7 +72,7 @@
     return `${r.won == null ? `${r.us + r.them ? `${r.us}–${r.them} in sets against` : 'Against'} ${them}` : r.won ? `Beat ${them} ${r.us}–${r.them}` : `Lost to ${them} ${r.them}–${r.us}`}, ${day}`;
   }
 
-  const heading = (title, team, ms, ...rest) => h('div', { class: 'page-head of-team' }, tile(team),
+  const heading = (title, team, ms, ...rest) => h('div', { class: 'page-head of-team' }, watermark(team), tile(team),
     h('div', { class: 'head-text' }, h('h1', {}, team.name, h('span', { class: 'sr' }, `: ${title}`)), h('p', {}, [team.note, story(team, ms)].filter(Boolean).join(' · '))), h('span', { class: 'grow' }), ...rest);
 
   /* A picture file as a small PNG: clear edges trimmed off, and the colors in it. */
@@ -106,6 +132,7 @@
           h('div', { class: 'swatches' }, h('span', {}, swatch(d, 'main', 'Main'), swatch(d, 'second', 'Second'))),
           h('button', { type: 'button', class: 'btn quiet icon-only', 'aria-label': `More for ${who}`, 'aria-haspopup': 'menu', onclick: (e) => ui.menu(e.currentTarget, [
             { label: d.logo ? 'Change logo' : 'Add logo', run: () => choose(d) },
+            d.logo ? { label: 'Use the logo’s colors', run: async () => { d.colors = (await read(await (await fetch(d.logo)).blob())).colors || d.colors; paint(); } } : null,
             d.logo ? { label: 'Take logo off', run: () => { d.logo = ''; paint(); } } : null,
             film ? null : { label: 'Remove team', run: () => { list.splice(list.indexOf(d), 1); if (d.t) gone.push(d.t.id); paint(); } },
           ]) }, ui.icon('more')));
@@ -139,5 +166,5 @@
   }
   const titleOf = (m) => [m.teamA, m.teamB].map((id) => (store.data.teams.get(id) || {}).name).join(' vs ');
 
-  VB.teams = { badge, tile, row, settle, heading, dialog, read, story, initials };
+  VB.teams = { badge, tile, watermark, row, settle, heading, dialog, read, story, initials };
 })();

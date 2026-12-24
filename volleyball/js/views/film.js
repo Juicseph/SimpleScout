@@ -21,6 +21,7 @@
         h('p', {}, 'Import a .dvw or .xml stats file, or add film and tag it yourself. You can also drop files anywhere on this page, or keep every match in one folder.'),
         h('div', { class: 'row' }, addButton())));
     } else root.append(h('div', { class: 'matches' }, matches.map(row)));
+    root.append(VB.backups.line());
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); root.classList.add('dropping'); } });
     root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('dropping'); });
     root.addEventListener('drop', async (e) => { e.preventDefault(); root.classList.remove('dropping');
@@ -48,9 +49,9 @@
       const got = await VB.media.pick();
       if (got.length) { await VB.media.addTo(m, got); VB.app.go(film); }
     };
-    const kit = (t, team) => h('i', { style: { background: (VB.replay.has(m) ? VB.replay.colorsOf(m, t) : team.colors || {}).main || 'var(--line)' } });
+    const kit = (t, team) => { const colors = VB.replay.has(m) ? VB.replay.colorsOf(m, t) : team.colors; return h('i', { style: { background: VB.tone.team(colors).band } }, VB.teams.badge({ ...team, colors })); };
     return h('article', { class: 'match' },
-      A.logo || B.logo ? h('span', { class: 'match-logos', 'aria-hidden': 'true' }, VB.teams.badge(A), VB.teams.badge(B)) : h('span', { class: 'match-kits', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
+      h('span', { class: 'match-logos', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
       h('a', { class: 'match-main', href: film }, h('h2', {}, m.title),
         h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
           !atts.length ? 'Nothing tagged yet' : tagged.length === 1 ? `${ui.count(atts.length, `${tagged[0].name} attack`)}` : ui.count(atts.length, 'attack')].join(' · '))),

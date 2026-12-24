@@ -99,7 +99,7 @@
     return box;
   }
   // A team that is on the list but in no match yet.
-  const noFilm = () => h('div', { class: 'blank-state' }, h('h2', {}, `No film of ${team().name} yet`), h('p', {}, 'Add a match they played in, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches'));
+  const noFilm = () => h('div', { class: 'blank-state' }, VB.teams.watermark(team()), h('h2', {}, `No film of ${team().name} yet`), h('p', {}, 'Add a match they played in, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches'));
   const without = () => team() && !matchesOfTeam().length;
   const noData = () => (without() ? noFilm() : h('div', { class: 'blank-state' }, h('h2', {}, 'No attacks tagged yet'), h('p', {}, team() ? `Open a match and tag ${team().name}'s attacks to fill this page.` : 'Add a match, tag some attacks, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
 
@@ -115,7 +115,8 @@
       '-',
       { label: 'Teams and logos', run: () => VB.teams.dialog() },
       { label: 'Settings', run: () => VB.views.settingsDialog() },
-      { label: 'Back up everything', run: () => { ui.download(`side-out-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup())); ui.toast('Backup saved to your downloads. Video files are not inside it.'); } },
+      { label: `Automatic backup${{ ready: ': on', locked: ': paused', lost: ': paused' }[VB.backups.state.on] || ''}`, run: () => VB.backups.dialog() },
+      { label: 'Back up everything', run: saveAll },
       { label: 'Open a backup or a shared match', run: importFile },
       '-',
       store.data.matches.has(VB.SAMPLE.matches[0].id) || store.data.matches.has(VB.SAMPLE.matches[1].id)
@@ -123,6 +124,7 @@
         : { label: 'Bring back sample data', run: async () => { await store.addSample(); setScope({ wsId: VB.SAMPLE.workspace.id, teamId: null, matchIds: null }); go('#/film'); } },
     ]);
   }
+  const saveAll = () => { ui.download(`side-out-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup())); ui.toast('Backup saved to your downloads. Video files are not inside it.'); };
   function nameDialog(title, value, label, save) {
     const input = h('input', { value, maxlength: 60, 'aria-label': 'Team name', placeholder: 'Team name' });
     ui.modal(title, h('div', { class: 'form' }, input), [{ label: 'Cancel', run() {} }, { label, kind: 'primary', run: async () => { const v = input.value.trim(); if (!v) return false; await save(v); } }]);
@@ -141,9 +143,7 @@
     if (stats.length) return VB.views.importStats(stats);
     const [f] = files;
     try {
-      const n = await store.restore(JSON.parse(await f.text()));
-      ui.toast(`Imported ${n.matches} matches and ${n.attacks} attacks`);
-      render();
+      await VB.backups.open(f);
     } catch (e) {
       ui.toast(e instanceof SyntaxError ? 'That file is not a Side Out backup.' : e.message);
     }
@@ -151,12 +151,17 @@
 
   // A report wears the colors of the team it is about.
   const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'matchup', 'receive', 'playbook', 'cards', 'season', 'report'];
+  // Buttons, tabs and highlights follow it too. What good, bad and a kill look like never changes, so reports read alike.
+  const chrome = (c) => { for (const k of ['app', 'app-ink', 'lit', 'lit-ink']) { if (c) document.documentElement.style.setProperty('--' + k, c[k]); else document.documentElement.style.removeProperty('--' + k); } };
+  // The team this workspace is named after.
+  const own = () => { const list = store.teamsOf(scope.wsId).filter((t) => t.colors && ws().name.toLowerCase().includes(t.name.toLowerCase())); return list.sort((a, b) => b.name.length - a.name.length)[0]; };
   function wear(el, t, against) {
     const c = VB.tone.team(t.colors);
+    chrome(c);
     const d = against && VB.tone.team(against.colors);
     VB.court.hue = c.hue;
     el.classList.add('team');
-    for (const [k, v] of Object.entries({ team: c.band, 'team-ink': c.ink, 'team-2': c.stripe, 'team-deep': c.deep, 'team-tint': c.tint, 'team-b': d ? d.band : c.band, 'team-b-ink': d ? d.ink : c.ink, 'team-b-2': d ? d.stripe : c.stripe, 'team-2-ink': VB.tone.inkOn(c.stripe), 'team-b-2-ink': VB.tone.inkOn(d ? d.stripe : c.stripe) })) el.style.setProperty('--' + k, v);
+    for (const [k, v] of Object.entries({ team: c.band, 'team-ink': c.ink, 'team-2': c.stripe, 'team-deep': c.deep, 'team-tint': c.tint, 'team-dark': c.dark, 'team-away': c.away, 'team-b-away': d ? d.away : c.away, 'team-b': d ? d.band : c.band, 'team-b-ink': d ? d.ink : c.ink, 'team-b-2': d ? d.stripe : c.stripe, 'team-2-ink': VB.tone.inkOn(c.stripe), 'team-b-2-ink': VB.tone.inkOn(d ? d.stripe : c.stripe) })) el.style.setProperty('--' + k, v);
   }
 
   function render() {
@@ -173,7 +178,7 @@
       return;
     }
     const main = h('main', { class: 'page ' + page });
-    if (REPORTS.includes(page) && team()) wear(main, team());
+    if (REPORTS.includes(page) && team()) wear(main, team()); else chrome(own() ? VB.tone.team(own().colors) : null);
     const inRoom = page === 'room';
     const at = { statcheck: 'film', tempo: 'setter' }[page] || page; // screens of another page
     const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === at)) || [];
@@ -198,13 +203,14 @@
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
   VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'season', 'report', 'reels'];
-  VB.app = { ws, team, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches };
+  VB.app = { ws, team, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };
     await VB.views.addStarter();
     addEventListener('hashchange', render);
     render();
+    await VB.backups.start();
     VB.folder.look();
   });
 })();
