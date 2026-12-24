@@ -1653,6 +1653,7 @@ export class Actor {
       const root = rel.clone().applyQuaternion(q).add(hp);
       const back = V(0, 0.35, -1).normalize().applyQuaternion(q);
       const skull = V(0, 0.09, 0.02).multiplyScalar(S).applyQuaternion(q).add(hp);
+      const behind = V(0, 0, -1).applyQuaternion(q);
       if (!P.length)
         for (let k = 0; k < n; k++) {
           P.push(
@@ -1667,7 +1668,7 @@ export class Actor {
       const h = 1 / FPS / sub;
       for (let s = 0; s < sub; s++) {
         for (let k = 1; k < n; k++) {
-          const v = P[k].clone().sub(O[k]).multiplyScalar(0.985);
+          const v = P[k].clone().sub(O[k]).multiplyScalar(0.975);
           O[k].copy(P[k]);
           P[k].add(v).add(V(0, -G * h * h, 0));
         }
@@ -1687,6 +1688,10 @@ export class Actor {
             const c = P[k].clone().sub(skull);
             const cl = c.length();
             if (cl < 0.115 * S && k > 1) P[k].addScaledVector(c, (0.115 * S - cl) / cl);
+            // it trails behind the tie and never wraps round to the face, however fast the head turns
+            const b = d.copy(P[k]).sub(root).dot(behind);
+            const least = 0.012 * S * k;
+            if (b < least && k > 1) P[k].addScaledVector(behind, least - b);
           }
       }
       for (let k = 0; k < n; k++) {
