@@ -897,6 +897,11 @@ b.good1, b.good2 { color: var(--good); } b.bad1, b.bad2 { color: var(--bad); }
 .mu-clear { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 4px; background: var(--good-2); font-weight: 600; font-size: 12.5px; }
 .chip.on .pos-tag { background: #fff; }
 
+/* Setter forecast */
+.fc-ask { display: flex; align-items: center; gap: 12px; margin-bottom: 9px; }
+.fc-ask > span { width: 62px; font-size: 13px; font-weight: 600; }
+.fc-test { margin-top: 14px; padding: 11px 14px; background: var(--card); border-radius: 6px; font-size: 13.5px; }
+
 /* the printed sheet */
 .sheet, .sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sheet .sheet-head { background: var(--team); color: var(--team-ink); border-bottom: 5px solid var(--team-2); padding: 8px 11px 7px; border-radius: 5px 5px 0 0; }

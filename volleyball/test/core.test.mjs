@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart', 'matchup', 'tone', 'forecast']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -661,4 +661,43 @@ test('the same share is equally dark in every lane color, and darker means more'
   }
   for (const l of VB.LANES) { const L = [0, 0.2, 0.4, 0.6, 0.8, 1].map((t) => TN.toLch(TN.shade(l.color, t))[0]); assert.ok(L.every((x, i) => !i || x < L[i - 1])); }
   for (const hex of ['#009c82', '#1f5f9e', '#ffffff', '#000000']) assert.equal(TN.fromLch(TN.toLch(hex)), hex);
+});
+
+/* ---------- setter forecast ---------- */
+const FC = VB.forecast;
+const setterWho = (n, rule, seed, matches = 1) => {
+  let k = seed;
+  const chance = () => (k = (k * 48271) % 2147483647) / 2147483647;
+  return Array.from({ length: n }, (_, i) => {
+    const r = { m: 'm' + (i % matches), set: 1 + Math.floor((i * 5) / n), rot: 1 + Math.floor(chance() * 6), pass: [0, 1, 2, 3, 3, 2][Math.floor(chance() * 6)], phase: chance() < 0.5 ? 'first' : 'trans', type: 'x' };
+    let u = chance();
+    const o = rule(r);
+    r.lane = FC.LANES.find((l) => (u -= o[l]) < 0) || 'back';
+    return r;
+  });
+};
+const noPattern = () => ({ left: 0.45, middle: 0.22, right: 0.22, back: 0.11 });
+const pattern = (r) => (r.pass < 2 ? { left: 0.75, middle: 0.02, right: 0.18, back: 0.05 } : r.rot > 3 ? { left: 0.3, middle: 0.35, right: 0.2, back: 0.15 } : noPattern());
+
+test('a forecast is only offered when it beats the usual split on sets it has not seen', () => {
+  let [lucky, found] = [0, 0];
+  for (let i = 0; i < 100; i++) {
+    if (FC.test(setterWho(180, noPattern, 100 + i)).ok) lucky++;
+    if (FC.test(setterWho(400, pattern, 500 + i, 3)).ok) found++;
+  }
+  assert.ok(lucky <= 4, `shown for ${lucky} of 100 setters without a pattern`);
+  assert.ok(found >= 90, `found ${found} of 100 real patterns`);
+  assert.equal(FC.test(setterWho(60, pattern, 3)).few, true);
+});
+
+test('forecast odds add up, follow the pass, and a match is never used to forecast itself', () => {
+  const rows = setterWho(400, pattern, 9, 2);
+  const M = FC.train(FC.usable(rows));
+  const [poor, great] = [0, 3].map((pass) => M.odds({ rot: 5, pass, phase: 'first' }));
+  for (const o of [poor, great]) assert.ok(Math.abs(FC.LANES.reduce((n, l) => n + o[l], 0) - 1) < 1e-9);
+  assert.ok(poor.left > great.left + 0.2 && great.middle > poor.middle);
+  // Two matches that set in opposite ways: anything learned from the other one is wrong, so there is nothing to offer.
+  const flip = rows.map((r) => (r.m === 'm0' ? r : { ...r, lane: { left: 'right', right: 'left', middle: 'back', back: 'middle' }[r.lane] }));
+  assert.equal(FC.test(flip).ok, false);
+  assert.equal(FC.usable([{ lane: 'left', type: 'Dump' }, { lane: '', type: 'x' }]).length, 0);
 });

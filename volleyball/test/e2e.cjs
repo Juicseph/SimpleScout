@@ -418,6 +418,11 @@ const ok = (m) => console.log('ok  ' + m);
   await go('#/setter');
   assert.deepEqual((await p.locator('.cut, section, .page', { hasText: 'Setter by setter' }).last().locator('tbody th').allTextContents()).filter((x) => /^#(3|16)\b/.test(x)).length >= 2, true);
   const sets16 = truth.filter((x) => x.team === 'B' && x.setterNo === '16' && x.type !== 'Dump').length;
+  // The forecast is offered only when it passed its own test on this film; either way the page says what was tried.
+  const fc = await p.evaluate(() => { const id = VB.app.team().id; const T = VB.forecast.test(VB.app.rowsOf(id)); return { ok: T.ok, few: !!T.few, n: T.n }; });
+  const said = await p.locator('.forecast').textContent();
+  assert.match(said, fc.few ? new RegExp(`Needs 80 sets.*has ${fc.n}\\.`) : fc.ok ? /How good is it\?/ : new RegExp(`No forecast here\\. Tried on ${fc.n} sets`));
+  ok(`setter forecast ${fc.few ? 'asks for more film' : fc.ok ? 'is offered with its test' : 'says it found nothing'} (${fc.n} sets)`);
   await p.locator('.page-head select[aria-label*="etter"]').selectOption('16');
   await p.waitForTimeout(150);
   assert.match(await p.locator('.page').textContent(), new RegExp(`\\b${sets16} sets`));

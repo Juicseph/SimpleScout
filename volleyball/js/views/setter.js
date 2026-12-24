@@ -15,6 +15,67 @@
     ['Score', [...S.STAGES.map((x) => [`${x.label} (${x.hint.toLowerCase()})`, rows.filter((r) => r.stage === x.id)]), ['Late and within 2', rows.filter((r) => r.stage === 'late' && Math.abs(r.margin) <= 2)], ['Behind by 3+', rows.filter((r) => r.margin <= -3)]]],
   ];
 
+  // The net from above, one box a lane: { id, label, t: shade 0..1, big, sub, rows, say, run }.
+  function laneStrip(label, items) {
+    const W = 640;
+    const strip = s('svg', { viewBox: `0 0 ${W} 190`, class: 'lanes', role: 'group', 'aria-label': label });
+    strip.append(s('rect', { x: 0, y: 14, width: W, height: 176, class: 'ct-floor' }), s('line', { x1: 0, y1: 14, x2: W, y2: 14, class: 'ct-net' }));
+    items.forEach((l, i) => {
+      const box = l.id === 'back' ? { x: 0, y: 109, w: W, h: 80 } : { x: (i * W) / 3, y: 16, w: W / 3, h: 91 };
+      const bg = court.heat(l.id, l.t);
+      const ink = court.inkOn(bg);
+      const mid = box.x + box.w / 2;
+      const g = s('g', { class: 'hz-cell' }, s('rect', { x: box.x + 1, y: box.y, width: box.w - 2, height: box.h, fill: bg, class: 'hz' }),
+        s('text', { x: mid, y: box.y + box.h / 2 + 4, 'font-size': 26, fill: ink, class: 'hz-num' }, l.big),
+        s('text', { x: mid, y: box.y + box.h / 2 + 24, fill: ink, class: 'hz-sub' }, l.sub),
+        s('text', { x: box.x + 10, y: box.y + 18, fill: ink, class: 'hz-zone' }, l.label));
+      if (l.rows.length) ui.clickable(g, `${l.say}. Watch.`, l.run);
+      strip.append(g);
+    });
+    return strip;
+  }
+
+  /*
+   * The forecast, or why there is none. It is tested on this very film each time the page opens, and only shown if its odds
+   * were better than the team's usual split on sets it had not seen.
+   */
+  const ask = { rot: 1, pass: '2', phase: 'first' };
+  function forecast(rows, subject, play) {
+    const F = VB.forecast;
+    const use = F.usable(rows);
+    const T = F.test(rows);
+    const box = (...kids) => h('section', { class: 'forecast' }, h('h2', {}, 'Setter forecast'), kids);
+    const parts = (n) => ui.count(n, T.by === 'match' ? 'match' : 'set', T.by === 'match' ? 'matches' : 'sets');
+    if (T.few) return box(h('p', { class: 'muted' }, `Needs 80 sets of the ball, from two matches or three sets of one. This film has ${T.n}.`));
+    const M = F.train(use);
+    const usual = VB.LANES.map((l) => `${S.pct(M.usual[l.id])} ${l.label.toLowerCase()}`).join(', ');
+    if (!T.ok) {
+      return box(h('p', {}, h('b', {}, 'No forecast here. '), `Tried on ${T.n} sets it had not seen, the rotation and the pass said no more about where the ball goes than ${subject}’s usual split does: ${usual}.`),
+        h('p', { class: 'muted small' }, 'Either this setter is hard to read, or there is too little film to tell. It is tried again whenever you add film.'));
+    }
+    const phase = VB.PHASES.find((p) => p.id === ask.phase).label.toLowerCase();
+    const now = { rot: ask.rot, pass: +ask.pass, phase: ask.phase };
+    const odds = M.odds(now);
+    const same = (r) => r.rot === ask.rot && F.CUES.pass(r) === F.CUES.pass(now);
+    const max = Math.max(...F.LANES.map((l) => odds[l]));
+    const strip = laneStrip('Forecast by lane', VB.LANES.map((l) => {
+      const there = use.filter((r) => r.lane === l.id && r.rot === ask.rot);
+      const who = S.mix(there, (r) => r.num || null).slice(0, 2).map((m) => '#' + m.id).join(' or ');
+      const seen = there.filter(same);
+      return { ...l, rows: seen, t: (odds[l.id] / max) * 0.9, big: S.pct(odds[l.id]), sub: `usually ${S.pct(M.usual[l.id])}${who ? `, ${who}` : ''}`, say: `${l.label}, ${S.pct(odds[l.id])}`, run: () => play(seen, `rotation ${ask.rot}, ${ask.pass === '1' ? '0 or 1' : ask.pass} pass, sets ${l.label.toLowerCase()}`) };
+    }));
+    const pick = (key, list, label) => h('div', { class: 'fc-ask' }, h('span', {}, label), ui.segmented(list, ask[key], (v) => { ask[key] = v; VB.app.render(); }, label));
+    const lead = F.first(M.usual);
+    const base = use.filter(same).length;
+    return box(h('div', { class: 'maps lanes-row' },
+      h('div', {}, strip, h('p', { class: 'muted small' }, `${ui.count(base, 'set')} in this film from rotation ${ask.rot} on that pass, so it leans on the wider pattern too. Click a lane to watch them.`)),
+      h('div', {}, pick('rot', [1, 6, 5, 4, 3, 2].map((n) => ({ value: n, label: String(n) })), 'Rotation'), pick('pass', [{ value: '3', label: '3' }, { value: '2', label: '2' }, { value: '1', label: '0 or 1' }], 'Pass'), pick('phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), 'When'),
+        h('p', { class: 'fc-test' }, h('b', {}, 'How good is it? '), `Each ${T.by === 'match' ? 'match' : 'set of the match'} was forecast from the others. Its odds beat the usual split in ${T.wins} of ${parts(T.parts)}.`,
+          T.sure >= 10 ? ` When it was 60% sure or more, it was right ${T.sureRight} of ${T.sure} times (${S.pct(T.sureRight / T.sure)}); the usual split gave those ${S.pct(T.sureUsual)}.` : '',
+          T.right - T.usualRight < T.n * 0.04 ? ` Asked for one lane only, it is no better than always saying ${VB.label(VB.LANES, lead).toLowerCase()} (${T.right} against ${T.usualRight} of ${T.n}), so use the odds, not the top pick.` : ` Its top pick was right ${T.right} of ${T.n} times, against ${T.usualRight} for always saying ${VB.label(VB.LANES, lead).toLowerCase()}.`,
+          T.by === 'set' ? ' All of this is one match, so it says how they set that day.' : ''))));
+  }
+
   VB.views.setter = function setter(root) {
     const cfg = store.settings();
     const all = VB.app.rows();
@@ -32,23 +93,11 @@
 
     const lanes = VB.LANES.map((l) => ({ ...l, rows: rows.filter((r) => r.lane === l.id) }));
     const laned = lanes.reduce((n, l) => n + l.rows.length, 0) || 1;
-    const W = 640;
-    const strip = s('svg', { viewBox: `0 0 ${W} 190`, class: 'lanes', role: 'group', 'aria-label': 'Share of sets by lane' });
     const top = Math.max(...lanes.map((l) => l.rows.length)) || 1;
-    strip.append(s('rect', { x: 0, y: 14, width: W, height: 176, class: 'ct-floor' }), s('line', { x1: 0, y1: 14, x2: W, y2: 14, class: 'ct-net' }), s('line', { x1: 0, y1: 108, x2: W, y2: 108, class: 'ct-line' }));
-    lanes.forEach((l, i) => {
-      const box = l.id === 'back' ? { x: 0, y: 109, w: W, h: 80 } : { x: (i * W) / 3, y: 16, w: W / 3, h: 91 };
-      const t = l.rows.length / top;
+    const strip = laneStrip('Share of sets by lane', lanes.map((l) => {
       const q = S.summary(l.rows);
-      const bg = court.heat(l.id, t * 0.9);
-      const ink = court.inkOn(bg);
-      const g = s('g', { class: 'hz-cell' }, s('rect', { x: box.x + 1, y: box.y, width: box.w - 2, height: box.h, fill: bg, class: 'hz' }),
-        s('text', { x: box.x + box.w / 2, y: box.y + box.h / 2 + 4, 'font-size': 26, fill: ink, class: 'hz-num' }, S.pct(l.rows.length / laned)),
-        s('text', { x: box.x + box.w / 2, y: box.y + box.h / 2 + 24, fill: ink, class: 'hz-sub' }, `${l.rows.length} sets, ${S.pct(q.killPct)} kill${q.ta < cfg.minN ? ' (small sample)' : ''}`),
-        s('text', { x: box.x + 10, y: box.y + 18, fill: ink, class: 'hz-zone' }, l.label));
-      if (l.rows.length) ui.clickable(g, `${l.label}, ${l.rows.length} sets. Watch.`, () => play(l.rows, 'sets ' + l.label.toLowerCase()));
-      strip.append(g);
-    });
+      return { ...l, t: (l.rows.length / top) * 0.9, big: S.pct(l.rows.length / laned), sub: `${l.rows.length} sets, ${S.pct(q.killPct)} kill${q.ta < cfg.minN ? ' (small sample)' : ''}`, say: `${l.label}, ${l.rows.length} sets`, run: () => play(l.rows, 'sets ' + l.label.toLowerCase()) };
+    }));
 
     const keyOf = { num: (r) => r.num || null, type: (r) => r.type || null, lane: (r) => r.lane || null }[by];
     const nameOf = { num: VB.app.who, type: (x) => x, lane: (x) => VB.label(VB.LANES, x) }[by];
@@ -108,7 +157,7 @@
     root.append(
       h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${dumps} setter attacks are left out.` : ''} Click anything to watch it.`),
       h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', {}, h('h2', {}, 'Goes back to the same attacker?'), h('div', { class: 'tells one' }, repeat.length ? repeat : h('p', { class: 'muted' }, 'Needs a few attacks in a row from one set.')))),
-      compare,
+      forecast(rows, subject, play), compare,
       top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),
