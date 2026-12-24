@@ -625,6 +625,7 @@ async function best(b) {
   await p.locator('.best-ask .segmented').first().getByRole('button', { name: '4', exact: true }).click();
   await p.locator('.best-ask .segmented').last().getByRole('button', { name: '3', exact: true }).click();
   eq(await p.evaluate(() => { const rs = VB.app.rows().filter((r) => r.type !== 'Dump' && r.rot === 4 && r.pass === 3); return [...document.querySelectorAll('.best-list tbody tr')].reduce((t, tr) => t + +tr.children[2].textContent, 0) - rs.length; }), 0, 'one spot up close adds up');
+  eq(await p.evaluate(() => [...document.querySelectorAll('.best-list tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent)).filter((t) => Math.abs((+t[4] - +t[5]) / +t[2] - +t[6].replace('−', '-')) > 0.001)), [], 'kills less errors make the efficiency in every line');
   // All the film of the other team, then eight made-up matches in which one hitter really is better.
   await p.evaluate(async () => {
     let seed = 5;
