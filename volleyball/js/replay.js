@@ -69,14 +69,15 @@
   }
 
   // The viewer over the app. data: what it asks for once it is up. onkeep: spots and drawings to save.
-  function stage(title, data, onkeep) {
+  function stage(title, data, onkeep, over) {
     const last = document.activeElement;
     const frame = h('iframe', { src: 'rally3d.html', title: `${title} in 3D`, allow: 'fullscreen' });
-    const root = h('dialog', { class: 'replay', 'aria-label': `${title} in 3D` }, frame);
+    const root = h('dialog', { class: 'replay', 'aria-label': `${title} in 3D` }, frame, over || null);
     const hear = (e) => {
       if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'side-out-3d') return;
       if (e.data.do === 'ready') { frame.contentWindow.postMessage({ type: 'side-out-3d', match: data() }, '*'); frame.focus(); }
       if (e.data.do === 'close') close();
+      if (over && e.data.do === 'film') { const b = e.data.box; Object.assign(over.style, { opacity: e.data.show, left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' }); }
       if (e.data.do === 'keep') onkeep(e.data);
       if (e.data.do === 'setups' && Array.isArray(e.data.setups)) store.setKV('defenses', e.data.setups);
     };
@@ -93,6 +94,35 @@
     document.body.append(root);
     root.showModal();
     return { close, frame };
+  }
+
+  /*
+   * From the paused film into 3D: the same moment, seen from where the camera stood. It takes a rally from a stats file, court
+   * lines on the film, and a camera that stayed put. The film's picture is laid over the 3D by this page and fades there.
+   */
+  function fly(player) {
+    const { match, video } = player.at || {};
+    const v = player.video;
+    if (!player.ready || !video) return VB.ui.toast('Open the film first.');
+    if (!has(match)) return VB.ui.toast('This takes a match with a .dvw file, or one charted touch by touch.');
+    v.pause();
+    if (player.angle) player.angle.home();
+    const asp = (v.videoWidth || 16) / (v.videoHeight || 9);
+    const c = VB.lens.courtOf(match, video, v.currentTime);
+    const P = c && VB.lens.pose(c.marks, match.camera, c.netH, asp);
+    if (!c) { player.floor.setup(); return VB.ui.toast('To fly from the film, the app has to know where the camera stood. Click the points of the court it asks for, then try again.'); }
+    if (!P || P.off > 0.05) { player.floor.setup(); return VB.ui.toast('These court lines do not give one clear camera spot. Drag the points until the lines sit on the court, then try again.'); }
+    const q = player.floor.rallyNow();
+    if (!q) return VB.ui.toast('No rally from the stats file at this moment. Pause during a rally.');
+    const side = player.floor.sideOfA(q);
+    if (!side) return VB.ui.toast('The app cannot tell which side each team is on here.');
+    // from how the camera sees the court to how the 3D has it, with team A on the near side
+    const turn = ([x, y, up]) => [...VB.lens.toAttack(side, [x, y]), up];
+    const p = turn(P.p);
+    const way = (d) => turn(P.p.map((n, i) => n + d[i])).map((n, i) => n - p[i]);
+    const still = h('canvas', { class: 'fly-film', width: v.videoWidth || 16, height: v.videoHeight || 9, 'aria-hidden': 'true' });
+    still.getContext('2d').drawImage(v, 0, 0, still.width, still.height);
+    return stage(match.title, () => ({ ...pack(match), start: q.ri, view: { p, dir: way(P.dir), up: way(P.up), fov: P.fov, asp, at: q.file } }), (d) => keep(match, d), still);
   }
 
   // The clips behind a stat, starting with the one on screen. The viewer shows one match at a time.
@@ -131,5 +161,5 @@
 
   const button = (run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, 'Watch in 3D');
 
-  VB.replay = { has, pack, open, openClips, openPlay, openDrawn, openReceive, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
+  VB.replay = { has, pack, open, fly, openClips, openPlay, openDrawn, openReceive, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
 })();

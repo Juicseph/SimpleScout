@@ -139,9 +139,88 @@
   /* A video's court lines at time t. A coach can set them again from the moment the camera was moved. */
   const setAt = (video, t) => ((video && video.court) || []).filter((c) => c.from <= t + 0.02).pop() || ((video && video.court) || [])[0] || null;
 
+  const courtOf = (match, video, t) => setAt(video, t) || match.courtAll || null;
+  /* The floor as a sheet to draw on: court points to and from picture heights measured from the middle. Null without court lines. */
+  function sheet(match, video, t, aspect) {
+    const c = courtOf(match, video, t);
+    const F = c && fit(c.marks, match.camera, c.netH, aspect);
+    return F && {
+      F,
+      to: (p) => { const q = F.toPicture(p); return q && [(q[0] - 0.5) * aspect, q[1] - 0.5]; },
+      from: ([x, y]) => F.toFloor([x / aspect + 0.5, y + 0.5]),
+    };
+  }
+
+  /*
+   * Where the camera stood, from the same clicked points: { p: [x, y, height], dir, up (same axes), fov, off }.
+   * The camera is taken to be an ordinary one: square dots, looking through the middle of its picture. off: how far the
+   * points miss, as a share of the picture's height. Null when nothing sensible fits.
+   */
+  function pose(marks, camera, netH = 2.24, aspect = 16 / 9) {
+    const cam = camOf(camera);
+    const pts = [...SPOTS[cam].map((s) => [s, 0]), ...NET[cam].map((s) => [s, netH])].filter(([s]) => marks[s.id])
+      .map(([s, z]) => ({ at: [s.at[0], z, s.at[1]], to: [(marks[s.id][0] - 0.5) * aspect, 0.5 - marks[s.id][1]] }));
+    if (pts.length < 4) return null;
+    // x right, y up, z towards the near side. The numbers: place, turn, tilt, roll, and how long the lens is (log).
+    const axes = ([, , , yaw, tilt, roll]) => {
+      const [cy, sy, ct, st, cr, sr] = [Math.cos(yaw), Math.sin(yaw), Math.cos(tilt), Math.sin(tilt), Math.cos(roll), Math.sin(roll)];
+      const dir = [-sy * ct, st, -cy * ct];
+      const [r0, u0] = [[cy, 0, -sy], [sy * st, ct, cy * st]];
+      return { dir, right: r0.map((v, i) => v * cr + u0[i] * sr), up: u0.map((v, i) => v * cr - r0[i] * sr) };
+    };
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const miss = (q) => {
+      const { dir, right, up } = axes(q);
+      const f = Math.exp(q[6]);
+      return pts.flatMap(({ at, to }) => {
+        const d = [at[0] - q[0], at[1] - q[1], at[2] - q[2]];
+        const far = Math.max(0.2, dot(d, dir));
+        return [(f * dot(d, right)) / far - to[0], (f * dot(d, up)) / far - to[1]];
+      });
+    };
+    const cost = (e) => e.reduce((n, v) => n + v * v, 0);
+    const mid = cam === 'end' ? [4.5, 0] : [0, 4.5];
+    let best = null;
+    for (const high of [2, 5, 10]) for (const back of [13, 22]) for (const f of [0.9, 2]) {
+      let q = [mid[0], high, mid[1] + back, 0, -Math.atan2(high - 0.5, back), 0, Math.log(f)];
+      let e = miss(q);
+      let c = cost(e);
+      let k = 1e-2;
+      for (let n = 0; n < 60 && k < 1e8; n++) {
+        const J = q.map((v, j) => { const d = 1e-5 * Math.max(1, Math.abs(v)); const w = q.slice(); w[j] += d; return miss(w).map((x, i) => (x - e[i]) / d); });
+        const M = q.map((_, a) => q.map((__, b) => J[a].reduce((s, v, i) => s + v * J[b][i], 0) * (a === b ? 1 + k : 1) + (a === b ? 1e-9 : 0)));
+        const g = q.map((_, a) => -J[a].reduce((s, v, i) => s + v * e[i], 0));
+        const d = square(M, g);
+        const w = d && q.map((v, i) => v + d[i]);
+        const e2 = w && miss(w);
+        const c2 = e2 ? cost(e2) : Infinity;
+        if (c2 < c) { const small = c - c2 < 1e-12; q = w; e = e2; c = c2; k = Math.max(1e-9, k * 0.3); if (small) break; } else k *= 6;
+      }
+      if (q[1] > 0.3 && q[1] < 40 && Math.abs(q[5]) < 0.7 && (!best || c < best.c)) best = { q, c };
+    }
+    if (!best) return null;
+    const { q, c } = best;
+    const { dir, up } = axes(q);
+    const flat = ([x, y, z]) => [x, z, y]; // court x, court y, height
+    return { p: flat(q), dir: flat(dir), up: flat(up), fov: (2 * Math.atan(0.5 / Math.exp(q[6])) * 180) / Math.PI, off: Math.sqrt(c / pts.length) };
+  }
+  // Elimination for a small square system.
+  function square(M, g) {
+    const n = g.length;
+    const A = M.map((r, i) => [...r, g[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c;
+      for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+      if (Math.abs(A[p][c]) < 1e-18) return null;
+      [A[c], A[p]] = [A[p], A[c]];
+      for (let r = 0; r < n; r++) if (r !== c) { const k = A[r][c] / A[c][c]; for (let j = c; j <= n; j++) A[r][j] -= k * A[c][j]; }
+    }
+    return A.map((r, i) => r[n] / r[i]);
+  }
+
   /* Between a click on film and the attack frame of the team that attacks from `from` (near, far, left, right). */
   const toAttack = (from, p) => VB.geo.fromScreen(VB.geo.DIR[from] || 'up', p);
   const fromAttack = (from, p) => VB.geo.toScreen(VB.geo.DIR[from] || 'up', p);
 
-  VB.lens = { SPOTS, NET, camOf, fit, setAt, toAttack, fromAttack };
+  VB.lens = { SPOTS, NET, camOf, fit, setAt, courtOf, sheet, pose, toAttack, fromAttack };
 })(typeof window !== 'undefined' ? window : globalThis);

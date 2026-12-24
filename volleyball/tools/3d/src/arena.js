@@ -207,7 +207,7 @@ export function buildArena(scene, renderer, { home, colors }) {
         .replace(
           '#include <opaque_fragment>',
           `
-          vec2 ru = gl_FragCoord.xy / uRes; float nv = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0); float fr = 0.045 + 0.955 * pow(1.0 - nv, 5.0);
+          vec2 ru = gl_FragCoord.xy / uRes; ru.x = 1.0 - ru.x; /* the mirrored camera hangs upside down, so its left is our right */ float nv = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0); float fr = 0.045 + 0.955 * pow(1.0 - nv, 5.0);
           float rl = 1.0 + texture2D(roughnessMap, vRoughnessMapUv).g * 1.7; vec2 px = vec2(2.4) / uRes; vec3 rc = vec3(0.0);
           rc += textureLod(tRefl, ru, rl).rgb * 0.4; rc += textureLod(tRefl, ru + vec2(px.x, px.y * 2.0), rl).rgb * 0.15; rc += textureLod(tRefl, ru - vec2(px.x, px.y * 2.0), rl).rgb * 0.15; rc += textureLod(tRefl, ru + vec2(-px.x, px.y * 3.0), rl + 0.6).rgb * 0.15; rc += textureLod(tRefl, ru + vec2(px.x, -px.y * 3.0), rl + 0.6).rgb * 0.15;
           outgoingLight = mix(outgoingLight, outgoingLight * (1.0 - fr * 0.6) + rc * (fr * 1.1 + 0.055), uRefl);

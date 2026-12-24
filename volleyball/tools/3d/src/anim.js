@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { C as M_, NC, db, match, sample } from './motion.js';
+import { lay } from './floorwork.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const FPS = 60;
 const G = 9.81;
@@ -92,6 +93,9 @@ export const POSE = {
   knees: { o: 1, h: 0.88, pit: 0.85, cp: 0.28, w: 0.46, ...both([0.12, -0.8, 0.48], [1, -0.2, -0.2], [-0.2, -1, 0.1], -0.3, 0.4) },
   cheer: { o: 1, h: 1, pit: -0.04, cp: -0.12, w: 0.36, ...both([0.42, 0.86, 0.12], [1, -0.1, 0.1], [-0.3, 0.2, 1], 0, 0.9) },
   hug: { o: 1, h: 0.96, pit: 0.12, cp: 0.1, w: 0.34, ...both([0.62, 0.22, 0.58], [0.8, -0.8, 0], [-0.4, -0.7, 0.4], 0.2, 0.3) },
+  fist: { o: 1, h: 0.95, pit: 0.1, cp: 0.02, w: 0.44, ...both([0.26, -0.28, 0.46], [0.8, -0.8, -0.2], [-0.9, 0.2, 0.1], 0.2, 1.15) },
+  pump: { o: 1, h: 0.88, pit: 0.2, cp: 0.12, w: 0.5, ...both([0.22, -0.52, 0.34], [0.9, -0.3, -0.7], [-0.9, 0.2, 0.1], 0.3, 1.2) },
+  arms: { o: 1, h: 0.97, pit: 0.1, cp: 0.06, w: 0.36, ...both([0.86, 0.2, 0.34], [0.3, -0.9, -0.3], [0, -0.9, 0.3], 0.1, 0.3) },
   clap: { o: 1, h: 0.98, pit: 0.06, cp: 0.08, w: 0.32, ...both([0.02, -0.18, 0.55], [1, -0.8, 0], [-1, 0.2, 0], 0, 0.1) },
 };
 /* a knock: up at once, gone in a few hundredths of a second. Peaks at 1 after `tau`. */
@@ -125,6 +129,8 @@ export class Actor {
     this.gaze = [];
     this.airKeys = [];
     this.pins = [];
+    this.falls = [];
+    this.hops = [];
     const { J, idx, S } = body;
     const j = (n) => J[idx[n]];
     this.j = j;
@@ -592,6 +598,44 @@ export class Actor {
     ])
       this.reach.push({ hand: hd, act: 'pass', at: t, plat: { C, N, k, f: V(f[0], 0, -f[1]) }, a: t - lead * 0.9, b: t - 0.1, c: t + 0.05, d: t + hold + 0.05, follow: t });
     return this;
+  }
+
+  /* Down on the floor for a ball, from `plan` in floorwork.js. The runner underneath goes the same way. */
+  fall(m) {
+    this.falls.push(m);
+    this.path = this.path.filter((p) => p[0] < m.a - 0.02);
+    this.path.push(...m.path);
+    this.head = this.head.filter((p) => p[0] < m.a - 0.02);
+    this.turn(m.a, m.aim);
+    this.turn(m.t + 0.3, m.aim);
+    this.turn(m.b - 0.15, m.face(m.b));
+    this.turn(m.b + m.out, m.face(m.b));
+    this.keys = this.keys.filter((k) => k[0] < m.a - 0.2);
+    this.key(m.a, 'low', { h: 0.76 }).key(m.b - 0.1, 'stand', { h: 0.94 }).key(m.b + m.out, 'ready', { h: 0.92 });
+    this.firm = [...(this.firm || []), [m.a - 0.05, m.b + 0.1]];
+    return this;
+  }
+  /* A hop on the spot, for joy: the knees give before and after, and the whole body leaves the floor in between. */
+  hop(t0, T, how) {
+    this.hops.push([t0, T]);
+    this.key(t0 - 0.13, how, { h: 0.9, run: 0.2 }).key(t0 + T * 0.3, how, { h: 1.0, run: 0.2 }).key(t0 + T * 0.8, how, { h: 0.97, run: 0.2 }).key(t0 + T + 0.07, how, { h: 0.9, run: 0.2 });
+    return this;
+  }
+  bakeHops(N) {
+    const { idx } = this.body;
+    const f = this.frames;
+    const feet = ['foot_l', 'ball_l', 'foot_r', 'ball_r'].map((b) => idx[b]);
+    const tip = new THREE.Quaternion();
+    const q = new THREE.Quaternion();
+    for (const [a, T] of this.hops)
+      for (let n = Math.max(0, Math.ceil((a - this.t0) * FPS)); n < Math.min(N, (a + T - this.t0) * FPS); n++) {
+        const u = this.t0 + n / FPS - a;
+        const up = (G / 2) * u * (T - u);
+        const o = n * this.nb * 7;
+        for (let b = 0; b < this.nb; b++) f[o + b * 7 + 1] += up;
+        tip.setFromAxisAngle(V(1, 0, 0), 0.62 * Math.sin((Math.PI * u) / T)); // toes point once they are off the floor
+        for (const b of feet) { const c = o + b * 7 + 3; q.set(f[c], f[c + 1], f[c + 2], f[c + 3]).multiply(tip); f[c] = q.x; f[c + 1] = q.y; f[c + 2] = q.z; f[c + 3] = q.w; }
+      }
   }
 
   /* Overhand set. C is the ball in the hands, to is where it goes. */
@@ -1377,6 +1421,8 @@ export class Actor {
         give = a;
       }
     }
+    if (this.falls.length) lay(this, FPS);
+    if (this.hops.length) this.bakeHops(N);
     this.bakeTail(N);
     this.bakeCloth(N);
     return this;

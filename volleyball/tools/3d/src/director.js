@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { Actor, world, yawOf, env, smooth } from './anim.js';
 import { makePlayer } from './player.js';
+import { plan as fallPlan, downFor } from './floorwork.js';
 import '../../../js/core/flight.js';
 
 const F = globalThis.VB.flight; // the ball, shared with the film
@@ -825,11 +826,53 @@ export function direct(R, opt) {
     }
     return [m.x, -m.z, m.y];
   };
-  /* pass, dig or free ball */
+  /*
+   * A dig too far away to get to on their feet without sprinting: they leave them for it. Not if they play the ball
+   * again before they could be up, if a coach has placed them, or in a drawn play. Gives the move, or null.
+   */
+  const dives = (e, t0) => {
+    const p = e.p;
+    if (e.skill !== 'D' || plan.length || e.bump) return null;
+    const f0 = Math.max(p.t + 0.02, t0 + 0.06);
+    const me = court(p.team, p.at);
+    const d = dist(e.c, me);
+    const room = e.t - f0;
+    // metres a second they would need from a standing start to get their arms under it
+    const pace = (d - 0.55) / Math.max(0.12, room - 0.08);
+    if (room < 0.2 || d < 1.25 || pace < (e.grade === '=' ? 2.1 : 2.4)) return null;
+    const next = ev.find((x) => x.p === p && x.t > e.t);
+    const need = next ? next.t - 0.75 : 99;
+    const rolls = room > 0.3 && d > 1.5 && d < 0.78 + 4 * (room - 0.05);
+    const c = p.a.seed + ev.indexOf(e);
+    const pick = rolls && c % 5 < 2 ? (c % 4 ? 'roll2' : 'roll') : c % 2 ? 'sprawl' : 'sprawl2'; // most go flat, some roll
+    const kind = [pick, 'roll2', 'roll'].find((k) => e.t + downFor(k) < need && (rolls || !k.startsWith('roll')));
+    if (!kind) return null;
+    const until = e.t + downFor(kind);
+    if (fixes.some((f) => f.who === p.id && f.t > f0 - 0.3 && f.t < until)) return null;
+    return { kind, f0, d, room, until, pace };
+  };
   const passBall = (e, t0) => {
     const p = e.p;
     const a = p.a;
     cut(p, t0 + 0.08);
+    const down = dives(e, t0);
+    if (down) {
+      const { kind, f0, room, until } = down;
+      e.h = kind.startsWith('roll') ? 0.48 : 0.3;
+      e.dive = kind;
+      // hips to ball, the flight, and a few steps first if there is time
+      pull(e, court(p.team, p.at), down.d - (kind.startsWith('roll') ? 0.78 + 3.9 * room : 1.12 + 3.1 * Math.min(0.44, room) + 3.6 * Math.max(0, room - 0.5)));
+      refly();
+      a.to(f0, ...court(p.team, p.at));
+      const m = fallPlan({ kind, t: e.t, C: [...e.c, e.h], from: court(p.team, p.at), start: f0, S: a.body.S, mir: (p.a.seed >> 1) % 2 === 0 });
+      a.fall(m);
+      const [, x, y] = m.path[m.path.length - 1];
+      p.at = court(p.team, [x, y]);
+      p.t = until;
+      p.down = [...(p.down || []), [m.a, m.b + 0.2]];
+      busy.set(p, until);
+      return;
+    }
     {
       const f0 = Math.max(p.t + 0.02, t0 + 0.06);
       pull(e, court(p.team, p.at), dist(e.c, court(p.team, p.at)) - 0.75 - 4.2 * Math.max(0, e.t - 0.1 - f0));
@@ -1116,22 +1159,45 @@ export function direct(R, opt) {
   /* ---- after the whistle, then work out every frame ---- */
   function finish() {
     const win = R.won || (ev[n - 1].grade === '=' ? other(ev[n - 1].team) : ev[n - 1].team);
-    const c0 = [4.5, -3.6];
+    const last = ev[n - 1];
+    // whoever won it, when the file says someone did
+    const hero = last.p && last.p.team === win && 'SAB'.includes(last.skill) && last.grade === '#' ? last.p : null;
+    // the points a team shouts about: an ace, a stuff, or a long rally
+    const big = (hero && last.skill !== 'A') || n >= 10;
+    const c0 = hero && !hero.lib && hero !== server ? [mix(4.5, court(win, last.c)[0], 0.35), -3.3] : [4.5, -3.6];
     const w = P[win];
     const angs = w.map((p) => Math.atan2(p.at[1] - c0[1], p.at[0] - c0[0]));
     const order = w.map((p, i) => [angs[i], p]).sort((a, b) => a[0] - b[0]);
-    order.forEach(([ang, p], i) => {
-      const th = ang * 0.0 + -Math.PI + ((i + 0.5) * Math.PI) / 3;
+    const meet = [];
+    order.forEach(([, p], i) => {
+      const th = -Math.PI + ((i + 0.5) * Math.PI) / 3;
       const q = [c0[0] + Math.cos(th) * 0.95, c0[1] + Math.sin(th) * 0.95];
       const t = Math.max(dead + 0.22 + 0.1 * (p.a.seed % 4), p.t + 0.05);
       p.a.key(t + 0.05, 'ready', { h: 0.94, o: 0.4 });
-      if (p.a.seed % 3 !== 1) p.a.key(t + 0.4, 'cheer', { run: 0.6, o: 0.95 }).key(t + 0.85, 'cheer', { run: 0.6, o: 0.9 });
-      go(p, t + 0.12, T1 - 0.7, q, { face: toward(win, q, c0), free: true });
-      p.a.key(Math.max(p.t, t + 1.3), p.a.seed % 2 ? 'clap' : 'hug', { run: 0.3 }).key(T1 + 0.2, 'stand', { h: 0.98 });
+      if (p === hero) {
+        // two pumps of the fists on the way in
+        p.a.key(t + 0.3, 'fist', { run: 0.5 }).key(t + 0.46, 'pump', { run: 0.5 }).key(t + 0.66, 'fist', { run: 0.5 }).key(t + 0.82, 'pump', { run: 0.5 }).key(t + 1.0, 'fist', { run: 0.5 });
+      } else if (p.a.seed % 3 !== 1) p.a.key(t + 0.4, 'cheer', { run: 0.6, o: 0.95 }).key(t + 0.85, 'cheer', { run: 0.6, o: 0.9 });
+      go(p, t + 0.12, T1 - 0.7, q, { face: toward(win, q, c0), free: true, fast: big });
+      meet.push([p, Math.max(p.t, t + 1.3)]);
     });
+    // in a circle, arms round each other, and everyone up together
+    const beat = big ? Math.max(...meet.map(([p, t]) => (p.down ? 0 : t))) + 0.12 : 99;
+    const HOP = 0.36;
+    for (const [p, t] of meet) {
+      const a = p.a;
+      const hops = beat < T1 - 0.7 && t <= beat ? Math.min(3, Math.floor((T1 - 0.25 - beat) / (HOP + 0.16))) : 0;
+      if (hops > 0) {
+        a.key(t, 'arms', { run: 0.3 });
+        for (let k = 0; k < hops; k++) a.hop(beat + 0.12 + k * (HOP + 0.16) + 0.02 * (a.seed % 3), HOP, 'arms');
+        a.key(T1 + 0.2, 'arms', { h: 0.97 });
+      } else a.key(t, a.seed % 2 ? 'clap' : 'hug', { run: 0.3 }).key(T1 + 0.2, 'stand', { h: 0.98 });
+    }
     for (const p of P[other(win)]) {
       const t = Math.max(dead + 0.35 + 0.12 * (p.a.seed % 4), p.t + 0.05);
-      p.a.key(t + 0.5, p.a.seed % 3 === 0 ? 'hips' : 'stand', { cp: 0.2 }).key(T1 + 0.2, p.a.seed % 3 === 0 ? 'hips' : 'stand', { cp: 0.18 });
+      // hands on hips, hands on knees, a clap to get the next one, or just a walk back
+      const how = ['hips', 'clap', 'stand', 'knees', 'stand'][p.a.seed % 5];
+      p.a.key(t + 0.5, how, { cp: 0.2 }).key(T1 + 0.2, how, { cp: 0.18 });
       const q = [mix(p.at[0], 4.5, 0.35), mix(p.at[1], -4.2, 0.35)];
       go(p, t + 0.35, T1, q, { face: toward(other(win), q, [4.5, -3.4]) });
     }
@@ -1159,6 +1225,7 @@ export function direct(R, opt) {
     const a = p.a;
     const locks = [];
     for (const e of ev) if (e.p === p) locks.push([e.t - 0.4, e.t + 0.3]);
+    for (const w of p.down || []) locks.push([...w]);
     const loose = [];
     for (const w of a.manual) (locks.some((l) => l[0] < w[1] && l[1] > w[0]) ? locks : loose).push([w[0] - 0.12, w[1] + 0.1]);
     locks.sort((x, y) => x[0] - y[0]);
@@ -1245,7 +1312,7 @@ export function direct(R, opt) {
   }
   /* nobody walks through a teammate: whoever is not playing the ball gives way */
   function spread() {
-    const act = (p, t) => ev.some((e) => e.p === p && Math.abs(e.t - t) < 0.8) || p.a.manual.some(([a, b]) => t > a - 0.3 && t < b + 0.1) || fixes.some((f) => f.who === p.id && Math.abs(f.t - t) < 0.5);
+    const act = (p, t) => (p.down || []).some(([a, b]) => t > a - 0.2 && t < b) || ev.some((e) => e.p === p && Math.abs(e.t - t) < 0.8) || p.a.manual.some(([a, b]) => t > a - 0.3 && t < b + 0.1) || fixes.some((f) => f.who === p.id && Math.abs(f.t - t) < 0.5);
     const dt = 0.08;
     const K = Math.ceil((T1 - T0) / dt) + 1;
     const pos = new Map();
@@ -1294,10 +1361,12 @@ export function direct(R, opt) {
               const dx = A[k][0] + p.off[k][0] - B[k][0] - q.off[k][0];
               const dy = A[k][1] + p.off[k][1] - B[k][1] - q.off[k][1];
               const d = Math.hypot(dx, dy) || 0.01;
-              if (d > 0.82) continue;
+              if (d > 1.18) continue;
               const t = T0 + k * dt;
+              const gap = [p, q].some((x) => (x.down || []).some(([a, b]) => t > a && t < b - 0.3)) ? 1.2 : 0.84; // someone on the floor takes more room
+              if (d > gap - 0.02) continue;
               const [wp, wq] = [act(p, t) ? 0.06 : 1, act(q, t) ? 0.06 : 1];
-              const s = ((0.84 - d) * 0.5) / (wp + wq);
+              const s = ((gap - d) * 0.5) / (wp + wq);
               const [ux, uy] = d < 0.02 ? [1, 0] : [dx / d, dy / d];
               p.off[k][0] += ux * s * wp * 2;
               p.off[k][1] += uy * s * wp * 2;
@@ -1318,7 +1387,7 @@ export function direct(R, opt) {
             w += g;
           }
           const t = T0 + k * dt;
-          const lock = ev.some((e) => e.p === p && Math.abs(e.t - t) < 0.4) || p.a.manual.some(([a, b]) => t > a && t < b);
+          const lock = (p.down || []).some(([a, b]) => t > a && t < b) || ev.some((e) => e.p === p && Math.abs(e.t - t) < 0.4) || p.a.manual.some(([a, b]) => t > a && t < b);
           o[k] = lock ? [(sx / w) * 0.4, (sy / w) * 0.4] : [sx / w, sy / w];
         }
       }

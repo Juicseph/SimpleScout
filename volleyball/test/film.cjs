@@ -2,7 +2,7 @@
  * Drives the film room in Chromium: charting every touch by hand, court lines, two swings side by side,
  * the matchup page, and the playbook.
  *   node volleyball/test/film.cjs            everything
- *   node volleyball/test/film.cjs matchup    one part: chart, lines, compare, matchup, playbook or playbook3d
+ *   node volleyball/test/film.cjs matchup    one part: chart, lines, floor, fly, compare, matchup, playbook or playbook3d
  * Needs Playwright. Uses the sample match's own film.
  */
 const { chromium } = require('playwright');
@@ -333,10 +333,94 @@ async function playbook3d(b) {
   await p.close();
 }
 
+/* Marks that lie on the floor: made with the mouse, kept in court metres, still there after the film moves on. */
+async function floor(b) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/room/sample-m1');
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  await p.evaluate(() => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = 20; });
+  await p.waitForTimeout(300);
+  const at = (q) => p.evaluate((c) => {
+    const m = VB.store.data.matches.get('sample-m1');
+    const v = document.querySelector('.room video');
+    const [x, y] = VB.lens.sheet(m, m.videos[0], v.currentTime, v.videoWidth / v.videoHeight).to(c);
+    const r = document.querySelector('.room .ink').getBoundingClientRect();
+    return [r.left + r.width / 2 + x * r.height, r.top + r.height / 2 + y * r.height];
+  }, q);
+  const drag = async (...pts) => { const [a, ...rest] = await Promise.all(pts.map(at)); await p.mouse.move(...a); await p.mouse.down(); for (const q of rest) await p.mouse.move(...q, { steps: 4 }); await p.mouse.up(); };
+  await p.locator('[aria-label="Draw on the film"]').click();
+  await p.locator('.ink-bar button', { hasText: 'Zone' }).click();
+  await drag([1, -7], [4, -4]);
+  await p.locator('.ink-bar button', { hasText: 'Player ring' }).click();
+  const c = await at([4.5, 6]);
+  await p.mouse.click(...c);
+  await p.locator('.ink-bar button', { hasText: 'Path' }).click();
+  await drag([8, 6], [6, 3], [7, 0.8]);
+  await p.locator('.ink-bar .go').click();
+  const marks = await p.evaluate(() => VB.store.data.matches.get('sample-m1').ink[0].marks);
+  eq(marks.map((m) => m.k), ['zone', 'spot', 'run'], 'a zone, a player ring and a path are kept');
+  const far = (a, z) => Math.hypot(a[0] - z[0], a[1] - z[1]);
+  const [z, s, r] = marks.map((m) => m.p);
+  assert.ok(far(z[0], [1, -7]) < 0.15 && far(z[1], [4, -4]) < 0.15 && far(s[0], [4.5, 6]) < 0.1 && far(r[r.length - 1], [7, 0.8]) < 0.1, JSON.stringify(marks));
+  console.log('ok  they are where the mouse was, in metres on the floor');
+  assert.ok(await p.locator('.room .ink .mk path').count() >= 6);
+  // Played past, the film stops on it, then the floor marks stay a moment and fade.
+  await p.evaluate(() => { VB.ink.HOLD = 0.4; const v = document.querySelector('.room video'); v.currentTime = 19.5; });
+  await p.waitForTimeout(200);
+  await p.locator('[aria-label^="Play or pause"]').click();
+  await p.waitForFunction(() => { const v = document.querySelector('.room video'); return !v.paused && v.currentTime > 20.3; });
+  const after = await p.evaluate(() => document.querySelectorAll('.room .ink .mk').length);
+  await p.waitForFunction(() => document.querySelector('.room video').currentTime > 22.7);
+  eq([after, await p.evaluate(() => document.querySelectorAll('.room .ink .mk').length)], [3, 0], 'the film stops on the drawing, plays on, and the marks fade');
+  // Without court lines there is no floor to draw on: the app asks for them.
+  await p.evaluate(async () => { const v = document.querySelector('.room video'); v.pause(); const m = VB.store.data.matches.get('sample-m1'); delete m.videos[0].court; await VB.store.put('matches', m); });
+  await p.waitForTimeout(200);
+  await p.locator('[aria-label="Draw on the film"]').click();
+  await p.locator('.ink-bar button', { hasText: 'Zone' }).click();
+  assert.match(await p.locator('.floor-say strong').textContent(), /^Click the/);
+  console.log('ok  with no court lines yet, it asks for them first');
+  await p.close();
+}
+
+/* From the paused film into 3D: the 3D court has to sit where the film's court is. */
+async function fly(b, id, t) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/room/' + id);
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  await p.evaluate((x) => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = x; }, t);
+  await p.waitForTimeout(300);
+  await p.locator('[aria-label="Fly into 3D from here"]').click();
+  const f = await (await p.waitForSelector('.replay iframe')).contentFrame();
+  await f.waitForFunction('window.READY', null, { timeout: 60000 });
+  await f.waitForFunction(() => APP.shot() === 'free' && !APP.flight, null, { timeout: 30000 });
+  const low = await f.evaluate(() => { const c = APP.cam.position; return [c.y, Math.hypot(c.x, c.z)]; });
+  assert.ok(low[0] < 4 && low[1] < 12, 'the flight ends close to play: ' + low);
+  const film = await p.evaluate((x) => { const m = VB.store.data.matches.get(x); const c = m.videos[0].court[0]; const S = [...VB.lens.SPOTS[VB.lens.camOf(m.camera)].map((s) => [s, 0]), ...VB.lens.NET[VB.lens.camOf(m.camera)].map((s) => [s, c.netH])]; return S.filter(([s]) => c.marks[s.id]).map(([s, up]) => ({ at: [...s.at, up], to: c.marks[s.id] })); }, id);
+  const off = await f.evaluate(async (pts) => {
+    APP.shot('film');
+    APP.draw(APP.t);
+    const cam = APP.cam;
+    const v = cam.position.clone();
+    const end = pts.every((q) => q.at[1] >= -9 && q.at[0] >= 0) && pts.some((q) => q.at[1] < 0);
+    // team A may be on any side of this film: one of the quarter turns has to fit
+    const turns = end ? [(x, y) => [x - 4.5, y], (x, y) => [4.5 - x, -y]] : [(x, y) => [y - 4.5, -x], (x, y) => [4.5 - y, x]];
+    const asp = 768 / 432;
+    return Math.min(...turns.map((turn) => Math.max(...pts.map((q) => { const [x, z] = turn(q.at[0], q.at[1]); v.set(x, q.at[2], z).project(cam); const k = Math.min(1, cam.aspect / asp); return Math.hypot((v.x * cam.aspect) / 2 / k - (q.to[0] - 0.5) * asp, -v.y / 2 / k - (q.to[1] - 0.5)); }))));
+  }, film);
+  assert.ok(off < 0.012, `off by ${off} of the picture`);
+  console.log(`ok  ${id}: the 3D court sits on the film's court within ${(off * 100).toFixed(1)}% of the picture, then the camera lifts off`);
+  await f.evaluate(() => { const s = document.querySelector('#oview input'); s.value = 40; });
+  await p.waitForFunction(() => Math.abs(document.querySelector('.fly-film').style.opacity - 0.6) < 0.01);
+  await f.locator('[data-cam="tv"]').click();
+  await p.waitForFunction(() => +document.querySelector('.fly-film').style.opacity === 0);
+  console.log('ok  the slider goes between film and 3D, and other cameras are 3D only');
+  await p.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   const only = process.argv[2];
-  const parts = { chart: [charting], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
+  const parts = { chart: [charting], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], floor: [floor], fly: [(x) => fly(x, 'sample-m1', 20), (x) => fly(x, 'sample-m2', 30)], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
   for (const [name, list] of Object.entries(parts)) if (!only || only === name) await Promise.all(list.map((f) => f(b)));
   await b.close();
   assert.deepEqual(errors, []);

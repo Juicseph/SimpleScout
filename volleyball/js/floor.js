@@ -141,7 +141,8 @@
       if (!r || t > r.to + 4) return null;
       if (!D.flown.has(r.ri)) D.flown.set(r.ri, D.rallies[r.ri].hits.length ? flight.rally(D.rallies[r.ri]) : null);
       const f = D.flown.get(r.ri);
-      return f && { ...f, ri: r.ri, R: D.rallies[r.ri], t: flight.rallyTime(f.ev, t - r.shift + (D.match.nudge3d || 0)) };
+      const file = t - r.shift + (D.match.nudge3d || 0); // in the stats file's own seconds
+      return f && { ...f, ri: r.ri, R: D.rallies[r.ri], file, t: flight.rallyTime(f.ev, file) };
     }
     // Which side of the picture team A is on. Imported attacks know it; a charted rally says so itself.
     function sideOfA(q) {
@@ -383,7 +384,7 @@
     }
 
     return {
-      button, setup, refresh, paint,
+      button, setup, refresh, paint, rallyNow, sideOfA,
       /* Wait for clicks on the floor. fn gets the spot as seen on screen, in court metres. null stops waiting. */
       want(fn) { want = fn; if (!fn) ring.remove(); last = {}; paint(); },
       get ready() { return player.ready && !!fit(setNow()); },

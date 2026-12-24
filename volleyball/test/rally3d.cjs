@@ -210,9 +210,18 @@ async function reel() {
     VB.reels.SIZES.splice(0, 2, [320, 180]);
     const r = VB.store.kv.reels[0];
     const cut = (x, from, to) => ({ ...x, start: x.t + from, end: x.t + to });
+    // A drawing on the film clip and one on the 3D clip, both lying on the floor.
+    VB.ink.HOLD = 0.5;
+    const [one, two] = r.items;
+    const m = VB.store.data.matches.get(one.matchId);
+    m.ink = [{ id: 'n1', v: one.videoId, t: one.t - 0.1, marks: [{ k: 'zone', c: '#45c8ff', p: [[0, -9], [9, 9]] }] }];
+    const pack = VB.store.ralliesOf(m.id);
+    pack.rallies[two.rally[0]].ink = [{ id: 'k1', i: two.rally[1], dt: -0.1, cam: { p: [0, 12, 0.1], at: [0, 0, 0], up: [0, 1, 0], fov: 50, asp: 16 / 9, eye: null }, marks: [{ k: 'zone', c: '#45c8ff', p: [[0, -9], [9, 9]] }] }];
+    await VB.store.saveRallies(m.id, pack);
     await VB.reels.save({ ...r, items: [cut(r.items[0], -0.6, 0.4), cut(r.items[1], -0.3, 0.1)] });
     VB.app.render();
   });
+  assert.deepEqual(await p.evaluate(() => VB.store.kv.reels[0].items.map((x) => VB.reels.parts(x).map((q) => (q.note ? 'drawing' : 'play')).join())), ['play,drawing,play', 'play,drawing,play']);
   await p.getByRole('button', { name: 'Save video' }).click();
   const [pick] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.reel-save .btn.primary').click()]);
   await pick.setFiles(path.join(__dirname, '../sample/ridgeline-copper-valley.webm'));
@@ -225,12 +234,15 @@ async function reel() {
     [c.width, c.height] = [32, 18];
     const g = c.getContext('2d');
     const at = async (t) => { v.currentTime = t; await new Promise((r) => (v.onseeked = r)); g.drawImage(v, 0, 0, 32, 18); const d = g.getImageData(12, 5, 8, 6).data; return [0, 1, 2].map((q) => { let n = 0; for (let i = q; i < d.length; i += 4) n += d[i]; return Math.round(n / (d.length / 4)); }); };
-    return { secs: v.duration, w: v.videoWidth, title: await at(0.5), film: await at(2.8), three: await at(3.7) };
+    return { secs: v.duration, w: v.videoWidth, title: await at(0.5), film: await at(2.8), drawn: await at(3.25), three: await at(4.1), drawn3: await at(4.45) };
   });
   assert.equal(typeof got, 'object', String(got));
-  assert.ok(Math.abs(got.secs - 3.9) < 0.07 && got.w === 320, `${got.secs} s, ${got.w} wide`);
+  assert.ok(Math.abs(got.secs - 4.9) < 0.1 && got.w === 320, `${got.secs} s, ${got.w} wide`);
   const far = (x, y) => Math.max(...x.map((n, i) => Math.abs(n - y[i])));
   assert.ok(far(got.title, got.film) > 40 && far(got.film, got.three) > 25, JSON.stringify(got));
+  const blue = (x) => x[2] - x[0];
+  assert.ok(blue(got.drawn) > blue(got.film) + 30 && blue(got.drawn3) > blue(got.three) + 30, 'no drawing in the video: ' + JSON.stringify(got));
+  ok('the reel stops on drawings made on film and in 3D, with the zone on the floor');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('.reel-save a').click()]);
   assert.equal(dl.suggestedFilename(), 'Highlights.mp4');
   ok(`a reel saves as one video: title, film, then 3D, ${got.secs.toFixed(1)} s`);
@@ -321,6 +333,52 @@ async function coachWork() {
   await ctx.close();
 }
 
+/* Going to the floor for a ball, the hop after a big point, and one moment as a photo. */
+async function photo() {
+  const { ctx, p } = await start('photo');
+  await card(p, 'Ridgeline').locator('button', { hasText: 'Watch in 3D' }).click();
+  const f = await viewer(p);
+  await f.evaluate(() => document.querySelector('#play').classList.contains('on') && document.querySelector('#play').click());
+  const down = await f.evaluate(async () => {
+    for (const i of [13, 14, 16, 20, 22, 29]) {
+      await APP.open(i);
+      const { D } = APP;
+      const a = D.actors.find((x) => x.falls.length);
+      if (!a) continue;
+      const m = a.falls[0];
+      const [hip, hand] = [(t) => a.at(t, 'pelvis').y, (s) => { const h = a.at(m.t, 'hand_' + s); return Math.hypot(h.x - (m.C[0] - 4.5), h.y - m.C[2], h.z + m.C[1]); }];
+      let low = 9;
+      for (let k = 0; k < a.N * a.nb; k++) if (k % a.nb < 22) low = Math.min(low, a.frames[k * 7 + 1]);
+      return { i, before: hip(m.a - 0.1), lowest: Math.min(...[...Array(30)].map((_, k) => hip(m.t + k * 0.05))), after: hip(m.b + 0.5), reach: Math.min(hand('l'), hand('r')), low, own: D.ev.find((e) => e.dive).grade };
+    }
+    return null;
+  });
+  assert.ok(down && down.before > 0.7 && down.lowest < 0.35 && down.after > 0.7 && down.reach < 0.3 && down.low > -0.03, JSON.stringify(down));
+  ok(`a digger goes to the floor, meets the ball, and gets up again (rally ${down.i})`);
+  const hop = await f.evaluate(async () => { for (const i of [13, 14, 16, 20, 22, 29, 48]) { await APP.open(i); const a = APP.D.actors.find((x) => x.hops.length); if (!a) continue; const [t, T] = a.hops[0]; return [a.p.team === APP.D.win, a.at(t + T / 2, 'foot_l').y - a.at(t - 0.02, 'foot_l').y]; } return null; });
+  assert.ok(hop && hop[0] && hop[1] > 0.08, JSON.stringify(hop));
+  ok('the winners hop together after a long rally');
+
+  await f.evaluate(() => { const e = APP.D.attacks[0]; APP.draw(e.t, 'hit'); });
+  await f.locator('#ophoto').click();
+  await f.waitForFunction(() => !document.querySelector('#pgo').disabled && document.querySelector('#pshow').width === 960, null, { timeout: 40000 });
+  await f.locator('[data-pshape="square"]').click();
+  await f.waitForFunction(() => !document.querySelector('#pgo').disabled && document.querySelector('#pshow').width === 675, null, { timeout: 40000 });
+  await f.locator('#pgo').click();
+  await f.waitForFunction(() => /%/.test(document.querySelector('#ppct').textContent), null, { timeout: 40000 });
+  await f.locator('#pstop').click();
+  await f.waitForSelector('#psave:visible', { timeout: 40000 });
+  const [dl] = await Promise.all([p.waitForEvent('download'), f.locator('#psave').click()]);
+  assert.match(dl.suggestedFilename(), /^Ridgeline Copper Valley set \d \d+-\d+ \d+\.\ds\.png$/);
+  const png = fs.readFileSync(await dl.path());
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1350, 1350]);
+  assert.ok(png.length > 300000);
+  await f.locator('#pdone [data-shut]').click();
+  assert.ok(await f.evaluate(() => { const c = document.querySelector('#gl'); APP.draw(APP.t); return Math.abs(c.width / c.height - c.clientWidth / c.clientHeight) < 0.02; }), 'the live picture is back to its own shape');
+  ok('a moment is saved as a photo, and stopping early keeps what is there');
+  await ctx.close();
+}
+
 async function fromFiles() {
   const { ctx, p } = await start('files');
   const dir = path.join(tmp, 'stats');
@@ -390,7 +448,7 @@ async function fromFiles() {
   await ctx.close();
 }
 
-const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, beside, reel };
+const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, beside, reel, photo };
 const only = process.argv[3]; // one part by name, to run them side by side
 Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);

@@ -89,8 +89,10 @@
     const cur = () => reel.items[i];
     const len = () => (i < 0 ? R.opening(reel) : R.secs(cur()));
     const filmed = () => i >= 0 && !!cur() && !cur().card && cur().as === 'film';
-    const still = () => (filmed() ? R.holdOf(cur()) : 0); // seconds of the still before the film runs
+    const part = () => (i < 0 || !cur() || cur().card ? null : R.partAt(cur(), d)); // the still or the stretch of play that is on
+    const clock = (p) => (p.roll ? p.t0 + (d - p.d0) * R.rate(cur()) : p.t0); // film time on screen
 
+    let lying = false; // something on the floor is fading, so keep painting
     function paintOver() {
       const g = over.getContext('2d');
       g.clearRect(0, 0, 1280, 720);
@@ -99,10 +101,18 @@
       if (!x) return;
       if (x.card) return R.wordCard(g, 1280, 720, x);
       const v = src.video;
-      if (x.ring && filmed() && v.videoWidth && d < Math.max(still(), 0.01)) R.spotlight(g, 1280, 720, x.ring, R.place(v.videoWidth, v.videoHeight, 1280, 720));
+      if (filmed() && v.videoWidth) {
+        const p = part();
+        const at = R.place(v.videoWidth, v.videoHeight, 1280, 720);
+        const s = p.roll ? R.stays(x, clock(p)) : null;
+        if (x.ring && (p.ring || d < 0.01)) R.spotlight(g, 1280, 720, x.ring, at);
+        if (p.note) R.draw(g, x, p.note.marks, at, p.t0);
+        if (s) R.draw(g, x, s.marks, at, clock(p), s.strength);
+        lying = !!s;
+      }
       R.caption(g, 1280, 720, x);
     }
-    const tell3d = () => { const x = cur(); src.tell({ sync: { index: x.rally[0], hi: x.rally[1], at: x.start - x.t + d * R.rate(x), playing: playing && ready, rate: R.rate(x), cam: x.cam, wall: performance.timeOrigin + performance.now() } }); };
+    const tell3d = () => { const x = cur(); src.tell({ sync: { index: x.rally[0], hi: x.rally[1], at: clock(part()) - x.t, note: part().note ? part().note.id : null, playing: playing && ready && !!part().roll, rate: R.rate(x), cam: x.cam, wall: performance.timeOrigin + performance.now() } }); };
     async function at(n, from = 0, go = playing) {
       const me = ++turn;
       const same = n === i && ready;
@@ -133,7 +143,7 @@
         if (!ok) return refuse('Open the film for this clip', `${match.title}. The app needs to be shown ${video ? video.name : 'the video'} again.`, video && { match, video });
         src.show('film');
         src.video.playbackRate = R.rate(x);
-        await src.seek(x.start + Math.max(0, d - still()) * R.rate(x));
+        await src.seek(clock(part()));
         if (me !== turn) return;
         paintOver();
       }
@@ -150,7 +160,8 @@
     function run() {
       const roll = () => src.video.play().catch(() => { playing = false; paint(); });
       const threeD = i >= 0 && !cur().card && cur().as === '3d';
-      if (filmed()) { if (playing && d >= still()) roll(); else src.video.pause(); }
+      if (filmed()) { if (playing && part().roll) roll(); else src.video.pause(); }
+      let on = i >= 0 && !cur().card ? part() : null;
       if (threeD) tell3d();
       paint();
       let was = performance.now();
@@ -160,9 +171,15 @@
         if (document.querySelector('dialog[open]')) return stop(); // nobody watches a reel behind a dialog
         const x = cur();
         const step = Math.min(0.5, Math.max(0, ms - was) / 1000);
-        if (!filmed()) d += step;
-        else if (d >= still()) d = still() + Math.max(0, (src.video.currentTime - x.start) / R.rate(x));
-        else { d += step; if (d >= still()) { d = still(); paintOver(); roll(); } }
+        if (!filmed() || !on.roll) d += step;
+        else d = on.d0 + Math.max(0, (src.video.currentTime - on.t0) / R.rate(x));
+        if (on && d >= on.d1 - 1e-6 && on.d1 < len() - 1e-6) {
+          // the next part of this clip: a drawing, or the film again after one
+          d = on.d1;
+          on = part();
+          if (filmed()) { if (on.roll) roll(); else { src.video.pause(); src.seek(on.t0); } } else tell3d();
+          paintOver();
+        } else if (lying) paintOver();
         was = ms;
         if (threeD && ms - told > 100) { told = ms; tell3d(); }
         if (d >= len() || (filmed() && src.video.ended)) {
@@ -270,6 +287,7 @@
           can3d && x.as === '3d' ? ui.select(R.CAMS.map(([value, label]) => ({ value, label })), x.cam, (v) => pick(() => { x.cam = v; }), { 'aria-label': 'Camera' }) : null,
           ui.segmented([{ value: '', label: 'Full speed' }, { value: 'slow', label: 'Half' }], x.slow ? 'slow' : '', (v) => pick(() => { x.slow = !!v; }), 'Speed'),
           trim('Before', 'start', -1), trim('After', 'end', 1)),
+        R.notes(x).length ? h('div', { class: 'reel-opts' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.ink !== false, onchange: (e) => pick(() => { x.ink = e.target.checked; }) }), ` Stop on ${ui.count(R.notes(x).length, 'drawing')} for ${VB.ink.HOLD} seconds`)) : '',
         ...(x.as === 'film' ? [circle(x)] : []),
         x.as === '3d' ? h('p', { class: 'muted' }, 'The video says on screen that this clip is a reconstruction, not film.') : '');
     }
@@ -294,7 +312,7 @@
       const p = R.place(v.videoWidth, v.videoHeight, b.width, b.height);
       const [cx, cy] = [(e.clientX - b.left - p.x) / p.w, (e.clientY - b.top - p.y) / p.h];
       if (cx < 0 || cy < 0 || cx > 1 || cy > 1) return;
-      if (playing || d > still() + 0.01) return at(i, 0, false);
+      if (playing || !(part().ring || d < 0.01)) return at(i, 0, false);
       x.ring = { x: Math.round(cx * 1000) / 1000, y: Math.round(cy * 1000) / 1000, r: (x.ring && x.ring.r) || (reel.items.find((y) => y.ring) || { ring: {} }).ring.r || R.RING };
       changed(false);
     }

@@ -27,7 +27,11 @@
       return { x: (W - w * f) / 2, y: (H - k * f) / 2, w: w * f, h: k * f };
     };
     const watchers = new Set(); // told each time the picture or the clock changes
-    const ink = VB.ink.layer(stage, box);
+    const ink = VB.ink.layer(stage, box, {
+      floor: () => (current ? VB.lens.sheet(current.match, current.video, video.currentTime, (video.videoWidth || 16) / (video.videoHeight || 9)) : null),
+      nofloor: () => { ink.finish(true); api.floor.setup(); ui.toast('To draw on the floor, the app has to know where it is. Click the points of the court it asks for, then draw.'); },
+      above: () => ui.toast('That is above the floor. Start where the floor is.'),
+    });
     const playBtn = h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Play or pause (Space)' }, ui.icon('play'));
     const range = h('input', { type: 'range', min: 0, max: 1000, step: 1, value: 0, class: 'scrub', 'aria-label': 'Position in video' });
     const ticks = h('div', { class: 'ticks', 'aria-hidden': 'true' });
@@ -35,6 +39,7 @@
     const speedBox = h('div', { class: 'segmented dark speeds', role: 'group', 'aria-label': 'Speed' });
     const modeSel = ui.select(opts.modes, mode, (v) => { mode = v; ended = false; modeSel.blur(); }, { class: 'dark', 'aria-label': 'When a clip ends' });
     const btn = (icon, label, fn) => h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': label, title: label, onclick: (e) => { fn(); if (e.detail) e.currentTarget.blur(); } }, ui.icon(icon));
+    const flyBtn = btn('cube', 'Fly into 3D from here', () => VB.replay.fly(api));
     const bar = h('div', { class: 'playbar' },
       btn('prev', 'Previous clip', () => opts.onprev()),
       btn('back1', 'Back one frame (,)', () => step(-1)),
@@ -44,6 +49,7 @@
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
       h('span', { class: 'angle-slot' }), h('span', { class: 'floor-slot' }),
       btn('pen', 'Draw on the film', () => drawHere()),
+      opts.bare ? null : flyBtn,
       btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || (screens.children.length > 1 ? el : stage)).requestFullscreen())));
 
     playBtn.addEventListener('click', (e) => { toggle(); if (e.detail) playBtn.blur(); });
@@ -63,14 +69,26 @@
     let held = null; // the drawing on screen
     let wait = 0;
     let was = 0; // time at the last look, to notice passing a drawing
+    let after = null; // a drawing just played past: what lies on the floor stays there a moment longer
     const drawings = () => (current && !opts.bare && !(api.angle && api.angle.view === 'second') ? (current.match.ink || []).filter((n) => n.v === current.video.id) : []);
     const nearest = (t) => drawings().find((n) => Math.abs(n.t - t) < FRAME * 1.6) || null;
     function hold(n, go) {
       clearTimeout(wait);
+      after = null;
       if (n !== held) ink.show(n ? n.marks : []);
       held = n;
-      if (n && go) wait = setTimeout(() => { if (held === n) { hold(null); play(); } }, VB.ink.HOLD * 1000);
+      if (n && go) wait = setTimeout(() => { if (held === n) { hold(null); stay(n); play(); } }, VB.ink.HOLD * 1000);
       else wait = 0;
+    }
+    function stay(n) {
+      const marks = n.marks.filter(VB.ink.lies);
+      if (!marks.length) return;
+      after = { t: n.t, marks };
+      ink.show(marks);
+    }
+    function fade(t) {
+      const u = t - after.t;
+      if (u < -0.05 || u > VB.ink.STAY) { after = null; ink.show([]); } else ink.show(after.marks, Math.min(1, (VB.ink.STAY - u) / 0.6));
     }
     async function drawHere() {
       if (ink.busy) return ink.finish(true);
@@ -96,7 +114,7 @@
     const play = () => video.play().catch(() => {});
     function toggle() {
       if (ink.busy) ink.finish(true);
-      if (held) { was = held.t + 0.001; hold(null); }
+      if (held) { const n = held; was = n.t + 0.001; hold(null); stay(n); }
       if (!video.paused) return video.pause();
       if (clip && ended) { ended = false; seek(clip.start); }
       play();
@@ -143,7 +161,7 @@
         const now = video.currentTime;
         const n = now > was && now - was < 1 && drawings().find((x) => x.t > was && x.t <= now);
         was = now;
-        if (n) { video.pause(); video.currentTime = n.t; was = n.t; hold(n, true); }
+        if (n) { video.pause(); video.currentTime = n.t; was = n.t; hold(n, true); } else if (after) fade(now);
       }
       if (clip && !ended && !video.paused && !video.seeking && video.currentTime >= clip.end) endOfClip();
       paint();
@@ -171,6 +189,7 @@
     // Put a file in the player. Resolves true once it can be seeked.
     async function load(match, v) {
       current = { match, video: v };
+      flyBtn.hidden = !VB.replay.has(match);
       if (loaded === v.id) { cover.hidden = true; return true; }
       const mine = ++token;
       const src = await VB.media.source(v);

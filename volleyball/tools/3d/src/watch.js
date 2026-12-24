@@ -8,6 +8,7 @@ import { castOf } from './cast.js';
 import { kitsOf, COLORS } from './kits.js';
 import { buildArena, makeBall } from './arena.js';
 import { makePeople } from './people.js';
+import { photoMode } from './photo.js';
 import { makePicture, QL } from './picture.js';
 import { env, smooth, world } from './anim.js';
 import { film, frames, pickCodec } from './film.js';
@@ -307,6 +308,19 @@ async function main() {
     },
     free: { name: 'Free', f: null },
   };
+  /* The camera that filmed the match, worked out in the app from the court lines the coach clicked. */
+  const V = M.view || null;
+  if (V) {
+    const dir = world(...V.p.map((v, i) => v + V.dir[i])).sub(world(...V.p));
+    const up = world(...V.p.map((v, i) => v + V.up[i])).sub(world(...V.p));
+    SHOTS.film = {
+      name: 'Film camera',
+      // the film is shown whole, so a narrower window sees it smaller
+      f: () => ({ p: world(...V.p), at: world(...V.p).addScaledVector(dir, 12), up, fov: (Math.atan(Math.tan((V.fov * Math.PI) / 360) * Math.max(1, V.asp / cam.aspect)) * 360) / Math.PI, as: true }),
+    };
+    SHOTS.fly = { hidden: true, f: () => flight.at };
+  }
+  let flight = null; // on the way from the film camera to a free look: { at, ... }
   const orbit = new OrbitControls(cam, canvas);
   orbit.enableDamping = true;
   orbit.dampingFactor = 0.12;
@@ -376,7 +390,7 @@ async function main() {
     const s = SHOTS[shot].f(tt);
     c.position.copy(s.p);
     c.up.copy(s.up || UP);
-    c.fov = clamp(s.fov, 14, 95);
+    c.fov = s.as ? s.fov : clamp(s.fov, 14, 95);
     c.aspect = cam.aspect;
     c.lookAt(s.at);
     c.updateProjectionMatrix();
@@ -389,6 +403,39 @@ async function main() {
   let live = null; // the set whose speed is on screen
   /* a drawing made on a wider picture is shown smaller here, so none of it is cut off */
   const squeeze = () => (held && held.src.cam.asp ? Math.max(1, held.src.cam.asp / cam.aspect) : 1);
+  // a drawing belongs to the view it was made in
+  const asDrawn = (k) => {
+    const c = held.src.cam;
+    const s = { at: V3(...c.at), self: c.eye && D.actors.find((a) => a.id === c.eye) };
+    k.position.set(...c.p);
+    k.up.set(...c.up);
+    k.aspect = cam.aspect;
+    k.fov = (Math.atan(Math.tan((c.fov * Math.PI) / 360) * squeeze()) * 360) / Math.PI;
+    k.lookAt(s.at);
+    k.updateProjectionMatrix();
+    k.updateMatrixWorld();
+    return s;
+  };
+  /* the floor, for marks that lie on it: court metres to and from the picture */
+  const kcam = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+  const sheet = () => {
+    let k = cam;
+    if (held) asDrawn((k = kcam));
+    const z = squeeze() / 2;
+    const ray = new THREE.Raycaster();
+    const floor = new THREE.Plane(V3(0, 1, 0), 0);
+    return {
+      to: ([x, y]) => {
+        const p = world(x, y, 0.01).project(k);
+        return p.z < 1 ? [p.x * k.aspect * z, -p.y * z] : null;
+      },
+      from: ([x, y]) => {
+        ray.setFromCamera(new THREE.Vector2(x / k.aspect / z, -y / z), k);
+        const p = ray.ray.intersectPlane(floor, V3());
+        return p && p.distanceTo(k.position) < 60 ? [p.x + 4.5, -p.z] : null;
+      },
+    };
+  };
   /* where a set's label goes: over the top of its arc, or next to it when there is no room */
   const beside = (S, w, h, top) => {
     const p = S.mid.clone();
@@ -437,15 +484,7 @@ async function main() {
     let pc = null;
     const step = filming ? filming.step : playing && !held ? FPSS * rate : 0;
     if (held) {
-      // a drawing belongs to the view it was made in
-      const c = held.src.cam;
-      s = { at: V3(...c.at), self: c.eye && D.actors.find((a) => a.id === c.eye) };
-      cam.position.set(...c.p);
-      cam.up.set(...c.up);
-      cam.fov = (Math.atan(Math.tan((c.fov * Math.PI) / 360) * squeeze()) * 360) / Math.PI;
-      cam.lookAt(s.at);
-      cam.updateProjectionMatrix();
-      cam.updateMatrixWorld();
+      s = asDrawn(cam);
     } else if (shot !== 'free') {
       s = place(cam, tt);
       lastAt.copy(s.at);
@@ -678,10 +717,14 @@ async function main() {
 
   /* ---- what the coach adds: spots and drawings, kept with the rally ---- */
   const stage = $('#stage');
-  const ink = window.VB.ink.layer(stage, () => {
-    const h = H / squeeze();
-    return { x: 0, y: (H - h) / 2, w: W, h };
-  });
+  const ink = window.VB.ink.layer(
+    stage,
+    () => {
+      const h = H / squeeze();
+      return { x: 0, y: (H - h) / 2, w: W, h };
+    },
+    { floor: () => (D ? sheet() : null), nofloor: () => {}, above: () => {} },
+  );
   let held = null; // the drawing on screen
   let stay = 0; // seconds it still stays up during play
   let yours = true; // show the coach's spots, or the estimate they replaced
@@ -902,7 +945,7 @@ async function main() {
 
   /* ---- controls ---- */
   const camBox = $('#cams');
-  Object.entries(SHOTS).forEach(([k, s], i) =>
+  Object.entries(SHOTS).filter(([, s]) => !s.hidden).forEach(([k, s], i) =>
     camBox.append(
       el(
         'button',
@@ -1018,7 +1061,7 @@ async function main() {
       text(c, at.x + 16 * k, at.y + 40 * k, '#d8d3ca', BODY(13.5 * k, 500));
       g.globalAlpha = 1;
     }
-    if (fr.stop) window.VB.ink.paint(g, fr.stop.note.src.marks, { x: 0, y: (h - h / squeeze()) / 2, w, h: h / squeeze() });
+    if (fr.stop) window.VB.ink.paint(g, fr.stop.note.src.marks, { x: 0, y: (h - h / squeeze()) / 2, w, h: h / squeeze() }, sheet());
   }
   async function makeFilm({ w, h, shots, on, view, bare, into = film }) {
     const list = frames(shots);
@@ -1156,6 +1199,76 @@ async function main() {
       $('#fnote').textContent = `The video could not be made: ${e.message}`;
     }
   };
+
+  const photo = photoMode({
+    $,
+    pic,
+    cam,
+    canvas,
+    out: (g, w, h, score) => {
+      const k = Math.min(w, h) / 1080;
+      if (score) dress(g, w, h, Math.min(w, h) / 900, { shot: {} }, true);
+      else {
+        const say = $('#rec').textContent;
+        g.font = BODY(15 * k);
+        const tw = g.measureText(say).width + 24 * k;
+        g.fillStyle = 'rgba(11,11,12,.62)';
+        g.beginPath();
+        g.roundRect(w - tw - 18 * k, h - 50 * k, tw, 32 * k, 7 * k);
+        g.fill();
+        g.fillStyle = '#fff';
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillText(say, w - tw - 6 * k, h - 33 * k);
+      }
+    },
+    // hold everything still at this moment, in a picture this big, until the function is done
+    still: async (w, h, fn) => {
+      const was = { asp: cam.aspect, W, H };
+      filming = { step: 0 };
+      cam.aspect = w / h;
+      [W, H] = [w, h];
+      try {
+        pic.size(w, h, 1, 1);
+        draw(t);
+        const at = t;
+        const self = shot !== 'free' && !held && place(cam, t).self;
+        return await fn({
+          hide: self ? self.body.headParts || [] : [],
+          away: [trail, arc, ...blobs, ballBlob],
+          pose: (k) => {
+            const x = at + k / 640; // open for a 640th of a second
+            D.actors.forEach((a) => a.show(x));
+            setBallAt(x);
+          },
+        });
+      } finally {
+        filming = null;
+        [W, H] = [was.W, was.H];
+        cam.aspect = was.asp;
+        cam.updateProjectionMatrix();
+        size();
+        draw(t);
+      }
+    },
+    // what is sharp unless someone picks: whoever is playing the ball
+    subject: () => {
+      const e = [...D.ev].filter((x) => x.p).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+      return e && Math.abs(e.t - t) < 0.6 ? e.p.a.at(t, 'spine_03') : D.fl.at(t).clone();
+    },
+    people: () => D.actors.map((a) => ['head', 'spine_03', 'pelvis', 'calf_l', 'calf_r', 'hand_l', 'hand_r'].map((b) => a.at(t, b))),
+    ball: () => D.fl.at(t),
+    name: () => {
+      const R = M.rallies[ix];
+      return (M.drawn ? `${M.drawn.name} ${R.plan.title.toLowerCase()}` : `${nameOf('A')} ${nameOf('B')} set ${R.set} ${R.a}-${R.b}`).replace(/[^\w .-]+/g, '') + ` ${t.toFixed(1)}s.png`;
+    },
+    begin: () => {
+      play(false);
+      ink.finish(true);
+      if (moving) move(false);
+      show(null);
+    },
+  });
 
   const pct = (x) => ((x - T0()) / (T1() - T0())) * 100;
   const bar = $('#seek');
@@ -1465,7 +1578,7 @@ async function main() {
     }
     if ($('#about').open || F_.open || e.ctrlKey || e.metaKey || e.altKey || !D) return;
     const k = e.key;
-    const cams = Object.keys(SHOTS);
+    const cams = Object.keys(SHOTS).filter((k) => !SHOTS[k].hidden);
     if (ink.busy) {
       if (k === 'Escape') {
         e.preventDefault();
@@ -1543,6 +1656,11 @@ async function main() {
   }
   if (M.eyes) setShot('eye'); // from the floor, as the side defending it: starts with whoever is middle back
   await open(HASH.r !== undefined ? +HASH.r : test ? 0 : M.start || 0, HASH.r !== undefined ? undefined : M.at);
+  if (V) {
+    $('#viewp').hidden = false;
+    V.t = clamp(rallyTime(D.ev, V.at), T0(), T1());
+    seek(V.t);
+  }
   if (test) move(true);
   if (HASH.t !== undefined) seek(+HASH.t);
   draw(t);
@@ -1579,9 +1697,14 @@ async function main() {
     orbit,
     panel,
     opt,
+    shot: (k) => (k ? setShot(k) : shot),
+    get flight() {
+      return flight;
+    },
     move,
     sketch,
     makeFilm,
+    photo,
     people,
     sizes: SIZES,
     get t() {
@@ -1613,12 +1736,77 @@ async function main() {
       return list.length;
     };
     try {
-      const n = await makeFilm({ w: q.w, h: q.h, shots: [{ from, to, rate: q.rate, cam: SHOTS[q.cam] ? q.cam : 'tv' }], bare: true, into: send });
+      const n = await makeFilm({ w: q.w, h: q.h, shots: [{ from, to, rate: q.rate, cam: SHOTS[q.cam] ? q.cam : 'tv', stops: q.ink ? D.notes.filter((n) => n.t >= from && n.t < to).map((note) => ({ t: note.t, secs: q.ink, note })) : [] }], bare: true, into: send });
       parent.postMessage({ type: 'side-out-3d', do: 'grabbed', id: q.id, n }, '*');
     } catch (e) {
       parent.postMessage({ type: 'side-out-3d', do: 'grabbed', id: q.id, error: e.message }, '*');
     }
   }
+  /*
+   * Out of the film and into 3D. The app lays the paused picture over the scene, seen from the same spot; it fades, and
+   * the camera lifts off and swings round to the other side of the ball.
+   */
+  let laid = '';
+  const film = (a) => {
+    if (!V || !inside) return;
+    const on = Math.abs(t - V.t) < 0.03 && (shot === 'film' || (flight && shot === 'fly' && !flight.left));
+    const h = Math.min(H, W / V.asp);
+    const top = $('#stage').getBoundingClientRect();
+    const o = { show: on ? a : 0, box: { x: top.left + (W - h * V.asp) / 2, y: top.top + (H - h) / 2, w: h * V.asp, h } };
+    const key = JSON.stringify(o);
+    if (key === laid) return;
+    laid = key;
+    parent.postMessage({ type: 'side-out-3d', do: 'film', ...o }, '*');
+  };
+  const slide = $('#oview input');
+  slide.oninput = () => film(1 - slide.value / 100);
+  function liftOff() {
+    const from = SHOTS.film.f();
+    const ball = inCourt(t);
+    const hit = D.attacks.filter((a) => Math.abs(a.t - t) < 2.2).sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
+    const eye = V3(ball.x, 1.35, ball.z);
+    const round = (p) => ({ a: Math.atan2(p.x - eye.x, p.z - eye.z), r: Math.hypot(p.x - eye.x, p.z - eye.z), y: p.y });
+    const a = round(from.p);
+    // behind the block when someone is about to hit, else a third of the way round
+    const b = hit ? round(V3(clamp(hit.c[0] - 4.5, -3, 3) * 0.6, 2.3, -5.2 * (hit.team === 'A' ? 1 : -1))) : { a: a.a + 1.2, r: 6.5, y: 2.6 };
+    let turn = ((b.a - a.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    if (Math.abs(turn) < 0.5 && !hit) turn = 1.2;
+    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    flight = { t0: performance.now(), wait: 350, fade: 1100, long: quick ? 0 : 2900, from, a, b, turn, eye, at: from, left: false };
+    setShot('fly');
+    slide.value = 100;
+    film(1);
+  }
+  const flyOn = () => {
+    const f = flight;
+    if (V) $('#oview').hidden = shot !== 'film' || Math.abs(t - V.t) >= 0.03;
+    if (!f) return void (V && film(shot === 'film' ? 1 - slide.value / 100 : 0));
+    if (shot !== 'fly') return void (flight = null); // another camera, or a hand on the picture
+    dirty = true;
+    const ms = performance.now() - f.t0;
+    if (ms < f.wait + f.fade) return film(1 - smooth((ms - f.wait) / f.fade));
+    if (!f.left) {
+      f.left = true;
+      film(0);
+    }
+    const u = f.long ? clamp((ms - f.wait - f.fade) / f.long) : 1;
+    const k = u * u * u * (u * (u * 6 - 15) + 10);
+    const ang = f.a.a + f.turn * k;
+    const far = mix(f.a.r, f.b.r, k);
+    f.at = {
+      p: V3(f.eye.x + Math.sin(ang) * far, mix(f.a.y, f.b.y, k) + Math.sin(Math.PI * k) * 0.8, f.eye.z + Math.cos(ang) * far),
+      at: f.from.at.clone().lerp(f.eye, smooth(k * 1.6)),
+      up: f.from.up.clone().lerp(UP, k).normalize(),
+      fov: mix(f.from.fov, 45, k),
+      as: true,
+    };
+    if (u >= 1) {
+      orbit.target.copy(f.eye);
+      cam.position.copy(f.at.p); // a slow computer may not have drawn the last bit of the way
+      flight = null;
+      setShot('free');
+    }
+  };
   const wall = () => performance.timeOrigin + performance.now();
   let onScreen = null; // which film time is on screen, and since when
   const keepUp = () => {
@@ -1640,6 +1828,8 @@ async function main() {
     const hit = follow.hi === undefined ? null : D.ev.find((e) => e.i === follow.hi) || D.ev[0];
     const to = clamp(hit ? hit.t + follow.at + since : rallyTime(D.ev, follow.at + since), T0(), T1());
     if (follow.cam && follow.cam !== shot && SHOTS[follow.cam]) setShot(follow.cam);
+    const note = (follow.note && D.notes.find((n) => n.src.id === follow.note)) || null;
+    if (note !== held) show(note);
     playing = follow.playing && to < T1();
     rate = follow.rate;
     const off = to - t;
@@ -1654,6 +1844,7 @@ async function main() {
     const dt = Math.min(0.1, real);
     prev = ms;
     if (document.hidden || !D || filming) return;
+    flyOn();
     if (M.sync) {
       keepUp();
       if (dirty) {
@@ -1708,7 +1899,8 @@ async function main() {
       prev = x;
       loop(x);
     });
-    if (HASH.t === undefined && !test && !M.sync) play(true);
+    if (HASH.t === undefined && !test && !M.sync && !V) play(true);
+    if (V) liftOff();
     if (M.sync) parent.postMessage({ type: 'side-out-3d', do: 'synced' }, '*');
   }
   window.READY = 1;

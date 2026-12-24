@@ -143,6 +143,7 @@ export function makePicture(r, scene, arena, cam) {
     mcam.far = cam.far;
     mcam.updateMatrixWorld();
     mcam.projectionMatrix.copy(cam.projectionMatrix);
+    mcam.projectionMatrix.elements[8] *= -1; // a shifted lens shifts the other way in the mirror
     plane.set(new THREE.Vector3(0, 1, 0), 0.002).applyMatrix4(mcam.matrixWorldInverse.copy(mcam.matrixWorld).invert());
     cp.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
     const P = mcam.projectionMatrix;
@@ -266,6 +267,168 @@ export function makePicture(r, scene, arena, cam) {
     U.nf.value.set(cam.near, cam.far);
     full(post, null);
     for (const m of hide) m.visible = true;
+  };
+  /*
+   * Photo mode: one moment, drawn hundreds of times and averaged. Every pass moves the lens a little, the lamps a little
+   * and lights the scene from one more direction, so shadows, the shade between bodies, the blur behind and the edges come
+   * out of the light itself rather than out of tricks. pose(k): put everyone where they are, k from -0.5 to 0.5 of the time
+   * the shutter is open. on(done): false to stop there. Leaves the result on the canvas.
+   */
+  out.photo = async ({ w, h, n, focus, lens, pose, hide = [], away = [], on }) => {
+    const acc = [0, 1].map(() => new THREE.WebGLRenderTarget(w, h, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
+    const mean = new THREE.ShaderMaterial({
+      depthWrite: false,
+      depthTest: false,
+      uniforms: { a: { value: null }, b: { value: mainRT.texture }, k: { value: 1 } },
+      vertexShader: VS,
+      // one very bright dot must not leave a speck in the average
+      fragmentShader: 'varying vec2 u; uniform sampler2D a, b; uniform float k; void main(){ vec3 c=min(textureLod(b,u,0.0).rgb,vec3(14.0)); gl_FragColor=vec4(k>=1.0?c:mix(textureLod(a,u,0.0).rgb,c,k),1.0); }',
+    });
+    const copy = new THREE.ShaderMaterial({ depthWrite: false, depthTest: false, uniforms: { a: { value: null } }, vertexShader: VS, fragmentShader: 'varying vec2 u; uniform sampler2D a; void main(){ gl_FragColor=vec4(textureLod(a,u,0.0).rgb,1.0); }' });
+    const full = (m, target) => {
+      quad.material = m;
+      r.setRenderTarget(target);
+      r.render(qs, qc);
+    };
+    const { key, fill } = arena;
+    const was = {
+      q,
+      samples: mainRT.samples,
+      env: scene.environmentIntensity,
+      key: [key.position.clone(), key.intensity, key.shadow.radius],
+      fill: [fill.position.clone(), fill.intensity, fill.shadow.radius, fill.color.clone(), fill.shadow.camera.near, fill.shadow.camera.far],
+      cam: [cam.position.clone(), cam.projectionMatrix.clone()],
+      seen: away.map((m) => m.visible),
+      blur: back.material.uniforms.b.value,
+    };
+    // evenly spread numbers that never line up with each other (Halton)
+    const spot = (i, base) => {
+      let [f, v] = [1, 0];
+      for (let k = i; k > 0; k = Math.floor(k / base)) v += (f /= base) * (k % base);
+      return v;
+    };
+    const size = (map, l) => {
+      if (l.shadow.mapSize.x === map) return;
+      l.shadow.mapSize.set(map, map);
+      l.shadow.map?.dispose();
+      l.shadow.map = null;
+    };
+    const house = arena.back.children.filter((l) => l.isLight);
+    const maps = [key.shadow.mapSize.x, fill.shadow.mapSize.x];
+    const big = Math.min(4096, r.capabilities.maxTextureSize);
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const bit = new Uint16Array(4);
+    let done = 0;
+    let at = 0;
+    try {
+      mainRT.samples = 0; // the averaging smooths every edge
+      mainRT.dispose();
+      out.size(w, h, 0, 1);
+      bgRT.setSize(w, h);
+      refRT.setSize(w, h);
+      back.material.uniforms.b.value = -6;
+      [size(big, key), size(2048, fill)];
+      key.shadow.radius = fill.shadow.radius = 1;
+      fill.castShadow = true;
+      Object.assign(fill.shadow.camera, { near: 1, far: 40 });
+      fill.shadow.camera.updateProjectionMatrix();
+      scene.environmentIntensity = was.env * 0.36;
+      key.intensity = was.key[1] * 1.22;
+      arena.uniforms.uRefl.value = 1.55;
+      house.forEach((l) => (l.intensity *= 0.62)); // the lamps are over the court, not the stands
+      away.forEach((m) => (m.visible = false));
+      hide.forEach((m) => (m.visible = false));
+      right.setFromMatrixColumn(cam.matrixWorld, 0);
+      up.setFromMatrixColumn(cam.matrixWorld, 1);
+      for (let i = 1; i <= n; i++) {
+        pose(spot(i, 5) - 0.5);
+        // the lens: a point on its disc, still looking at the same spot at the focus distance
+        const a = spot(i, 3) * Math.PI * 2;
+        const d = Math.sqrt(spot(i, 2)) * lens;
+        const [lx, ly] = [Math.cos(a) * d, Math.sin(a) * d];
+        cam.position.copy(was.cam[0]).addScaledVector(right, lx).addScaledVector(up, ly);
+        cam.projectionMatrix.copy(was.cam[1]);
+        const e = cam.projectionMatrix.elements;
+        e[8] += (-e[0] * lx) / focus + ((spot(i, 7) - 0.5) * 2) / w;
+        e[9] += (-e[5] * ly) / focus + ((spot(i, 11) - 0.5) * 2) / h;
+        cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+        cam.updateMatrixWorld();
+        // the lamps overhead are metres long, not points
+        key.position.copy(was.key[0]).add(dir.set((spot(i, 13) - 0.5) * 2.4, 0, (spot(i, 17) - 0.5) * 2.4));
+        // and light comes off everything else: three times in four from somewhere above, else back up off the floor
+        const [p, z] = [spot(i, 19) * Math.PI * 2, spot(i, 23)];
+        const low = i % 4 === 0;
+        const y = low ? -(0.25 + 0.7 * z) : 0.12 + 0.88 * Math.sqrt(z);
+        const s = Math.sqrt(1 - y * y);
+        fill.position.set(Math.cos(p) * s, y, Math.sin(p) * s).multiplyScalar(19);
+        fill.color.set(low ? '#e2b98a' : '#f4f6ff');
+        fill.intensity = low ? 0.95 : 1.75;
+        r.info.reset();
+        back.visible = false;
+        r.setRenderTarget(bgRT);
+        r.clear();
+        r.render(arena.back, cam);
+        r.shadowMap.needsUpdate = true;
+        mirror();
+        arena.floor.visible = false;
+        r.setRenderTarget(refRT);
+        r.clear();
+        r.render(arena.back, mcam);
+        r.autoClear = false;
+        r.render(scene, mcam);
+        r.autoClear = true;
+        arena.floor.visible = true;
+        arena.uniforms.tRefl.value = refRT.texture;
+        back.visible = true;
+        r.setRenderTarget(mainRT);
+        r.clear();
+        r.render(scene, cam);
+        back.visible = false;
+        mean.uniforms.a.value = acc[at].texture;
+        mean.uniforms.k.value = 1 / i;
+        at = 1 - at;
+        full(mean, acc[at]);
+        done = i;
+        // wait for the graphics card, so the time left is right and the page stays alive
+        r.readRenderTargetPixels(mainRT, 0, 0, 1, 1, bit);
+        if ((await on(i, () => show(acc[at]))) === false) break;
+      }
+      show(acc[at]);
+    } finally {
+      cam.position.copy(was.cam[0]);
+      cam.projectionMatrix.copy(was.cam[1]);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+      cam.updateMatrixWorld();
+      scene.environmentIntensity = was.env;
+      key.position.copy(was.key[0]);
+      [key.intensity, key.shadow.radius] = was.key.slice(1);
+      fill.position.copy(was.fill[0]);
+      [fill.intensity, fill.shadow.radius] = was.fill.slice(1, 3);
+      fill.color.copy(was.fill[3]);
+      Object.assign(fill.shadow.camera, { near: was.fill[4], far: was.fill[5] });
+      fill.shadow.camera.updateProjectionMatrix();
+      [size(maps[0], key), size(maps[1], fill)];
+      arena.uniforms.uRefl.value = 1;
+      house.forEach((l) => (l.intensity /= 0.62));
+      away.forEach((m, i) => (m.visible = was.seen[i]));
+      hide.forEach((m) => (m.visible = true));
+      mainRT.samples = was.samples;
+      mainRT.dispose();
+      for (const x of [...acc, mean, copy]) x.dispose();
+      r.setRenderTarget(null);
+    }
+    return done;
+    // through the lens glass and onto film, as the live picture does it
+    function show(from) {
+      copy.uniforms.a.value = from.texture;
+      full(copy, mainRT);
+      const U = post.uniforms;
+      U.n.value = 0;
+      U.uA.value = U.uM.value = U.uF.value = 0;
+      full(post, null);
+    }
   };
   out.track = (o) =>
     o.traverse((m) => {

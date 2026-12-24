@@ -14,6 +14,8 @@ npm run build
 | `src/director.js` | Works out one rally: who is on court, when and where each touch happened, how the ball flew, and what everyone else does meanwhile |
 | `src/anim.js` | One player: footwork, jumps, volleyball arm and hand positions, balance |
 | `src/motion.js` | Picks and blends recorded movement to suit where a player is going |
+| `src/floorwork.js` | Dives, rolls and sprawls, and getting up again |
+| `src/photo.js` | The photo dialog. The photo itself is `photo` in `src/picture.js`: one moment drawn hundreds of times and averaged |
 | `src/player.js`, `src/kits.js`, `src/cast.js` | The body, the uniform, and a generic look chosen from the shirt number |
 | `src/people.js` | Benches, coaches, officials and the scorers' table |
 | `src/film.js` | Saves a rally as an MP4, frame by frame |
@@ -30,7 +32,7 @@ npm run build
 
 ## Where the data comes from
 
-- **Movement:** cut from the CMU Graphics Lab Motion Capture Database, recordings of people running, jumping, sidestepping and playing sports, then shaped into volleyball moves in `src/anim.js`. None of it is of the players in a match. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. It may be copied, changed and redistributed, but the data itself may not be resold.
+- **Movement:** cut from the CMU Graphics Lab Motion Capture Database, recordings of people running, jumping, sidestepping and playing sports, then shaped into volleyball moves in `src/anim.js`. The rolls and getting up off the floor are recordings too (subjects 127, 128, 139 and 140); the flat dive in between is made, because the database has none. None of it is of the players in a match. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. It may be copied, changed and redistributed, but the data itself may not be resold.
 - **Body:** built from MakeHuman's base mesh, which is CC0.
 - **Engine:** [three.js](https://threejs.org), MIT.
 - **Video files:** [mp4-muxer](https://github.com/Vanilagy/mp4-muxer), MIT.

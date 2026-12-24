@@ -24,7 +24,45 @@
   const rate = (x) => (x.slow ? SLOW : 1);
   const holdOf = (x) => (x.as === 'film' && x.ring && x.hold) || 0; // no circle yet, no still
   const wantsRing = (x) => !x.card && x.as === 'film' && !!x.hold;
-  const secs = (x) => (x.card ? x.secs : holdOf(x) + Math.max(0, x.end - x.start) / rate(x));
+  /* Drawings made on this stretch of film. They stop the reel for a moment, as they stop the film, unless `ink` says not to. */
+  function notes(x) {
+    const m = !x.card && store.data.matches.get(x.matchId);
+    if (!m) return [];
+    const inside = (n) => n.t >= x.start && n.t < x.end;
+    if (x.as === 'film') return (m.ink || []).filter((n) => n.v === x.videoId).filter(inside).sort((a, b) => a.t - b.t);
+    // Drawings made in 3D hang on a touch, so their time comes from the same clock the 3D uses.
+    const pack = x.rally && store.ralliesOf(m.id);
+    const r = pack && pack.rallies[x.rally[0]];
+    if (!r || !(r.ink || []).length) return [];
+    const { ev } = VB.flight.rally(VB.replay.pack(m).rallies[x.rally[0]]);
+    const when = (i) => (ev.find((e) => e.i === i) || [...ev].reverse().find((e) => e.i <= i) || ev[0]).t;
+    return r.ink.map((n) => ({ id: n.id, marks: n.marks, t: x.t + when(n.i) + n.dt - when(x.rally[1]) })).filter(inside).sort((a, b) => a.t - b.t);
+  }
+  const inkOf = (x) => (x.ink === false ? [] : notes(x));
+  const secs = (x) => (x.card ? x.secs : holdOf(x) + inkOf(x).length * VB.ink.HOLD + Math.max(0, x.end - x.start) / rate(x));
+  /* A clip as a row of parts, each from d0 to d1 in the reel: a still, or film from t0. */
+  function parts(x) {
+    const out = [];
+    let d = 0;
+    const add = (secs, o) => { if (secs > 0.001) out.push({ d0: d, d1: (d += secs), ...o }); };
+    add(holdOf(x), { ring: true, t0: x.start });
+    let from = x.start;
+    for (const n of inkOf(x)) { add((n.t - from) / rate(x), { roll: true, t0: from }); add(VB.ink.HOLD, { note: n, t0: n.t }); from = n.t; }
+    add((x.end - from) / rate(x), { roll: true, t0: from });
+    return out;
+  }
+  const partAt = (x, d) => { const list = parts(x); return list.find((p) => d < p.d1 - 1e-6) || list[list.length - 1]; };
+  // Puts a drawing on a canvas. at: where the film sits in it. t: film time, for where the floor is.
+  function draw(g, x, marks, at, t, strength) {
+    const m = store.data.matches.get(x.matchId);
+    VB.ink.paint(g, marks, at, marks.some(VB.ink.lies) ? VB.lens.sheet(m, m.videos.find((v) => v.id === x.videoId), t, at.w / at.h) : null, strength);
+  }
+  // What still lies on the floor a moment after a drawing.
+  function stays(x, t) {
+    const n = inkOf(x).filter((d) => d.t < t && t - d.t < VB.ink.STAY).pop();
+    const marks = n ? n.marks.filter(VB.ink.lies) : [];
+    return marks.length ? { marks, strength: Math.min(1, (VB.ink.STAY - (t - n.t)) / 0.6) } : null;
+  }
   const opening = (reel) => (!reel.title ? 0 : profile(reel) ? PROFILE : TITLE);
   const length = (reel) => opening(reel) + reel.items.reduce((n, x) => n + secs(x), 0);
 
@@ -85,7 +123,7 @@
       const x = itemOf(r);
       const how = r.touch ? { S: 'Ace', B: 'Block', D: 'Dig', R: 'Pass' }[r.kind] : 'Kill';
       const them = store.data.teams.get(r.m.teamA === team.id ? r.m.teamB : r.m.teamA);
-      return { ...x, as: 'film', hold: 1.5, ring: null, text: how, sub: them ? `Against ${them.name}` : '' };
+      return { ...x, as: 'film', ink: false, hold: 1.5, ring: null, text: how, sub: them ? `Against ${them.name}` : '' };
     });
     const p = team.roster.find((x) => x.num === num);
     const reel = { id: store.uid(), wsId, kind: 'recruit', who: { teamId: team.id, num }, name: `${p && p.name ? p.name : '#' + num}, recruiting`, title: true, items };
@@ -275,8 +313,8 @@
     let at = 0;
     const say = (t, x) => { if (on(Math.min(1, t / total), x) === false) throw stopped; };
     const stopped = new Error('stopped');
+    const still = async (s) => { for (let i = 0; i < s * rec.FPS; i++) { rec.add(at + i / rec.FPS); await rec.room(); } at += s; };
     try {
-      const still = async (s) => { for (let i = 0; i < s * rec.FPS; i++) { rec.add(at + i / rec.FPS); await rec.room(); } at += s; };
       if (reel.title) { opener(g, w, hh, reel); await still(opening(reel)); }
       for (const x of items) {
         say(at, x);
@@ -288,7 +326,8 @@
           caption(g, w, hh, x);
           await still(holdOf(x));
         }
-        at += x.as === '3d' && x.rally ? await from3d(x) : await fromFilm(x);
+        if (x.as === '3d' && x.rally) at += await from3d(x);
+        else await fromFilm(x);
       }
       return await rec.done();
     } catch (e) {
@@ -317,10 +356,26 @@
     async function fromFilm(x) {
       const v = src.video;
       await toStart(x);
-      const paint = () => { picture(); caption(g, w, hh, x); };
-      paint();
+      const spot = place(v.videoWidth, v.videoHeight, w, hh);
+      const paint = (t) => { picture(); const s = stays(x, t); if (s) draw(g, x, s.marks, spot, t, s.strength); caption(g, w, hh, x); };
+      let from = x.start;
+      for (const n of [...inkOf(x), null]) {
+        const to = n ? n.t : x.end;
+        if (to - from > 0.03) at += await roll(x, v, from, to, paint);
+        if (!n) return;
+        await src.seek(n.t);
+        picture();
+        draw(g, x, n.marks, spot, n.t);
+        caption(g, w, hh, x);
+        await still(VB.ink.HOLD);
+        from = n.t;
+      }
+    }
+    // Film from one moment to another. Gives how long that is in the reel.
+    async function roll(x, v, from, to, paint) {
+      paint(from);
       rec.add(at);
-      const long = secs(x) - holdOf(x);
+      const long = (to - from) / rate(x);
       await new Promise((ok, no) => {
         let over = false;
         let id = 0;
@@ -332,10 +387,10 @@
         const watch = setInterval(() => { if (!document.hidden && !v.paused && (quiet += 1) > 12) end(no, new Error('The film stopped playing.')); }, 1000);
         const step = async (now, meta) => {
           quiet = 0;
-          const t = (meta.mediaTime - x.start) / rate(x);
+          const t = (meta.mediaTime - from) / rate(x);
           if (t >= long) return done();
           try {
-            if (t > 0) { paint(); rec.add(at + t); }
+            if (t > 0) { paint(meta.mediaTime); rec.add(at + t); }
             say(at + t, x);
             if (rec.full) { v.pause(); await rec.room(); if (!over && !document.hidden) await v.play(); }
           } catch (e) { return end(no, e); }
@@ -368,12 +423,12 @@
             src.tell({ took: true });
           } catch (e) { off(); src.tell({ took: false }); no(e); }
         });
-        src.tell({ grab: { id, index: x.rally[0], hi: x.rally[1], from: x.start - x.t, to: x.end - x.t, rate: rate(x), cam: x.cam, w, h: hh } });
+        src.tell({ grab: { id, index: x.rally[0], hi: x.rally[1], from: x.start - x.t, to: x.end - x.t, rate: rate(x), cam: x.cam, ink: x.ink === false ? 0 : VB.ink.HOLD, w, h: hh } });
       });
     }
   }
 
   // The first one this browser can write. Tests put a small one here.
   const SIZES = [[1920, 1080], [1280, 720]];
-  VB.reels = { SIZES, CAMS, BIO, RING, all, get, save, remove, valid, itemOf, add, card, forPlayer, recruit, uncircled, wantsRing, profile, rate, secs, holdOf, opening, length, sources, missing, caption, spotlight, place, opener, wordCard, make };
+  VB.reels = { SIZES, CAMS, BIO, RING, all, get, save, remove, valid, itemOf, add, card, forPlayer, recruit, uncircled, wantsRing, profile, rate, secs, holdOf, notes, inkOf, draw, stays, parts, partAt, opening, length, sources, missing, caption, spotlight, place, opener, wordCard, make };
 })();

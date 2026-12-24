@@ -62,6 +62,7 @@ export function loadMotion(json, body) {
   const off = bones.map((b) => (par[b] ? J[b].clone().sub(J[par[b]]) : V(0, 0, 0)));
   const eu = new THREE.Euler(0, 0, 0, 'YXZ');
   const hip = J.pelvis.y;
+  const floor = new Map();
   let o = 0;
   for (const [name, tag, start, n] of json.clips) {
     const yaw = new Float32Array(n);
@@ -143,6 +144,20 @@ export function loadMotion(json, body) {
       root[g] = raw[r] / 1000;
       root[g + 1] = raw[r + 2] / 1000;
       root[g + 2] = face[i];
+    }
+    if (tag !== 'm' && /^(roll|up)/.test(tag)) {
+      // on the floor there is no upright pose to mix with, so these are kept as they were recorded
+      const f = Array.from({ length: n }, (_, i) => {
+        const r = (start + i) * st;
+        const q = bones.map((b, k) => {
+          const a = r + 5 + k * 3;
+          const [x, y, z] = [raw[a] / 32767, raw[a + 1] / 32767, raw[a + 2] / 32767];
+          return new THREE.Quaternion(x, y, z, Math.sqrt(Math.max(0, 1 - x * x - y * y - z * z)));
+        });
+        q[0].premultiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yaw[i]));
+        return { p: V(raw[r] / 1000, raw[r + 1] / 1000, raw[r + 2] / 1000), q, yaw: yaw[i] };
+      });
+      floor.set(tag, { bones, dt: json.dt, f });
     }
     clips.push({ name, tag, o, n, mir: false });
     const m = o + n;
@@ -265,7 +280,7 @@ export function loadMotion(json, body) {
       c.up = bs * dt;
       c.down = be * dt;
     }
-  DB = { P, root, clips, F, wt, dt, owner, N, list: Uint32Array.from(list), byTag: (t, mir) => clips.find((c) => c.tag === t && c.mir === !!mir) };
+  DB = { floor, P, root, clips, F, wt, dt, owner, N, list: Uint32Array.from(list), byTag: (t, mir) => clips.find((c) => c.tag === t && c.mir === !!mir) };
   return DB;
 }
 export const db = () => DB;
