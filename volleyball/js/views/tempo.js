@@ -4,7 +4,7 @@
   const { h, s, ui, store, court } = VB;
   const S = VB.stats;
   const T = VB.touches;
-  let who = '';
+  const { setName } = VB;
 
   VB.views.tempo = function tempo(root) {
     const cfg = store.settings();
@@ -16,8 +16,8 @@
     for (const m of VB.app.scopeMatches()) for (const [id, t] of T.setTimes(store.ralliesOf(m.id), store.attacksOf(m.id))) times.set(id, t);
     const timed = sets.filter((r) => times.has(r.id)).map((r) => ({ ...r, sec: times.get(r.id) }));
     const setters = S.setters(timed, 5).main;
-    if (!setters.some((m) => m.id === who)) who = '';
-    root.append(VB.app.scopeHead('Set speed', setters.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...setters.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null));
+    const who = setters.some((m) => m.id === VB.views.oneSetter) ? VB.views.oneSetter : '';
+    root.append(VB.app.scopeHead('Setter', setters.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...setters.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], who, (v) => { VB.views.oneSetter = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null), VB.views.setterTabs('tempo'));
     if (!all.length) return root.append(VB.app.noData());
     if (!timed.length) {
       return root.append(h('div', { class: 'blank-state' }, h('h2', {}, 'No set times in this film'),
@@ -71,7 +71,6 @@
     root.append(h('p', { class: 'muted small' }, 'Worked out from the times in the stats file, not measured by radar. It is only as exact as those times, so do not read much into gaps under a tenth of a second.'));
   };
 
-  const setName = (id) => (/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(id) ? `${id} set` : id);
 
   // One line per kind of set, one mark per ball, on a shared scale of seconds.
   function strip(types, play) {

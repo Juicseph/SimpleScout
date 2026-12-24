@@ -88,6 +88,8 @@
     autoRotate: true,
   };
 
+  // How a set is said in a sentence or a table: "1 set", "Go set", but just "Pipe".
+  VB.setName = (id) => (/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(id) ? `${id} set` : id);
   VB.byId = (list, id) => list.find((x) => x.id === id) || null;
   VB.label = (list, id) => (VB.byId(list, id) || { label: id == null ? '' : String(id) }).label;
 })(typeof window !== 'undefined' ? window : globalThis);

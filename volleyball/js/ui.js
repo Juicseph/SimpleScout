@@ -102,7 +102,12 @@
   const confirm = (title, text, label, run) => modal(title, h('p', {}, text), [{ label: 'Cancel', run() {} }, { label, kind: 'primary', run }]);
 
   // An open dialog covers everything outside it, so menus and messages go inside the front one.
-  const front = () => [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  // What is on top: the last dialog, or inside it whatever fills the screen.
+  const front = () => {
+    const top = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+    const full = document.fullscreenElement;
+    return full && full !== top && top.contains(full) ? full : top;
+  };
   let toastBox;
   let said = 0;
   // A message made just before its dialog closed, or before the page changed, moves on with the coach.
@@ -125,7 +130,9 @@
     front().append(box);
     const r = anchor.getBoundingClientRect();
     const w = box.getBoundingClientRect();
-    box.style.top = Math.min(r.bottom + 4, innerHeight - w.height - 8) + 'px';
+    // Below its button, or above when there is no room, as for the buttons under a film.
+    const low = r.bottom + 4 + w.height > innerHeight - 8;
+    box.style.top = (low && r.top - w.height - 4 >= 8 ? r.top - w.height - 4 : Math.max(8, Math.min(r.bottom + 4, innerHeight - w.height - 8))) + 'px';
     box.style.left = Math.max(8, Math.min(r.left, innerWidth - w.width - 8, r.right - (r.left > innerWidth / 2 ? w.width : 0))) + 'px';
     const away = (e) => { if (!box.contains(e.target)) close(); };
     const esc = (e) => {

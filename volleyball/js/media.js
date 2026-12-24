@@ -76,6 +76,17 @@
       return true;
     } catch (e) { return false; } // pick it by hand
   }
+  // Films for a match: the ones a stats file is waiting for first, then new ones. The same file is never added twice.
+  async function addTo(match, got) {
+    for (const g of got) {
+      const waiting = match.videos.find((v) => v.pending);
+      const known = !waiting && match.videos.find((v) => v.name === g.file.name && v.size === g.file.size);
+      const v = waiting || known || toVideo(g);
+      if (waiting) { Object.assign(v, { name: g.file.name, size: g.file.size }); delete v.pending; } else if (!known) match.videos.push(v);
+      await attach(v.id, g);
+    }
+    await VB.store.put('matches', match);
+  }
   // One film on its own, like a second angle. The caller saves the new name.
   async function again(video) {
     if (await allowed(video)) return true;
@@ -103,5 +114,5 @@
     return hit;
   }
 
-  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, file, reopen, again, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
+  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, file, addTo, reopen, again, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
 })();

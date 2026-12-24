@@ -24,7 +24,8 @@
     picked = picked.filter((n) => nums.includes(n));
     const play = (rs, t) => VB.watch(rs, `${team.name}: ${t}`);
     const names = (ns) => ns.map((n) => '#' + n).join(' and ');
-    const singles = nums.map((n) => VB.onoff.split(points, [n], ctx));
+    const label = (x) => (x.nums.length > 1 ? names(x.nums) : VB.app.who(x.nums[0]));
+    const singles = VB.onoff.merged(nums.map((n) => VB.onoff.split(points, [n], ctx)));
     const enough = (x) => x.gap && x.on.rows.length >= cfg.minN && x.off.rows.length >= cfg.minN;
     const tone = (g, x) => (x && !enough(x) ? '' : VB.tone.grade(g.z));
     const rate = (p) => (p.n ? S.pct(p.k / p.n) : '–');
@@ -54,14 +55,13 @@
         x.off.rows.length < cfg.minN ? 'Always on' : few ? '–' : { text: gapText(x.gap.d), tone: tone(x.gap) }, x.fair.n >= 20 ? { text: gapText(x.fair.d), tone: VB.tone.grade(x.fair.z) } : '–'] };
     };
     const COLS = ['Rallies on', 'Side-out on', 'off', 'Serving on', 'off', 'Gap', 'Same rotation'];
-    const key = () => VB.views.toneKey('without them');
-    root.append(h('section', {}, h('h2', {}, 'Player by player'), VB.views.sheet('Player', COLS, singles.map((x) => row(x, VB.app.who(x.nums[0]))), play, cfg.minN, 'oo'), key(),
+    root.append(h('section', {}, h('h2', {}, 'Player by player'), VB.views.sheet('Player', COLS, singles.map((x) => ({ ...row(x, label(x)), hint: x.nums.length > 1 ? 'always on together' : null })), play, cfg.minN, 'oo'), VB.views.toneKey('without them'),
       h('p', { class: 'muted small' }, `The gap is points won in 100 rallies, serving and receiving counted alike. “Same rotation” compares only rallies where the player was on and off in one rotation, which is the fairer number: some rotations are stronger whoever plays.${libero ? ' The file does not list the libero in the six, so a middle counts as off in the back row unless serving, and the libero cannot be judged.' : ''}`)));
     const least = Math.max(20, cfg.minN);
-    const pairs = VB.onoff.pairs(points, ctx, least).filter((x) => x.fair.n >= 20);
+    const pairs = VB.onoff.merged(VB.onoff.pairs(points, ctx, least).filter((x) => x.fair.n >= 20), singles);
     if (pairs.length) {
       const top = pairs.length > 10 ? [...pairs.slice(0, 5), ...pairs.slice(-5)] : pairs;
-      root.append(h('section', {}, h('h2', {}, pairs.length > 10 ? 'Pairs: the five best and five worst gaps' : 'Pairs'), VB.views.sheet('Together', COLS, top.map((x) => row(x, names(x.nums))), play, cfg.minN, 'oo'), key()));
+      root.append(h('section', {}, h('h2', {}, pairs.length > 10 ? 'Pairs: the five best and five worst gaps' : 'Pairs'), VB.views.sheet('Together', COLS, top.map((x) => row(x, names(x.nums))), play, cfg.minN, 'oo')));
     }
     const ms = got.matches.length;
     root.append(h('p', { class: 'muted small' }, ms < 4 ? `This is ${ms === 1 ? 'one match' : `${ms} matches`}. Most of these gaps would move a lot with more film, so treat them as questions to look into, not answers.` : 'Gaps with no color are too small to tell from luck.'));

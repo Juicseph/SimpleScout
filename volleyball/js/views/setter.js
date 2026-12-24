@@ -4,7 +4,11 @@
   const { h, s, ui, store, court } = VB;
   const S = VB.stats;
   let by = 'num';
-  let only = ''; // one setter's sets
+
+  /* One menu entry, four screens. Picking a setter on one keeps them on the others. */
+  VB.views.oneSetter = '';
+  const TABS = [['who', '#/setter', 'Who gets it'], ['forecast', '#/setter/forecast', 'Forecast'], ['accuracy', '#/setter/accuracy', 'Accuracy'], ['tempo', '#/tempo', 'Speed']];
+  VB.views.setterTabs = (on) => h('nav', { class: 'tabs', 'aria-label': 'Setter reports' }, TABS.map(([id, href, label]) => h('a', { href, class: id === on ? 'on' : '', 'aria-current': id === on ? 'page' : null }, label)));
 
   VB.views.setterRows = (rows) => [
     ['', [['All sets', rows]]],
@@ -75,20 +79,26 @@
           T.by === 'set' ? ' All of this is one match, so it says how they set that day.' : ''))));
   }
 
-  VB.views.setter = function setter(root) {
+  VB.views.setter = function setter(root, [tab]) {
+    if (!['forecast', 'accuracy'].includes(tab)) tab = 'who';
     const cfg = store.settings();
     const all = VB.app.rows();
     const team = VB.app.team();
     // A setter's own attack is not a set to anyone, so it is left out of the shares.
     const sets = all.filter((r) => r.type !== 'Dump');
     const { main, others } = S.setters(sets, cfg.minN);
-    if (!main.some((m) => m.id === only)) only = '';
-    root.append(VB.app.scopeHead('Setter', main.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...main.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], only, (v) => { only = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null));
+    const only = main.some((m) => m.id === VB.views.oneSetter) ? VB.views.oneSetter : '';
+    root.append(VB.app.scopeHead('Setter', main.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...main.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], only, (v) => { VB.views.oneSetter = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null), VB.views.setterTabs(tab));
     if (!all.length) return root.append(VB.app.noData());
     const rows = only ? sets.filter((r) => r.setNo === only) : sets;
     const dumps = only ? 0 : all.length - rows.length;
     const subject = only ? VB.app.who(only) : team.name;
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
+    if (tab === 'forecast') return void root.append(forecast(rows, subject, play));
+    if (tab === 'accuracy') {
+      return void root.append(VB.views.setAccuracy(rows, play, cfg.minN) || h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets to judge yet'),
+        h('p', {}, `This needs ${VB.placement.LEAST} sets of one kind by one setter, off 2 and 3 passes, with the contact point and the setter’s number tagged.`)));
+    }
 
     const lanes = VB.LANES.map((l) => ({ ...l, rows: rows.filter((r) => r.lane === l.id) }));
     const laned = lanes.reduce((n, l) => n + l.rows.length, 0) || 1;
@@ -99,7 +109,7 @@
     }));
 
     const keyOf = { num: (r) => r.num || null, type: (r) => r.type || null, lane: (r) => r.lane || null }[by];
-    const nameOf = { num: VB.app.who, type: (x) => x, lane: (x) => VB.label(VB.LANES, x) }[by];
+    const nameOf = { num: VB.app.who, type: VB.setName, lane: (x) => VB.label(VB.LANES, x) }[by];
     let cols = S.mix(rows, keyOf);
     if (by === 'lane') cols = VB.LANES.map((l) => cols.find((c) => c.id === l.id)).filter(Boolean);
     const extra = cols.length > 9 ? cols.splice(8) : [];
@@ -154,9 +164,9 @@
     const top6 = tells.filter((t) => !seen.has(t.condId) && seen.add(t.condId)).slice(0, 6);
 
     root.append(
-      h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${dumps} setter attacks are left out.` : ''} Click anything to watch it.`),
+      h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${ui.count(dumps, 'setter attack')} ${dumps > 1 ? 'are' : 'is'} left out.` : ''} Click anything to watch it.`),
       h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', {}, h('h2', {}, 'Goes back to the same attacker?'), h('div', { class: 'tells one' }, repeat.length ? repeat : h('p', { class: 'muted' }, 'Needs a few attacks in a row from one set.')))),
-      forecast(rows, subject, play), compare, VB.views.setAccuracy(rows, play, cfg.minN) || '',
+      compare,
       top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),

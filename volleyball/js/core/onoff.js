@@ -71,5 +71,22 @@
     return out.sort((a, b) => b.gap.d - a.gap.d);
   }
 
-  VB.onoff = { on, split, players, pairs, gap };
+  /*
+   * Two groups that were on for exactly the same rallies are one result, not two: they are merged and named together.
+   * `not` leaves out groups already shown somewhere else.
+   */
+  function merged(list, not = []) {
+    const key = (x) => x.on.rows.map((r) => r.id).join();
+    const done = new Set(not.map(key));
+    const out = new Map();
+    for (const x of list) {
+      const k = key(x);
+      if (done.has(k)) continue;
+      const had = out.get(k);
+      out.set(k, had ? { ...had, nums: [...new Set([...had.nums, ...x.nums])].sort((a, b) => a - b) } : x);
+    }
+    return [...out.values()];
+  }
+
+  VB.onoff = { merged, on, split, players, pairs, gap };
 })(typeof window !== 'undefined' ? window : globalThis);

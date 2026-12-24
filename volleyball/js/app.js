@@ -5,7 +5,7 @@
   // The menu: groups on the top line, the pages of the open group under it.
   const MENU = [
     ['Film', [['film', 'Matches'], ['rallies', 'Find rallies'], ['reels', 'Reels']]],
-    ['Offense', [['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['setter', 'Setter'], ['tempo', 'Set speed']]],
+    ['Offense', [['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['setter', 'Setter']]],
     ['Serve and defense', [['serve', 'Serve and pass'], ['defense', 'Block and dig']]],
     ['Team', [['rotations', 'Rotations'], ['oncourt', 'On court'], ['story', 'What decided it'], ['season', 'Season']]],
     ['Plan', [['matchup', 'Matchup'], ['receive', 'Serve receive'], ['playbook', 'Playbook'], ['cards', 'Wristbands'], ['report', 'Report']]],
@@ -102,7 +102,7 @@
       '-',
       { label: 'Settings', run: () => VB.views.settingsDialog() },
       { label: 'Back up everything', run: () => { ui.download(`side-out-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup())); ui.toast('Backup saved to your downloads. Video files are not inside it.'); } },
-      { label: 'Import a stats file, match or backup', run: importFile },
+      { label: 'Open a backup or a shared match', run: importFile },
       '-',
       store.data.matches.has(VB.SAMPLE.matches[0].id) || store.data.matches.has(VB.SAMPLE.matches[1].id)
         ? { label: 'Remove sample data', run: () => ui.confirm('Remove the sample data?', 'Its two matches and tags go away. Anything you added stays. You can bring the sample back from this menu.', 'Remove sample', async () => { await store.removeSample(); go('#/film'); }) }
@@ -161,7 +161,7 @@
     const main = h('main', { class: 'page ' + page });
     if (REPORTS.includes(page) && team()) wear(main, team());
     const inRoom = page === 'room';
-    const at = page === 'statcheck' ? 'film' : page; // a screen of the matches page
+    const at = { statcheck: 'film', tempo: 'setter' }[page] || page; // screens of another page
     const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === at)) || [];
     if (group) been.set(group, at);
     const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
@@ -173,7 +173,7 @@
     document.body.replaceChildren(...[bar, sub, warn, main].filter(Boolean));
     ui.keepToast();
     for (const el of document.querySelectorAll('nav .on')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // on a phone the menus scroll
-    document.title = `${(NAV.find(([id]) => id === page) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
+    document.title = `${(NAV.find(([id]) => id === (page === 'tempo' ? 'setter' : page)) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
     leave = VB.views[page](main, args) || null;
     if (typeof leave !== 'function') leave = null;
   }

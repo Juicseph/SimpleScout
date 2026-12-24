@@ -8,41 +8,19 @@
     const matches = store.matchesOf(ws.id);
     const add = async (got) => matchDialog(null, (m) => VB.app.go(`#/room/${m.id}`), got);
 
-    root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Film'), h('span', { class: 'grow' }),
-      VB.folder.button(), h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'),
-      h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, ui.icon('plus', 16), 'New match')), VB.folder.banner());
+    // Every way to bring a match in, behind one button.
+    const addButton = () => h('button', { type: 'button', class: 'btn primary', 'aria-haspopup': 'menu', onclick: async (e) => {
+      const at = e.currentTarget;
+      const folder = await VB.folder.items();
+      ui.menu(at, [{ label: 'Import a stats file (.dvw or .xml)', run: () => VB.views.pickStats() }, { label: 'Tag film yourself', run: () => add() }, '-', ...folder]);
+    } }, ui.icon('plus', 16), 'Add match');
+    root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Matches'), h('span', { class: 'grow' }), matches.length ? addButton() : null), VB.folder.banner());
 
     if (!matches.length) {
-      root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No film for ${ws.name} yet`),
-        h('p', {}, 'Add a full match or a batch of clips and tag it, or import a .dvw or .xml stats file. Drop files anywhere on this page, or pick one folder for all of them.'),
-        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => add() }, 'New match'), h('button', { type: 'button', class: 'btn', onclick: () => VB.views.pickStats() }, 'Import stats file'))));
-    } else {
-      root.append(h('div', { class: 'matches' }, matches.map((m) => {
-        const atts = store.attacksOf(m.id);
-        const n = (t) => atts.filter((a) => a.team === t).length;
-        const [A, B] = [store.data.teams.get(m.teamA), store.data.teams.get(m.teamB)];
-        const odd = VB.views.toCheck(m).length;
-        const card = h('article', { class: 'match' },
-          h('a', { class: 'match-main', href: `#/room/${m.id}` },
-            h('h2', {}, m.title),
-            h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), m.videos.some((v) => v.pending) ? 'Video not added yet' : ui.count(m.videos.length, 'video'), m.camera === 'side' ? 'Side camera' : 'End line camera'].join(' · '))),
-          h('div', { class: 'match-n' }, ...[['A', A], ['B', B]].map(([t, team]) => h('div', {}, h('strong', {}, String(n(t))), h('span', {}, `${team.name} attacks`)))),
-          h('div', { class: 'match-act' },
-            store.ralliesOf(m.id) ? h('button', { type: 'button', class: 'btn', onclick: () => VB.views.ralliesOnly(m) }, ui.icon('play', 13), 'Rallies only') : null,
-            VB.replay.has(m) ? VB.replay.button(() => VB.replay.open(m)) : null,
-            odd ? h('a', { class: 'btn', href: `#/statcheck/${m.id}`, title: 'Touches in the stats file that cannot be right' }, 'Check stats', h('b', { class: 'badge' }, String(odd))) : null,
-            h('a', { class: 'btn', href: `#/room/${m.id}` }, atts.length ? 'Open film' : 'Start tagging'),
-            h('button', { type: 'button', class: 'btn icon-only', 'aria-label': `More for ${m.title}`, onclick: (e) => ui.menu(e.currentTarget, [
-              { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
-              VB.views.canCheck(m) ? { label: 'Check the stats file', run: () => VB.app.go(`#/statcheck/${m.id}`) } : null,
-              m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Import this match again with its .dvw. Runs you traced and attacks you tagged yourself are kept.'), [{ label: 'Import stats file', kind: 'primary', run: () => VB.views.pickStats() }]) } : null,
-              { label: 'Export this match', run: () => ui.download(`${m.title}.sideout.json`, JSON.stringify(store.backup(m.id))) },
-              '-',
-              { label: 'Delete match', run: () => ui.confirm(`Delete ${m.title}?`, `This removes ${atts.length} tagged attacks from the app. The video file on your computer is not touched. This cannot be undone.`, 'Delete match', async () => { await store.deleteMatch(m.id); VB.app.render(); }) },
-            ]) }, ui.icon('more'))));
-        return card;
-      })));
-    }
+      root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No matches for ${ws.name} yet`),
+        h('p', {}, 'Import a .dvw or .xml stats file, or add film and tag it yourself. You can also drop files anywhere on this page, or keep every match in one folder.'),
+        h('div', { class: 'row' }, addButton())));
+    } else root.append(h('div', { class: 'matches' }, matches.map(row)));
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); root.classList.add('dropping'); } });
     root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('dropping'); });
     root.addEventListener('drop', async (e) => { e.preventDefault(); root.classList.remove('dropping');
@@ -55,6 +33,44 @@
       else if (film.length) add(film);
     });
   };
+
+  /* One match: who, when and how it went, then the two things to do with it. Everything else is in its menu. */
+  function row(m) {
+    const atts = store.attacksOf(m.id);
+    const [A, B] = [store.data.teams.get(m.teamA), store.data.teams.get(m.teamB)];
+    const tagged = [A, B].filter((t, i) => atts.some((a) => a.team === 'AB'[i]));
+    const sets = VB.points.sets(store.ralliesOf(m.id), m.bestOf);
+    const done = sets.filter((x) => x.over);
+    const odd = VB.views.toCheck(m).length;
+    const bare = !m.videos.length || m.videos.every((v) => v.pending);
+    const film = `#/room/${m.id}`;
+    const addVideo = async () => {
+      const got = await VB.media.pick();
+      if (got.length) { await VB.media.addTo(m, got); VB.app.go(film); }
+    };
+    const kit = (t, team) => h('i', { style: { background: (VB.replay.has(m) ? VB.replay.colorsOf(m, t) : team.colors || {}).main || 'var(--line)' } });
+    return h('article', { class: 'match' },
+      h('span', { class: 'match-kits', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
+      h('a', { class: 'match-main', href: film }, h('h2', {}, m.title),
+        h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+          !atts.length ? 'Nothing tagged yet' : tagged.length === 1 ? `${ui.count(atts.length, `${tagged[0].name} attack`)}` : ui.count(atts.length, 'attack')].join(' · '))),
+      sets.length ? h('div', { class: 'match-sets', 'aria-label': `Sets, ${A.name} first` },
+        done.length ? h('strong', {}, `${done.filter((x) => x.a > x.b).length}–${done.filter((x) => x.b > x.a).length}`) : null,
+        h('ol', {}, sets.map((x) => h('li', { class: x.over ? '' : 'open', title: x.over ? null : 'Not finished in this film' }, `${x.a}–${x.b}`)))) : null,
+      h('div', { class: 'match-act' },
+        VB.replay.has(m) ? VB.replay.button(() => VB.replay.open(m)) : null,
+        bare && atts.length ? h('button', { type: 'button', class: 'btn primary', onclick: addVideo }, 'Add video') : h('a', { class: 'btn primary', href: film }, atts.length ? 'Open film' : 'Start tagging'),
+        h('button', { type: 'button', class: 'btn icon-only', 'aria-haspopup': 'menu', 'aria-label': `More for ${m.title}${odd ? `, ${ui.count(odd, 'touch', 'touches')} to check` : ''}`, title: odd ? `${ui.count(odd, 'touch', 'touches')} in the stats file to check` : null, onclick: (e) => ui.menu(e.currentTarget, [
+          store.ralliesOf(m.id) ? { label: 'Rallies only', run: () => VB.views.ralliesOnly(m) } : null,
+          VB.views.canCheck(m) ? { label: odd ? ['Check stats', h('b', { class: 'badge' }, String(odd))] : 'Check stats', run: () => VB.app.go(`#/statcheck/${m.id}`) } : null,
+          bare && atts.length ? { label: 'Open without film', run: () => VB.app.go(film) } : null,
+          m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Import this match again with its .dvw. Runs you traced and attacks you tagged yourself are kept.'), [{ label: 'Import stats file', kind: 'primary', run: () => VB.views.pickStats() }]) } : null,
+          { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
+          { label: 'Export this match', run: () => ui.download(`${m.title}.sideout.json`, JSON.stringify(store.backup(m.id))) },
+          '-',
+          { label: 'Delete match', run: () => ui.confirm(`Delete ${m.title}?`, `This removes ${atts.length} tagged attacks from the app. The video file on your computer is not touched. This cannot be undone.`, 'Delete match', async () => { await store.deleteMatch(m.id); VB.app.render(); }) },
+        ]) }, ui.icon('more'), odd ? h('b', { class: 'badge', 'aria-hidden': 'true' }, String(odd)) : null)));
+  }
 
   function field(label, control, hint) {
     return h('label', { class: 'form-row' }, h('span', {}, label), control, hint ? h('small', {}, hint) : null);

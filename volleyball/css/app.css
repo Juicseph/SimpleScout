@@ -88,6 +88,11 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 .page h2 { font-size: 20px; margin-bottom: 8px; }
 .page section { margin-top: 30px; }
 .lede { color: var(--soft); margin-bottom: 14px; }
+.tabs { display: flex; gap: 22px; margin: 0 0 18px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tabs a { flex: none; padding: 8px 0 9px; font-weight: 600; color: var(--soft); text-decoration: none; }
+.tabs a:hover { color: var(--ink); }
+.tabs a.on { color: var(--ink); box-shadow: inset 0 -3px var(--accent); }
+table.season.solo { max-width: 460px; }
 .sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .sec-head h2, .sec-head h3 { margin: 0 auto 0 0; }
 .page section h3 { font-size: 19px; }
@@ -101,14 +106,19 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 
 /* Film list */
 .matches { border-top: 1px solid var(--line); }
-.match { display: flex; align-items: center; gap: 28px; padding: 16px 4px; border-bottom: 1px solid var(--line); }
+.match { display: flex; align-items: center; gap: 14px 24px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
+.match-kits { flex: none; display: grid; grid-template-rows: 1fr 1fr; width: 6px; height: 44px; margin-right: -10px; border-radius: 3px; overflow: hidden; }
 .match-main { flex: 1; min-width: 0; text-decoration: none; }
-.match-main h2 { font-size: 22px; margin-bottom: 3px; }
+.match-main h2 { font-size: 22px; margin-bottom: 2px; }
 .match-main:hover h2 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .match-main p { color: var(--soft); }
-.match-n { display: flex; gap: 26px; }
-.match-n strong { display: block; font: 800 24px/1.1 var(--head); }
-.match-n span { font-size: 12.5px; color: var(--soft); }
+.match-sets { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+.match-sets strong { font: 800 26px/1 var(--head); }
+.match-sets ol { display: flex; flex-wrap: wrap; gap: 3px 11px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--soft); }
+.match-sets .open { font-style: italic; }
+.match-act .icon-only { position: relative; }
+.match-act .icon-only .badge { position: absolute; top: -7px; right: -7px; margin: 0; }
+.menu .badge { margin-left: 8px; }
 .match-act { display: flex; flex-wrap: wrap; gap: 6px; }
 .page.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; }
 
@@ -116,6 +126,7 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 .kpis { display: grid; grid-template-columns: repeat(8, 1fr); border-block: 1px solid var(--line); }
 .split-main .kpis { grid-template-columns: repeat(4, 1fr); }
 .kpis.n5 { grid-template-columns: repeat(5, 1fr); }
+.kpis.n4 { grid-template-columns: repeat(4, 1fr); }
 .split-main .kpi:nth-child(5) { border-left: 0; }
 .split-main .kpi:nth-child(n+5) { border-top: 1px solid var(--line); }
 .kpi { padding: 13px 8px 12px 14px; display: flex; flex-direction: column; }
@@ -317,7 +328,10 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .ticks i.b { background: #f2b39b; }
 .ticks i.ink { width: 7px; height: 7px; margin-left: -3px; border-radius: 50%; background: #ffd23f; }
 .time { font-size: 12.5px; color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; margin-right: 4px; }
-.speeds button { padding: 5px 9px; }
+.speeds { flex: none; }
+.speeds button { padding: 5px 9px; text-overflow: clip; }
+.playbar .three { flex: none; gap: 5px; padding-inline: 9px; }
+.playbar .icon-only { flex: none; }
 .speeds button.on { background: var(--accent); color: var(--accent-ink); }
 
 /* Film room */
@@ -507,7 +521,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
   .split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .sidelist { position: static; }
   .match { flex-wrap: wrap; gap: 12px 24px; }
-  .match-main { flex-basis: 100%; }
+  .match-main { flex-basis: calc(100% - 40px); }
   .page.room, .room { height: auto; display: block; }
   .dark-room { overflow: auto; }
   .room-main { display: block; }
@@ -520,7 +534,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 }
 @media (max-width: 700px) {
   .page { padding: 20px 16px 48px; }
-  .kpis, .kpis.n5, .split-main .kpis { grid-template-columns: repeat(2, 1fr); }
+  .kpis, .kpis.n4, .kpis.n5, .split-main .kpis { grid-template-columns: repeat(2, 1fr); }
   .kpis.n5 .kpi:nth-child(even) { border-left: 1px solid var(--line); }
   .kpis.n5 .kpi:nth-child(odd) { border-left: 0; }
   .sec-head .segmented { max-width: 100%; overflow-x: auto; }
@@ -1095,7 +1109,9 @@ b.good1, b.good2 { color: var(--good); } b.bad1, b.bad2 { color: var(--bad); }
 .rcv-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 
 /* A player bar with less room than its buttons need puts the position on a line of its own. */
-@container player (max-width: 800px) { .playbar { flex-wrap: wrap; } .playbar > select { max-width: 124px; } .scrubwrap { order: -1; flex-basis: 100%; } }
+@container player (max-width: 1080px) { .playbar { flex-wrap: wrap; } .scrubwrap { order: -1; flex-basis: calc(100% - 12px); } .time { margin: 0 auto 0 4px; } }
+@container player (max-width: 860px) { .playbar { gap: 4px; padding-inline: 10px; } .playbar > select { max-width: 122px; } .speeds button { padding-inline: 6px; } }
+@media (max-width: 760px) { .watch-head { flex-wrap: wrap; gap: 6px; } .watch-head h2 { min-width: 0; } .watch-head .grow { order: 1; } .watch-head [aria-label="Close"] { order: 2; } .watch-head > .btn:not([aria-label="Close"]) { order: 3; } }
 
 /* Stats file check */
 .badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: 700 12px/1 var(--body); font-variant-numeric: tabular-nums; }

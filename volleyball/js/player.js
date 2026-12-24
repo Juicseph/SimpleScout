@@ -7,7 +7,8 @@
 
   /*
    * opts: onprev, onnext (buttons), modes [{value,label}], scope 'file' | 'clip'
-   * (what the scrubber spans), bare (no stops at drawings), ontime(t), instead() (a second button for when there is no film).
+   * (what the scrubber spans), bare (no stops at drawings), ontime(t), instead() (a second button for when there is no film),
+   * three() (menu items for the 3D button, next to flying in from the film).
    */
   VB.players = new Set(); // those on screen, for the controller
   function Player(opts) {
@@ -40,7 +41,14 @@
     const speedBox = h('div', { class: 'segmented dark speeds', role: 'group', 'aria-label': 'Speed' });
     const modeSel = ui.select(opts.modes, mode, (v) => { mode = v; ended = false; modeSel.blur(); }, { class: 'dark', 'aria-label': 'When a clip ends' });
     const btn = (icon, label, fn) => h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': label, title: label, onclick: (e) => { fn(); if (e.detail) e.currentTarget.blur(); } }, ui.icon(icon));
-    const flyBtn = btn('cube', 'Fly into 3D from here', () => VB.replay.fly(api));
+    // Every way into 3D is behind this one button. Without film there is only one, and the button opens it.
+    const ways = () => [...(opts.three ? opts.three() : []), loaded ? { label: 'Fly from the film into 3D', run: () => VB.replay.fly(api) } : null].filter(Boolean);
+    const threeBtn = h('button', { type: 'button', class: 'btn dark three', 'aria-label': 'See it in 3D', title: 'See it in 3D', onclick: (e) => {
+      const list = ways();
+      if (e.detail) e.currentTarget.blur();
+      if (!list.length) return ui.toast('Open the film first.');
+      if (list.length === 1) list[0].run(); else ui.menu(e.currentTarget, list);
+    } }, ui.icon('cube', 16), '3D');
     const bar = h('div', { class: 'playbar' },
       btn('prev', 'Previous clip', () => opts.onprev()),
       btn('back1', 'Back one frame (,)', () => step(-1)),
@@ -50,7 +58,7 @@
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
       h('span', { class: 'angle-slot' }), h('span', { class: 'floor-slot' }),
       btn('pen', 'Draw on the film', () => drawHere()),
-      opts.bare ? null : flyBtn,
+      opts.bare ? null : threeBtn,
       btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || (screens.children.length > 1 ? el : stage)).requestFullscreen())));
 
     playBtn.addEventListener('click', (e) => { toggle(); if (e.detail) playBtn.blur(); });
@@ -190,7 +198,7 @@
     // Put a file in the player. Resolves true once it can be seeked.
     async function load(match, v) {
       current = { match, video: v };
-      flyBtn.hidden = !VB.replay.has(match);
+      threeBtn.hidden = !VB.replay.has(match);
       if (loaded === v.id) { cover.hidden = true; return true; }
       const mine = ++token;
       const src = await VB.media.source(v);
@@ -280,13 +288,13 @@
       scope: 'clip', onprev: () => go(i - 1), onnext: () => go(i + 1),
       modes: [{ value: 'next', label: 'Play through' }, { value: 'loop', label: 'Loop clip' }, { value: 'stop', label: 'Stop after clip' }],
       onink: () => paintInk(),
-      onangle: () => two.on && goTwo.click(),
+      onangle: () => two.on && beside(),
       onview: (v) => root.classList.toggle('wide', v === 'both'), // two pictures need the room
       floor: { spots: () => { const a = rows[i]; return a.touch ? [] : rows.filter((r) => !r.touch && r.m === a.m); }, from: () => rows[i].a.from, now: () => rows[i].a.id },
       instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
+      three: () => (VB.replay.ready(rows[i]) ? [{ label: 'Watch in 3D', run: in3d }, player.ready ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: beside } : null] : two.on ? [{ label: 'Film only', run: beside }] : []),
     });
     const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };
-    const go3d = VB.replay.button(in3d, 'btn dark');
     const intoReel = (rs) => async (id) => {
       const at = await VB.reels.add(rs, id, rs[0].m.wsId);
       ui.toast(`${rs.length > 1 ? `${rs.length} clips` : 'Clip'} added to ${VB.reels.get(at).name}`, { label: 'Open reel', run: () => { if (root.isConnected) close(); VB.app.go('#/reels/' + at); } });
@@ -306,7 +314,7 @@
     }
     const goLike = h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.views.findLike(r); } }, 'Find more like this');
     const two = VB.beside(player);
-    const goTwo = h('button', { type: 'button', class: 'btn dark', 'aria-pressed': 'false', onclick: (e) => { player.angle.show('first'); const on = two.toggle(); goTwo.setAttribute('aria-pressed', on); goTwo.textContent = on ? 'Film only' : 'Film and 3D'; root.classList.toggle('wide', on); if (e.detail) goTwo.blur(); } }, 'Film and 3D');
+    const beside = () => { player.angle.show('first'); root.classList.toggle('wide', two.toggle()); };
 
     function show() {
       const r = rows[i];
@@ -315,14 +323,12 @@
       const a = r.a;
       goCompare.hidden = !VB.compare.can(r);
       goLike.hidden = !VB.views.canFind(r);
-      go3d.hidden = !VB.replay.ready(r);
-      goTwo.hidden = go3d.hidden && !two.on;
       if (r.point) return showPoint(r);
       if (r.touch) return showTouch(r);
       const ct = VB.court.make({ dir: geoDir(a), px: a.from === 'left' || a.from === 'right' ? 250 : 150, view: { y0: -9 }, label: 'Route for this clip' });
       VB.court.drawRoutes(ct, [r], { still: true, r: 4 });
       info.replaceChildren(ct.svg, h('dl', {},
-        ...[['Attacker', a.num ? `#${a.num} ${a.pos || ''}` : '–'], ['Set', a.type || '–'], ['Shot', VB.label(VB.SHOTS, a.shot) || '–'], ['Result', VB.label(VB.RESULTS, a.result) || '–'],
+        ...[['Attacker', a.num ? `#${a.num} ${a.pos || ''}` : '–'], ['Set', a.type ? VB.setName(a.type) : '–'], ['Shot', VB.label(VB.SHOTS, a.shot) || '–'], ['Result', VB.label(VB.RESULTS, a.result) || '–'],
           ['Score', `Set ${a.set}, ${r.own}–${r.opp}`], ['Rotation', a.rot || '–'], ['Phase', VB.label(VB.PHASES, r.phase) || '–'], ['Pass', a.pass == null ? '–' : a.pass],
           ['Setter', [a.setterNo ? '#' + a.setterNo : '', a.setter ? VB.label(VB.SETTER_ROWS, a.setter).toLowerCase() + ' row' : ''].filter(Boolean).join(', ') || '–']]
           .flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
@@ -358,7 +364,7 @@
 
     const root = h('dialog', { class: 'watch', 'aria-label': title },
       h('div', { class: 'watch-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${rows.length} clip${rows.length === 1 ? '' : 's'}`),
-        h('span', { class: 'grow' }), goLike, goReel, goCompare, goTwo, go3d,
+        h('span', { class: 'grow' }), goLike, goReel, goCompare,
         h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.touch ? r.a.attackId || '' : r.id}`); } }, 'Open in film room'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Close', onclick: () => close() }, ui.icon('x'))),
       h('div', { class: 'watch-body' }, player.el, h('div', { class: 'watch-side' }, info, list)));

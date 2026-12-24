@@ -91,9 +91,10 @@
       ui.tip(td, () => tipFor(t, x));
       return ui.clickable(td, `${label}, ${t.metric.label} ${t.metric.fmt(x.v)} against ${versus(d.m)}. Watch.`, () => play(x.rows, `${label}: ${t.metric.label.toLowerCase()}, ${versus(d.m)}`));
     };
-    const whole = (t, label) => ui.clickable(h('td', { class: 'own all' + (t.n < cfg.minN ? ' few' : '') }, t.metric.fmt(t.mean), h('small', {}, String(t.n))), `${label}, ${t.metric.label} ${t.metric.fmt(t.mean)} over all of them. Watch.`, () => play(t.rows, `${label}: ${t.metric.label.toLowerCase()}`));
-    const table = (first, lines) => h('div', { class: 'tablewrap' }, h('table', { class: 'plain season' },
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, first), h('th', { scope: 'col' }, 'All'), heads().map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, lines)));
+    // With one match the total is that match, and one column says it.
+    const whole = (t, label) => (data.length < 2 ? null : ui.clickable(h('td', { class: 'own all' + (t.n < cfg.minN ? ' few' : '') }, t.metric.fmt(t.mean), h('small', {}, String(t.n))), `${label}, ${t.metric.label} ${t.metric.fmt(t.mean)} over all of them. Watch.`, () => play(t.rows, `${label}: ${t.metric.label.toLowerCase()}`)));
+    const table = (first, lines) => h('div', { class: 'tablewrap' }, h('table', { class: `plain season${data.length < 2 ? ' solo' : ''}` },
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, first), data.length > 1 ? h('th', { scope: 'col' }, 'All') : null, heads().map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, lines)));
     root.append(h('section', {}, h('h2', {}, 'Every match'), table(name(), tracks.map((t) => h('tr', {}, h('th', { scope: 'row' }, t.metric.label), whole(t, name()), data.map((d) => cell(t, d, name()))))), many ? VB.views.toneKey('their own average') : ''));
 
     const forPlayers = Q.METRICS.filter((k) => k.player && data.some((d) => k.rows(d, null).length));

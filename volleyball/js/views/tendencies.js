@@ -17,13 +17,13 @@
     const rows = who ? all.filter((r) => r.num === who) : all;
     const title = who ? VB.app.who(who) : team.name;
     const play = (rs, t) => VB.watch(rs, `${title}: ${t}`);
-    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who);
+    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who, { setter: false, least: cfg.minN });
 
-    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN, who ? all.filter((r) => r.num !== who) : VB.app.against()), VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced in this film'));
+    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN, who ? all.filter((r) => r.num !== who) : VB.app.against(), true), VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced in this film'));
     if (tells.length) {
       root.append(h('section', {}, h('h2', {}, 'Strongest tells'),
         VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${t.who}: ${t.cond}, ${t.outcome}`), true),
-        h('p', { class: 'muted small' }, 'The most lopsided splits in your tags, against the rest of the same film. A lead to check on video, not proof.')));
+        h('p', { class: 'muted small' }, 'The most lopsided splits in your tags, against the rest of the same film. A lead to check on video, not proof.', who ? null : [' What the setter gives away is on the ', h('a', { href: '#/setter' }, 'Setter page'), '.'])));
     }
 
     function bar(rs, label) {
@@ -58,7 +58,6 @@
       const share = known.length ? front / known.length : 0.5;
       return share >= 0.8 ? 'setter front' : share <= 0.2 ? 'setter back' : null;
     };
-    const setBy = S.setters(rows, 5);
     // With two setters the setter is always back row, so the row says nothing about the rotation.
     const fiveOne = [1, 6, 5, 4, 3, 2].some((n) => rowIn(n) === 'setter front');
     const lines = (list, key) => list.map((x) => ({ label: x.label, hint: x.hint, rows: rows.filter((r) => key(r) === x.id) }));
@@ -70,7 +69,7 @@
         table('Rotation', lines([1, 6, 5, 4, 3, 2].map((n) => ({ id: n, label: 'Rotation ' + n, hint: fiveOne ? rowIn(n) : null })), (r) => r.rot)),
         table('First ball or transition', lines(VB.PHASES.map((p) => ({ id: p.id, label: p.label, hint: p.id === 'first' ? 'off serve receive' : 'everything after' })), (r) => r.phase)),
         table('Pass quality', lines(VB.PASSES.map((p) => ({ id: p.id, label: p.label + ' pass' })), (r) => r.pass)),
-        table('Set type', ranked((r) => r.type || null, (id) => id)),
+        table('Set type', ranked((r) => r.type || null, VB.setName)),
         who ? null : table('Attacker', ranked((r) => r.num || null, VB.app.who)),
         table('Score', [
           ...lines(S.STAGES, (r) => r.stage),
@@ -79,9 +78,7 @@
           { label: 'Within 2', rows: rows.filter((r) => Math.abs(r.margin) <= 2) },
           { label: 'Behind by 3+', rows: rows.filter((r) => r.margin <= -3) },
         ]),
-        table('Setter', [
-          ...(setBy.main.length > 1 ? [...setBy.main.map((m) => ({ label: VB.app.who(m.id), rows: m.rows })), { label: 'Anyone else', rows: setBy.others }] : []),
-          ...lines([{ id: 'F', label: 'Setter front row' }, { id: 'B', label: 'Setter back row' }], (r) => r.setter)]),
+        table('Setter in the rotation', lines([{ id: 'F', label: 'Setter front row' }, { id: 'B', label: 'Setter back row' }], (r) => r.setter)),
         table('Set of the match', lines([1, 2, 3, 4, 5].map((n) => ({ id: n, label: 'Set ' + n })), (r) => r.set)),
         table('Shot', ranked((r) => r.shot || null, (id) => VB.label(VB.SHOTS, id)), true)));
   };

@@ -139,7 +139,7 @@ async function lines(b, id) {
   }, id);
   await p.waitForFunction(() => { const v = document.querySelector('.room video'); return v && v.readyState > 1; });
   await p.waitForTimeout(300);
-  await p.locator('.playbar [aria-label^="Draw on the film: court"]').click();
+  await p.locator('.playbar [aria-label^="Court lines"]').click();
   await p.locator('.floor-panel button', { hasText: 'Set up court lines' }).click();
   for (const [label, q] of truth) {
     assert.match(await p.locator('.floor-say strong').textContent(), new RegExp(label));
@@ -389,7 +389,8 @@ async function fly(b, id, t) {
   await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
   await p.evaluate((x) => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = x; }, t);
   await p.waitForTimeout(300);
-  await p.locator('[aria-label="Fly into 3D from here"]').click();
+  await p.locator('.playbar .three').click();
+  await p.locator('.menu button', { hasText: 'Fly from the film' }).click();
   const f = await (await p.waitForSelector('.replay iframe')).contentFrame();
   await f.waitForFunction('window.READY', null, { timeout: 60000 });
   await f.waitForFunction(() => APP.shot() === 'free' && !APP.flight, null, { timeout: 30000 });

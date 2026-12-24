@@ -17,8 +17,8 @@
     eff: (rs, base) => VB.tone.mean(rs.map(worth), base.map(worth)),
   };
 
-  // base: the swings to compare with, such as the other side's.
-  VB.views.kpis = function kpis(rows, title, minN, base = []) {
+  // base: the swings to compare with, such as the other side's. short: without the tiles that repeat a table on the same page.
+  VB.views.kpis = function kpis(rows, title, minN, base = [], short = false) {
     const tone = VB.views.hitTone;
     const q = S.summary(rows);
     const off = rows.filter((r) => r.shotGroup === 'off');
@@ -37,7 +37,7 @@
       ['0–1 pass kill %', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, outSys, qo.ta, tone.kill(outSys, base.filter((r) => r.pass != null && r.pass < 2))],
       ['Tips and rolls', S.pct(shots.length ? off.length / shots.length : null), `${off.length} of ${shots.length}`, off, shots.length],
     ];
-    return VB.views.numbers(items, (rs, t) => VB.watch(rs, `${title}: ${t}`), minN, '');
+    return VB.views.numbers(short ? [...items.slice(0, 3), items[7]] : items, (rs, t) => VB.watch(rs, `${title}: ${t}`), minN, short ? 'n4' : '');
   };
 
   /*
@@ -69,17 +69,18 @@
       }), play, minN));
   }
 
-  const FILTERS = (cfg, setters, passers) => [
+  // Only what this hitter has swings for, and nothing where that leaves no choice.
+  const FILTERS = (cfg, setters, passers, swings) => [
     ['phase', 'Every phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), (r, v) => r.phase === v],
     passers ? ['passer', 'Whoever passed', [{ value: 'own', label: 'They passed' }, { value: 'mate', label: 'A teammate passed' }], (r, v) => r.passer === v] : null,
     setters.length > 1 ? ['setNo', 'Every setter', setters.map((n) => ({ value: n, label: `Set by ${VB.app.who(n)}` })), (r, v) => r.setNo === v] : null,
-    ['type', 'Every set', cfg.setTypes.map((t) => ({ value: t.id, label: t.id })), (r, v) => r.type === v],
+    ['type', 'Every set', cfg.setTypes.map((t) => ({ value: t.id, label: VB.setName(t.id) })), (r, v) => r.type === v],
     ['pass', 'Every pass', VB.PASSES.map((p) => ({ value: String(p.id), label: p.id + ' pass' })), (r, v) => String(r.pass) === v],
     ['rot', 'Every rotation', [1, 6, 5, 4, 3, 2].map((n) => ({ value: String(n), label: 'Rotation ' + n })), (r, v) => String(r.rot) === v],
     ['stage', 'Whole set', S.STAGES.map((x) => ({ value: x.id, label: x.label + ' in set' })), (r, v) => r.stage === v],
-    ['shot', 'Every shot', VB.SHOTS.filter((x) => !x.fromFile).map((x) => ({ value: x.id, label: x.label })), (r, v) => r.shot === v],
+    ['shot', 'Every shot', VB.SHOTS.map((x) => ({ value: x.id, label: x.name || x.label })), (r, v) => r.shot === v],
     ['result', 'Every result', VB.RESULTS.map((x) => ({ value: x.id, label: x.label })), (r, v) => r.result === v],
-  ].filter(Boolean);
+  ].filter(Boolean).map(([k, label, opts, test]) => [k, label, opts.filter((o) => swings.some((r) => test(r, o.value))), test]).filter(([, , opts]) => opts.length > 1);
 
   VB.views.attackers = function attackers(root, [num]) {
     const cfg = store.settings();
@@ -122,10 +123,9 @@
 
     const body = h('div');
     main.append(body);
-    const defs = FILTERS(cfg, S.mix(all, (r) => r.setNo).map((m) => m.id), by1.size);
-    if (!by1.size) delete ui_.f.passer;
-    // A setter picked for another team does not carry over.
-    if (ui_.f.setNo && !all.some((r) => r.setNo === ui_.f.setNo)) delete ui_.f.setNo;
+    const defs = FILTERS(cfg, S.mix(all, (r) => r.setNo).map((m) => m.id), by1.size, by.get(num));
+    // A choice made for another hitter stays only if this one has it too.
+    for (const k of Object.keys(ui_.f)) if (!defs.some(([id, , opts]) => id === k && opts.some((o) => o.value === ui_.f[k]))) delete ui_.f[k];
     function paint() {
       const base = by.get(num);
       const rows = base.filter((r) => defs.every(([k, , , test]) => !ui_.f[k] || test(r, ui_.f[k])));
@@ -168,7 +168,7 @@
           active ? null : VB.views.approachTiming({ rows, title, play, again: paint }),
           whoPassed({ rows, title, play, minN: cfg.minN, passes: active ? 0 : T.passes(VB.app.touches().all).filter((r) => r.teamId === team.id && r.num === num).length }),
           tells.length ? h('section', {}, h('h3', {}, 'Strongest tells'), VB.views.tellList(tells, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : null,
-          h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, m.id, `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, m.id), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]
+          h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, VB.setName(m.id), `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, VB.setName(m.id)), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]
           : h('p', { class: 'blank-line' }, 'No attacks match these filters.'));
     }
     paint();

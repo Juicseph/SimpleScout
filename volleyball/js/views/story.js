@@ -42,8 +42,8 @@
     return svg;
   }
 
-  const list = (xs, play, withSet) => h('ol', { class: 'swings' }, xs.map((q) => h('li', {}, ui.clickable(h('div', { class: 'swing-row' },
-    h('b', { class: q.r.won ? 'good2' : 'bad2' }, pts(withSet ? q.weight : q.swing)), h('span', { class: 'sw-score' }, `${withSet ? `Set ${q.r.set}, ` : ''}${score(q.r)}`), h('span', {}, q.r.say), h('small', { class: 'muted' }, q.r.serving ? 'serving' : 'receiving')),
+  const list = (xs, play) => h('ol', { class: 'swings' }, xs.map((q) => h('li', {}, ui.clickable(h('div', { class: 'swing-row' },
+    h('b', { class: q.r.won ? 'good2' : 'bad2' }, pts(q.weight)), h('span', { class: 'sw-score' }, `Set ${q.r.set}, ${score(q.r)}`), h('span', {}, q.r.say), h('small', { class: 'muted' }, q.r.serving ? 'serving' : 'receiving')),
   `Set ${q.r.set}, ${score(q.r)}, ${q.r.say}. Watch.`, () => play([q.r], `set ${q.r.set}, ${score(q.r)}, ${q.r.say}`)))));
 
   VB.views.story = function story(root) {
@@ -64,10 +64,11 @@
 
     root.append(h('p', { class: 'lede' }, `${m.title}: sets ${won}–${lost}. Each line is ${team.name}'s chance of winning that set after every rally. Click any point to watch it.`),
       h('div', { class: 'maps story-sets' }, sets.map((x) => h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, `Set ${x.set}`), h('span', { class: x.won == null ? 'muted' : `res ${x.won ? 'won' : 'lost'}` }, `${x.won == null ? 'Unfinished' : x.won ? 'Won' : 'Lost'} ${x.own}–${x.opp}`)),
-        chart(x, team.name, play), list(x.top.slice(0, 3), play),
+        chart(x, team.name, play),
         x.turn && Math.abs(x.turn.by) >= 0.12 ? h('button', { type: 'button', class: 'linkbtn', onclick: () => play(x.turn.rows.map((q) => q.r), `the turn in set ${x.set}`) }, `The biggest turn: from ${score(x.turn.from.r)}, ${x.turn.rows.length} rallies took it from ${S.pct(x.turn.from.before)} to ${S.pct(x.turn.to.after)}`) : null))),
-      h('p', { class: 'muted small top-gap' }, `The numbers beside a rally are how many points of chance it moved. The line assumes ${team.name} keep winning ${S.pct(rates.receive)} of rallies receiving and ${S.pct(rates.serve)} serving, as they did here. Late, close rallies always count for more, whoever plays them.`),
-      h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'The rallies that moved the match'), h('button', { type: 'button', class: 'btn small', onclick: () => play(every.map((q) => q.r), 'the rallies that moved the match') }, ui.icon('play', 13), 'Watch all')), list(every, play, true)));
+      h('p', { class: 'muted small top-gap' }, `The dots are the rallies that moved each set most. The line assumes ${team.name} keep winning ${S.pct(rates.receive)} of rallies receiving and ${S.pct(rates.serve)} serving, as they did here. Late, close rallies always count for more, whoever plays them.`),
+      h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'The rallies that moved the match'), h('button', { type: 'button', class: 'btn small', onclick: () => play(every.map((q) => q.r), 'the rallies that moved the match') }, ui.icon('play', 13), 'Watch all')),
+        h('p', { class: 'muted small' }, `The number is how far each one moved ${team.name}'s chance of winning the match, in points out of 100.`), list(every, play)));
 
     /* ---- set to set ---- */
     if (sets.length > 1) {

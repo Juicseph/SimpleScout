@@ -35,6 +35,16 @@
     { id: 'lost-ace', label: 'Got aced', won: false }, { id: 'lost-error', label: 'Own error', won: false },
   ];
 
+  /* The score of each set, from the last rally written down in it. over: it reached a finish. */
+  function sets(pack, bestOf = 5) {
+    const last = new Map();
+    for (const R of (pack && pack.rallies) || []) if (R.won) last.set(R.set, R);
+    return [...last.values()].sort((p, q) => p.set - q.set).map((R) => {
+      const [a, b] = [R.a + (R.won === 'A' ? 1 : 0), R.b + (R.won === 'B' ? 1 : 0)];
+      return { set: R.set, a, b, over: Math.max(a, b) >= (R.set === bestOf ? 15 : 25) && Math.abs(a - b) >= 2 };
+    });
+  }
+
   /*
    * One row per rally for a team, from the touch rows of `VB.touches.list`. The clip viewer plays it
    * from the serve to the last touch. first: won with a kill on the first swing after the pass.
@@ -100,5 +110,5 @@
     return top ? { six: top[0].split(','), n: top[1], of: points.length, count: n.size } : null;
   }
 
-  VB.points = { named, ending, ENDS, list, summary, runs, lineup };
+  VB.points = { sets, named, ending, ENDS, list, summary, runs, lineup };
 })(typeof window !== 'undefined' ? window : globalThis);

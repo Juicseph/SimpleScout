@@ -340,7 +340,7 @@
 
     /* ---------- the switches ---------- */
     let panel = null;
-    const button = h('button', { type: 'button', class: 'btn dark icon-only floor-btn', 'aria-label': 'Draw on the film: court lines, set speed, ball arc', title: 'Lines, speed and arc on the film', 'aria-expanded': 'false', onclick: (e) => { if (e.detail) button.blur(); if (panel) closePanel(); else openPanel(); } }, ui.icon('layers'));
+    const button = h('button', { type: 'button', class: 'btn dark icon-only floor-btn', 'aria-label': 'Court lines, set speed and ball arc', title: 'Court lines, set speed and ball arc', 'aria-expanded': 'false', onclick: (e) => { if (e.detail) button.blur(); if (panel) closePanel(); else openPanel(); } }, ui.icon('layers'));
     let shown = '';
     function why(id) {
       if (!player.ready) return 'Open the film first.';

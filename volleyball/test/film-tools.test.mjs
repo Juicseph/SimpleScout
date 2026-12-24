@@ -50,6 +50,25 @@ test('a player is on the floor when the line-up says so, and a middle is not in 
   assert.equal(VB.onoff.split(list.slice(0, 6), ['6'], {}).gap, null);
 });
 
+test('players always on together are one row, and a pair already shown is not repeated', () => {
+  const x = (nums, ...ids) => ({ nums, on: { rows: ids.map((id) => ({ id })) } });
+  const singles = VB.onoff.merged([x(['1'], 'a', 'b'), x(['8'], 'b', 'c'), x(['21'], 'a', 'b')]);
+  assert.deepEqual(singles.map((q) => q.nums), [['1', '21'], ['8']]);
+  const pairs = VB.onoff.merged([x(['1', '21'], 'a', 'b'), x(['1', '8'], 'b'), x(['21', '8'], 'b')], singles);
+  assert.deepEqual(pairs.map((q) => q.nums), [['1', '8', '21']]);
+});
+
+test('set scores come from the last rally of each set, and an unfinished set says so', () => {
+  const r = (set, a, b, won) => ({ set, a, b, won, hits: [] });
+  assert.deepEqual(VB.points.sets({ rallies: [r(1, 0, 0, 'A'), r(1, 24, 22, 'A'), r(2, 24, 24, 'B'), r(3, 13, 14, 'B'), r(3, 13, 15, null)] }, 3), [
+    { set: 1, a: 25, b: 22, over: true }, { set: 2, a: 24, b: 25, over: false }, { set: 3, a: 13, b: 15, over: true }]);
+  assert.deepEqual(VB.points.sets(null), []);
+});
+
+test('sets are named one way everywhere', () => {
+  assert.deepEqual(['1', '31', 'Go', 'Pipe', 'Slide', 'Dump'].map(VB.setName), ['1 set', '31 set', 'Go set', 'Pipe', 'Slide', 'Dump']);
+});
+
 test('a server can miss more the more the serve earns', () => {
   const serve = (num, o) => ({ num, err: false, ace: false, pass: 2, won: false, ...o });
   const both = [...Array(60)].map((_, i) => serve('9', { pass: i % 4, won: i % 4 === 0 ? i % 8 !== 0 : i % 5 === 0 }));

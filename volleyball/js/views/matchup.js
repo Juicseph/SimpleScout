@@ -5,6 +5,7 @@
   const S = VB.stats;
   const T = VB.touches;
   const M = VB.matchup;
+  const { setName } = VB;
   const SPOTS = [[7.5, -6.4], [7.5, -1.6], [4.5, -1.6], [1.5, -1.6], [1.5, -6.4], [4.5, -6.4]]; // position 1 to 6
   const KEEP = 'matchup';
   let good = false; // plays off good passes only
@@ -75,9 +76,11 @@
 
     /* ---------- the choices ---------- */
     const net = (x) => S.mix(x.rows, (r) => r.num || null).map((m) => { const q = S.summary(m.rows); return { num: m.id, q, net: q.k - q.errs, rows: m.rows }; }).sort((a, b) => b.net - a.net);
-    const hits = (x) => { const on = net(x).filter((p) => x.on.includes(p.num)); return [...on, ...x.on.filter((n) => !on.some((p) => p.num === n) && x.posOf(n) !== 'S').map((num) => ({ num, q: null }))]; };
+    // Someone the film shows never attacking, or never up at the net, is not offered. A player with no film at all still is.
+    const unseen = (x, had) => { const rest = x.on.filter((n) => !had.some((p) => p.num === n)); const fresh = rest.filter((n) => !x.touches.some((r) => r.teamId === x.team.id && r.num === n)); return had.length ? fresh : rest; };
+    const hits = (x) => { const on = net(x).filter((p) => x.on.includes(p.num)); return [...on, ...unseen(x, on).filter((n) => x.posOf(n) !== 'S').map((num) => ({ num, q: null }))]; };
     const [theirHitters, ourHitters] = [hits(X), hits(U)];
-    const blocksOf = (x, other) => { const b = M.blockers(x.touches, x.team.id).filter((q) => x.on.includes(q.num)); return [...b, ...x.on.filter((n) => !b.some((q) => q.num === n)).map((num) => ({ num, faced: 0, stuffs: 0, touches: 0, rows: [], rate: 0 }))]; };
+    const blocksOf = (x, other) => { const b = M.blockers(x.touches, x.team.id).filter((q) => x.on.includes(q.num)); return [...b, ...unseen(x, b).map((num) => ({ num, faced: 0, stuffs: 0, touches: 0, rows: [], rate: 0 }))]; };
     const [ourBlock, theirBlock] = [blocksOf(U), blocksOf(X)];
     const inSix = (x, n) => x.on.includes(n);
     const sideOf = (x) => ({ by: x.line.by, posOf: x.posOf });
@@ -168,8 +171,6 @@
         h('p', { class: 'muted small' }, 'Their first attack after passing a serve, by hitter and set. “Face it in 3D” plays every time they ran it, over and over, through the eyes of the player defending middle back. Pick another player in the 3D view. It is a reconstruction from the stats, not video.')));
     }
   };
-
-  const setName = (t) => (/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(t) ? `${t} set` : t);
 
   function sixCourt(six, x, rot) {
     const ct = court.make({ px: 230, view: { x0: -0.4, x1: 9.4, y0: -9.2, y1: 0.3 }, label: `Rotation ${rot}: ${six.map((n, i) => `#${n} in ${i + 1}`).join(', ')}` });

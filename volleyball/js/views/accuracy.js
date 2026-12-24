@@ -5,8 +5,9 @@
   const S = VB.stats;
   let open = '';
 
-  const inches = (m) => (m == null ? '–' : `${Math.round(m * 39.37)} in`);
-  const setName = (g, all) => `${/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(g.type) ? `${g.type} set` : g.type}${g.code && all.filter((x) => x.type === g.type && x.setter === g.setter).length > 1 ? ` (${g.code})` : ''}`;
+  // The file puts each ball on a grid of spots, so a miss smaller than one spot is only known to be that small.
+  const inches = (m, spot) => (m == null ? '–' : Math.round(m * 39.37) < spot ? `under ${spot} in` : `${Math.round(m * 39.37)} in`);
+  const setName = (g, all) => `${VB.setName(g.type)}${g.code && all.filter((x) => x.type === g.type && x.setter === g.setter).length > 1 ? ` (${g.code})` : ''}`;
 
   /* rows: sets of one team. Each setter is measured against their own usual ball. */
   VB.views.setAccuracy = function setAccuracy(rows, play, minN) {
@@ -40,7 +41,7 @@
       VB.views.sheet(setters.size > 1 ? 'Setter and set' : 'Set', ['Sets', 'On target', 'Usual miss along the net', 'Off the net', 'Usual miss in time', 'Kill %, on target', 'Kill %, off target'], groups.map((g) => ({
         label: setters.size > 1 ? VB.app.who(g.setter) : setName(g, groups), hint: setters.size > 1 ? setName(g, groups) : null, n: g.balls.length, rows: g.balls,
         cells: [String(g.balls.length), { text: S.pct(g.near.length / g.balls.length), rows: g.near, say: 'on target', tone: VB.tone.rate(g.near.length, g.balls.length, near.length / balls.length) },
-          inches(g.typical.x), inches(g.typical.y), g.typical.sec == null ? '–' : `${g.typical.sec.toFixed(2)} s`, cell(g.near, g.off, 'on target'), cell(g.off, g.near, 'off target')],
+          inches(g.typical.x, 4), inches(g.typical.y, 9), g.typical.sec == null ? '–' : `${g.typical.sec.toFixed(2)} s`, cell(g.near, g.off, 'on target'), cell(g.off, g.near, 'off target')],
       })), play, minN), VB.views.toneKey('the average here, or for kill %, the other kind of ball'),
       h('div', { class: 'sec-head acc-head' }, h('h3', {}, 'Ball by ball'), ui.select(groups.map((g) => ({ value: g.key, label: name(g) })), now.key, (v) => { open = v; VB.app.render(); }, { 'aria-label': 'Set to show' })),
       h('div', { class: 'maps' },

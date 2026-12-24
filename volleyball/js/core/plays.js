@@ -152,7 +152,7 @@
   }
 
   const tempoOf = (r) => (/slide/i.test(r.type) ? 'N' : r.sec < 0.7 ? 'Q' : r.sec > 1.25 ? 'H' : 'T');
-  const setName = (id) => (/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(id) ? `${id} set` : id);
+  const { setName } = VB;
 
   /* Made-up rallies for the 3D view, one for each hitter getting the ball. them: the other side's six by position. */
   function rallies(play, them) {

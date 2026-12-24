@@ -20,10 +20,10 @@
 
     const words = { line: 'line', cross: 'cross', off: 'off-speed', tool: 'tool', hard: 'hard' };
     function facts(num, rows) {
-      const shots = S.mix(rows, (r) => r.shotGroup).slice(0, 3).map((m) => `${words[m.id]} ${m.n}`).join(', ');
-      const sets = S.mix(rows, (r) => r.type || null).slice(0, 3).map((m) => `${m.id} ${m.n}`).join(', ');
+      const shots = S.mix(rows, (r) => r.shotGroup).slice(0, 3).map((m) => `${words[m.id]} (${m.n})`).join(', ');
+      const sets = S.mix(rows, (r) => r.type || null).slice(0, 3).map((m) => `${VB.setName(m.id)} (${m.n})`).join(', ');
       const zones = S.mix(rows.filter((r) => typeof r.zone9 === 'number'), (r) => r.zone9);
-      const best = num && S.attackerTells(all, num, '').filter((t) => t.z >= 1.3 && t.family !== 'overall')[0];
+      const best = num && S.attackerTells(all, num, '').filter((t) => t.z >= 1.3 && t.family !== 'overall' && t.n >= cfg.minN)[0];
       return [['Sets', sets], ['Shots', shots], zones.length ? ['Lands', zones.slice(0, 2).map((m) => `zone ${m.id} (${m.n})`).join(', ')] : null,
         best ? ['Tell', `${best.cond} ${best.outcome}, ${best.k} of ${best.n}`] : null].filter((x) => x && x[1]);
     }
@@ -54,7 +54,7 @@
       ['3 pass', sets.filter((r) => r.pass === 3)], ['0–1 pass', sets.filter((r) => r.pass != null && r.pass < 2)], ['Late in sets', sets.filter((r) => r.stage === 'late')],
     ].filter(([, rs]) => rs.length);
     const laneBar = (rs) => h('span', { class: 'mix' }, VB.LANES.map((l) => { const n = rs.filter((r) => r.lane === l.id).length; return n ? h('i', { style: { flex: `${n} 0 0`, background: l.color }, title: `${l.label} ${S.pct(n / rs.length)}` }) : null; }));
-    const tells = S.teamTells(all, VB.app.who, 5);
+    const tells = S.teamTells(all, VB.app.who, { limit: 5, least: cfg.minN });
 
     const key = 'notes:' + team.id;
     const notes = h('div', { class: 'sheet-notes', contenteditable: 'plaintext-only', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Game plan notes', 'data-placeholder': 'Click to write the game plan: who to front, where to dig, who to serve.' });
@@ -76,8 +76,8 @@
       others.length ? h('p', { class: 'sheet-also' }, 'Also attacked: ' + others.map(([n, rs]) => `${VB.app.who(n)} (${rs.length})`).join(', ')) : null,
       h('div', { class: 'sheet-cols' },
         h('section', {}, h('h2', {}, 'Who gets the ball'), h('table', {}, h('thead', {}, h('tr', {}, ['', 'Sets', 'Where', 'Top targets', 'Top sets'].map((x) => h('th', { scope: 'col' }, x)))),
-          h('tbody', {}, lines.map(([label, rs]) => watchable(h('tr', { class: rs.length < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, label), h('td', {}, String(rs.length)), h('td', { class: 'sheet-lanes' }, laneBar(rs)), h('td', {}, top(rs, (r) => r.num || null, (n) => '#' + n)), h('td', {}, top(rs, (r) => r.type || null, (x) => x))), rs, label.toLowerCase()))))),
-        h('section', {}, h('h2', {}, 'Strongest tells'), h('ul', {}, tells.map((t) => watchable(h('li', {}, h('b', {}, t.who === 'Setter' ? t.cond[0].toUpperCase() + t.cond.slice(1) : `${t.who}${t.cond === 'overall' ? '' : ' ' + t.cond}`), ` ${t.outcome}, ${t.k} of ${t.n}`, t.n < cfg.minN ? h('em', { class: 'flag' }, 'small') : null), t.rows, t.cond)), tells.length ? null : h('li', {}, 'Nothing lopsided enough yet.')),
+          h('tbody', {}, lines.map(([label, rs]) => watchable(h('tr', { class: rs.length < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, label), h('td', {}, String(rs.length)), h('td', { class: 'sheet-lanes' }, laneBar(rs)), h('td', {}, top(rs, (r) => r.num || null, (n) => '#' + n)), h('td', {}, top(rs, (r) => r.type || null, VB.setName))), rs, label.toLowerCase()))))),
+        h('section', {}, h('h2', {}, 'Strongest tells'), h('ul', {}, tells.map((t) => watchable(h('li', {}, h('b', {}, t.who === 'Setter' ? t.cond[0].toUpperCase() + t.cond.slice(1) : `${t.who}${t.cond === 'overall' ? '' : ' ' + t.cond}`), ` ${t.outcome}, ${t.k} of ${t.n}`), t.rows, t.cond)), tells.length ? null : h('li', {}, 'Nothing lopsided enough yet.')),
           h('h2', {}, 'Game plan'), notes)),
       h('footer', {}, `${runs ? 'Maps show the approach (thin line), average run (thick) and ball' : 'Maps show the ball from contact to landing'}: orange dot kill, ring dug, cross error. Zones are the defense's. Rotation is the setter's zone. Efficiency is (kills − errors − blocked) / attempts. Faded or counted: under ${cfg.minN}. Blue: better than the teams they faced, or for a hitter, than the team. Red: worse. Where: `, VB.LANES.map((l) => h('span', { class: 'sheet-key' }, h('i', { style: { background: l.color } }), l.label.toLowerCase()))))));
   };

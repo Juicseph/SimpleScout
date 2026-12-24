@@ -48,7 +48,8 @@ async function rallies(b) {
   await p.waitForFunction(() => !document.querySelector('dialog.watch') && /Like/i.test(document.querySelector('main').innerText));
   ok(await p.locator('.found tbody tr').count() > 0, 'Find more like this opens the finder with the same kind of rally');
   await p.evaluate(() => { location.hash = '#/film'; });
-  await p.locator('.match').filter({ hasText: 'Ridgeline vs Copper' }).getByRole('button', { name: 'Rallies only' }).click();
+  await p.locator('.match').filter({ hasText: 'Ridgeline vs Copper' }).getByRole('button', { name: /^More/ }).click();
+  await p.locator('.menu button', { hasText: 'Rallies only' }).click();
   await p.waitForSelector('dialog.watch, .found');
   console.log('ok  Rallies only opens from a match');
   await p.close();
@@ -74,7 +75,7 @@ async function slow(b) {
 async function reports(b) {
   const p = await open(b, '#/story');
   eq(await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const list = VB.points.list(VB.app.touches().all, m.teamA); return list.length === VB.store.ralliesOf(m.id).rallies.length; }), true, 'every rally is in the match story');
-  for (const [hash, sel, what] of [['#/story', 'main svg', 'what decided it'], ['#/oncourt', 'main table tbody tr', 'on and off the court'], ['#/setter', 'main .acc-spread, main [class*="acc-"]', 'setter accuracy'], ['#/attackers/11', '.approach, main table', 'a hitter against the block']]) {
+  for (const [hash, sel, what] of [['#/story', 'main svg', 'what decided it'], ['#/oncourt', 'main table tbody tr', 'on and off the court'], ['#/setter/forecast', 'main .forecast', 'the setter forecast'], ['#/setter/accuracy', 'main .acc-spread, main [class*="acc-"]', 'setter accuracy'], ['#/attackers/11', '.approach, main table', 'a hitter against the block']]) {
     await p.evaluate((h) => { location.hash = h; }, hash);
     await p.waitForSelector(sel);
     ok(await p.locator(sel).count() > 0, `${what} is drawn`);
@@ -84,7 +85,7 @@ async function reports(b) {
   await p.waitForSelector('main [class*="risk-"]');
   console.log('ok  serve risk is drawn');
   const stray = [];
-  for (const hash of ['film', 'rallies', 'reels', 'attackers', 'attackers/11', 'tendencies', 'setter', 'tempo', 'serve', 'defense', 'rotations', 'oncourt', 'story', 'season', 'matchup', 'receive', 'playbook', 'report']) {
+  for (const hash of ['film', 'rallies', 'reels', 'attackers', 'attackers/11', 'tendencies', 'setter', 'setter/forecast', 'setter/accuracy', 'tempo', 'serve', 'defense', 'rotations', 'oncourt', 'story', 'season', 'matchup', 'receive', 'playbook', 'report']) {
     await p.evaluate((h) => { location.hash = '#/' + h; }, hash);
     await p.waitForTimeout(250);
     const got = await p.evaluate(() => (document.querySelector('main').innerText.match(/.{0,30}\b(null|undefined|NaN|Infinity)\b.{0,30}/) || [])[0]);
@@ -289,10 +290,32 @@ async function receive3d(b) {
   await p.close();
 }
 
+// The list of matches: scores, one main button, film added from the row, and one button for bringing matches in.
+async function matches(b) {
+  const p = await open(b, '#/film');
+  const row = p.locator('.match', { hasText: 'Foothill' });
+  eq([await row.locator('.match-sets strong').textContent(), await row.locator('.match-sets li').allTextContents()], ['1–1', ['19–25', '25–18']], 'a match shows its sets');
+  eq(await p.locator('.match-act > .btn').allTextContents(), ['Watch in 3D', 'Open film', '6', 'Watch in 3D', 'Open film', ''], 'two buttons and a menu, with what there is to check on it');
+  await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
+  await p.waitForSelector('.menu');
+  eq(await p.locator('.menu button').allTextContents(), ['Import a stats file (.dvw or .xml)', 'Tag film yourself', 'Use a folder for all matches'], 'one button brings matches in, three ways');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => { VB.store.data.matches.get('sample-m2').videos = [{ id: 'waiting', name: 'Match video', pending: true }]; VB.app.render(); });
+  await row.getByRole('button', { name: /^More/ }).click();
+  eq((await p.locator('.menu button').allTextContents()).slice(0, 3), ['Rallies only', 'Check stats6', 'Open without film'], 'the rest is in the menu');
+  await p.keyboard.press('Escape');
+  const [pick] = await Promise.all([p.waitForEvent('filechooser'), row.getByRole('button', { name: 'Add video' }).click()]);
+  await pick.setFiles(path.join(SAMPLE, 'foothill-copper-valley.webm'));
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 0);
+  eq(await p.evaluate(() => VB.store.data.matches.get('sample-m2').videos.map((v) => [v.id, v.name, !!v.pending])), [['waiting', 'foothill-copper-valley.webm', false]], 'film added from the row takes the place the stats file kept for it');
+  await p.close();
+}
+
 // Slips in a stats file: asked about one at a time, answered on film, and followed by the reports.
 async function statcheck(b) {
   const p = await open(b, '#/film');
-  await p.locator('.match', { hasText: 'Foothill' }).getByRole('link', { name: 'Check stats' }).click();
+  await p.locator('.match', { hasText: 'Foothill' }).getByRole('button', { name: /^More.*, 6 touches to check$/ }).click();
+  await p.locator('.menu button', { hasText: 'Check stats' }).click();
   await p.waitForFunction(() => document.querySelector('.ck video')?.readyState > 1);
   const ask = () => p.locator('.ck-card h2').textContent();
   const next = async (go) => { const was = await p.locator('.ck-count').textContent(); await go(); await p.waitForFunction((x) => document.querySelector('.ck-count').textContent !== x, was); };
@@ -357,7 +380,8 @@ async function folder(b) {
   const one = fixture.dvw(VB, 'sample-m1', {});
   const two = fixture.dvw(VB, 'sample-m2', {}).split('900001').join('900002');
   await put([['2026-10-17_900001_MADE-UP.dvw', one], ['2026-10-17_900001_MADE-UP.xml', fixture.xml(VB, 'sample-m1', {})], ['Ridgeline Oct 17.webm', '', 'sample/ridgeline-copper-valley-sideline.webm'], ['Foothill/scout.dvw', two], ['notes.txt', 'x'], ['broken.dvw', 'x'], ['holiday.mp4', 'x']]);
-  await p.getByRole('button', { name: 'Match folder' }).click();
+  await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
+  await p.locator('.menu button', { hasText: 'Use a folder for all matches' }).click();
   await p.getByRole('button', { name: 'Choose the folder' }).click();
   await p.waitForSelector('.folder-item');
   const rows = await p.evaluate(() => [...document.querySelectorAll('.folder-item')].map((x) => [x.querySelector('strong').textContent, x.querySelector('select').selectedOptions[0].textContent, x.querySelector('small').textContent]));
@@ -607,7 +631,7 @@ async function pad3d(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d, cards };
+  const parts = { matches, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d, cards };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

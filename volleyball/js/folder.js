@@ -144,12 +144,10 @@
     tell();
   }
 
-  function button() {
-    return h('button', { type: 'button', class: 'btn', onclick: async (e) => {
-      const at = e.currentTarget;
-      if (!(await kept())) return intro();
-      ui.menu(at, [{ heading: state.name }, { label: 'Look for new files', run: again }, { label: 'Choose another folder', run: choose }, { label: 'Stop using this folder', run: forget }]);
-    } }, 'Match folder');
+  // Its part of the Add match menu.
+  async function items() {
+    if (!(await kept())) return [{ label: 'Use a folder for all matches', run: intro }];
+    return [{ heading: `Folder: ${state.name}` }, { label: 'Look for new files', run: again }, { label: 'Choose another folder', run: choose }, { label: 'Stop using this folder', run: forget }];
   }
   function intro() {
     ui.modal('One folder for your matches', h('div', { class: 'form' },
@@ -258,5 +256,5 @@
     await store.put('matches', match);
   }
 
-  VB.folder = { button, banner, look, use, choose, review, state };
+  VB.folder = { items, banner, look, use, choose, review, state };
 })();

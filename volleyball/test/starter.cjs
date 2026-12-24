@@ -42,7 +42,7 @@ async function fresh() {
   const { ctx, p } = await open('new');
   await see(p, copy);
   assert.deepEqual(await titles(p), ['Harbor vs Mesa']);
-  assert.match(await p.locator('.match-main p').textContent(), /Video not added yet/);
+  assert.equal(await p.locator('.match-act .btn.primary').textContent(), 'Add video');
   assert.equal(await p.locator('.match-act button', { hasText: 'Watch in 3D' }).count(), 1);
   assert.deepEqual(await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source); return VB.replay.pack(m).teams.A.colors; }), { main: '#112233', second: '#445566' });
   assert.equal(await p.evaluate(() => VB.app.ws().name + '/' + VB.app.team().name), 'Harbor/Harbor');

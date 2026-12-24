@@ -163,7 +163,7 @@
     const mine = rows.filter((r) => r.num === num);
     const types = [...groupBy(mine, (r) => r.type).keys()];
     const conds = [
-      ...types.map((t) => ({ id: 'type:' + t, family: 'type', label: 'on the ' + t, test: (r) => r.type === t })),
+      ...types.map((t) => ({ id: 'type:' + t, family: 'type', label: 'on the ' + VB.setName(t), test: (r) => r.type === t })),
       ...SITUATIONS,
     ];
     const inner = tellsFrom(mine, conds, [SHOT_OUTCOME]);
@@ -183,14 +183,18 @@
     return [...tellsFrom(rows, rest, [toWhom, toWhere]), ...tellsFrom(rows, byRot, [toWhere])].map((t) => ({ ...t, who: 'Setter' })).sort((p, q) => q.z - p.z);
   }
 
-  // Ranked list with near-duplicates removed: one per subject and situation family.
-  function teamTells(rows, nameOf, limit = 6) {
+  /*
+   * Ranked list with near-duplicates removed: one per subject and situation family. setter: with where the sets go too, a
+   * setter's own attacks left out as on the Setter page. least: the fewest balls a tell may rest on.
+   */
+  function teamTells(rows, nameOf, { limit = 6, setter = true, least = 0 } = {}) {
     const nums = [...groupBy(rows, (r) => r.num).keys()];
-    const all = [...setterTells(rows, nameOf), ...nums.flatMap((n) => attackerTells(rows, n, nameOf(n)))].sort((p, q) => q.z - p.z);
+    const all = [...(setter ? setterTells(rows.filter((r) => r.type !== 'Dump'), nameOf) : []), ...nums.flatMap((n) => attackerTells(rows, n, nameOf(n)))].sort((p, q) => q.z - p.z);
     const seen = new Map();
     const out = [];
     for (const t of all) {
       if (t.z < 1.3) break;
+      if (t.n < least) continue;
       const key = t.who + t.family;
       const who = seen.get(t.who) || 0;
       if (seen.has(key) || who >= 3) continue;

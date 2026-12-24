@@ -36,6 +36,8 @@ async function viewer(p) {
   await f.waitForFunction('window.READY', null, { timeout: 90000 });
   return f;
 }
+// The one 3D button under the film, and a choice in its menu.
+const in3d = async (p, what) => { await p.locator('.watch .playbar .three').click(); await p.locator('.menu button', { hasText: what }).click(); };
 const card = (p, name) => p.locator('.match', { hasText: name });
 const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + '.png') });
 
@@ -67,7 +69,7 @@ async function fromSample() {
   await p.evaluate(() => { location.hash = '#/attackers/7'; });
   await p.waitForSelector('.maps .route');
   const row = await p.evaluate(() => { const r = VB.app.rows().filter((x) => x.a.num === '7' && x.a.type === 'Go').sort(VB.stats.order); VB.watch(r, 'Go'); return { n: r.length, rally: r[0].a.rally, t: r[0].a.t }; });
-  await p.locator('.watch-head button', { hasText: 'Watch in 3D' }).click();
+  await in3d(p, 'Watch in 3D');
   f = await viewer(p);
   await f.evaluate(() => document.querySelector('#play.on')?.click());
   const r = sample[row.rally[0]];
@@ -98,7 +100,7 @@ async function beside() {
   await p.waitForFunction(() => { const v = document.querySelector('.watch video'); return v && v.readyState > 1; });
   await p.locator('.playbar select').selectOption('loop'); // stay on each clip until told
   await p.locator('.cliplist button').first().click();
-  await p.locator('.watch-head button', { hasText: 'Film and 3D' }).click();
+  await in3d(p, 'Film and 3D');
   await p.waitForSelector('.pane3d iframe');
   const f = await (await p.$('.pane3d iframe')).contentFrame();
   await f.waitForFunction('window.READY', null, { timeout: 60000 });
@@ -135,7 +137,7 @@ async function beside() {
   await p.waitForFunction((v) => document.querySelector('.watch video').paused !== v, was);
   await p.locator('.pane-bar button').first().click();
   assert.match(await p.locator('.pane-off').textContent(), /0\.1 s/);
-  await p.locator('.watch-head button', { hasText: 'Film only' }).click();
+  await in3d(p, 'Film only');
   assert.equal(await p.locator('.pane3d').count(), 0);
   ok('keys in the 3D pane work the film, the 3D can be nudged, and film only takes it away');
   await ctx.close();
@@ -233,7 +235,8 @@ async function reel() {
     const c = document.createElement('canvas');
     [c.width, c.height] = [32, 18];
     const g = c.getContext('2d');
-    const at = async (t) => { v.currentTime = t; await new Promise((r) => (v.onseeked = r)); g.drawImage(v, 0, 0, 32, 18); const d = g.getImageData(12, 5, 8, 6).data; return [0, 1, 2].map((q) => { let n = 0; for (let i = q; i < d.length; i += 4) n += d[i]; return Math.round(n / (d.length / 4)); }); };
+    // The seek can be done before the new picture is there, so wait for the picture itself.
+    const at = async (t) => { v.currentTime = t; await Promise.all([new Promise((r) => (v.onseeked = r)), new Promise((r) => v.requestVideoFrameCallback(r))]); g.drawImage(v, 0, 0, 32, 18); const d = g.getImageData(12, 5, 8, 6).data; return [0, 1, 2].map((q) => { let n = 0; for (let i = q; i < d.length; i += 4) n += d[i]; return Math.round(n / (d.length / 4)); }); };
     return { secs: v.duration, w: v.videoWidth, title: await at(0.5), film: await at(2.8), drawn: await at(3.25), three: await at(4.1), drawn3: await at(4.45) };
   });
   assert.equal(typeof got, 'object', String(got));
@@ -386,7 +389,8 @@ async function fromFiles() {
   const file = (x) => { const f = path.join(dir, `2026-10-17_900001_MADE-UP.${x}`); fs.writeFileSync(f, fixture[x](VB, 'sample-m1', {}), 'latin1'); return f; };
   const bring = async (files) => {
     await p.evaluate(() => { location.hash = '#/film'; });
-    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.page-head .btn', { hasText: 'Import stats file' }).click()]);
+    await p.locator('.btn', { hasText: 'Add match' }).click();
+    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.menu button', { hasText: 'Import a stats file' }).click()]);
     await c.setFiles(files);
     await p.waitForSelector('.dialog .btn.primary');
     if (/already/i.test(await p.locator('.dialog').textContent())) { await p.locator('.dialog-foot .primary').click(); await p.waitForSelector('.dialog .codes'); }

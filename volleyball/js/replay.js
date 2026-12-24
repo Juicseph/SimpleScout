@@ -23,7 +23,7 @@
     // Sets go by the coach's own names.
     for (const a of store.attacksOf(match.id)) {
       const hit = a.rally && out.rallies[a.rally[0]] && out.rallies[a.rally[0]].hits[a.rally[1]];
-      if (hit && hit.skill === 'A' && a.type && a.type !== 'Other') hit.label = /^(\d+|Go|X|D|Left|Right|Back 1)$/.test(a.type) ? `${a.type} set` : a.type;
+      if (hit && hit.skill === 'A' && a.type && a.type !== 'Other') hit.label = VB.setName(a.type);
     }
     return out;
   }

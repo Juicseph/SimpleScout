@@ -72,10 +72,10 @@
         h('section', {}, h('h2', {}, who ? 'By serve and target' : 'By server'), VB.views.sheet(who ? 'Serve' : 'Server', COLS, who ? S.mix(rows, (r) => r.type).map((m) => line(m.id, m.rows, rows)) : lines, play, cfg.minN))));
 
       const trouble = S.mix(live.filter((r) => r.zone && r.zone !== 'out' && r.zone !== 'net'), (r) => (who ? '' : r.num + '|') + r.zone)
-        .filter((m) => m.n >= 4).map((m) => ({ ...m, avg: T.passAvg(m.rows) })).sort((a, b) => a.avg - b.avg || b.n - a.n).slice(0, 8);
+        .filter((m) => m.n >= 4).map((m) => ({ ...m, avg: T.passAvg(m.rows) })).filter((m) => m.avg < T.passAvg(live)).sort((a, b) => a.avg - b.avg || b.n - a.n).slice(0, 8);
       const targets = S.mix(live, (r) => r.passer).map((m) => ({ ...line(`#${m.id}`, m.rows, rows), other: true })).sort((a, b) => b.n - a.n);
       root.append(h('div', { class: 'maps' },
-        h('section', {}, h('h2', {}, 'Serves that cause trouble'), trouble.length ? VB.views.sheet(who ? 'Target' : 'Server and target', ['Serves', 'Pass allowed', 'Poor passes'], trouble.map((m) => ({ label: who ? `To zone ${m.id}` : `${VB.app.who(m.id.split('|')[0])} to zone ${m.id.split('|')[1]}`, n: m.n, rows: m.rows, cells: [String(m.n), avgCell(m.rows, live, true), poorCell(m.rows, live, true)] })), play, cfg.minN) : h('p', { class: 'muted' }, 'Needs four or more serves to the same zone.')),
+        h('section', {}, h('h2', {}, 'Serves that cause trouble'), trouble.length ? VB.views.sheet(who ? 'Target' : 'Server and target', ['Serves', 'Pass allowed', 'Poor passes'], trouble.map((m) => ({ label: who ? `To zone ${m.id}` : `${VB.app.who(m.id.split('|')[0])} to zone ${m.id.split('|')[1]}`, n: m.n, rows: m.rows, cells: [String(m.n), avgCell(m.rows, live, true), poorCell(m.rows, live, true)] })), play, cfg.minN) : h('p', { class: 'muted' }, 'No target got four or more serves and passed them worse than their average.')),
         h('section', {}, h('h2', {}, 'Who they served'), VB.views.sheet('Passer', ['Serves', 'Pass allowed', 'Poor passes', 'Aces'], targets.map((l) => ({ ...l, cells: [String(l.rows.length), avgCell(l.rows, live, true), poorCell(l.rows, live, true), String(l.rows.filter((r) => r.ace).length)] })), play, cfg.minN))));
     }
 

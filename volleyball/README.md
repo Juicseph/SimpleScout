@@ -27,7 +27,7 @@ If your copy was made from one of your own matches, that match opens first. The 
 
 ## Tag a match
 
-Add your team from the top right menu (one entry each for the club and college teams keeps them apart). Then **New match**, name both teams, and pick a full match or a batch of clips.
+Add your team from the top right menu (one entry each for the club and college teams keeps them apart). Then press **Add match**, choose **Tag film yourself**, name both teams, and pick a full match or a batch of clips.
 
 Check the set, who serves first and both rotations, then play the film. At each contact:
 
@@ -57,13 +57,13 @@ The app turns the line-ups on side-outs and fills in the server and setter. A ma
 
 ## Import a match from a stats file
 
-The app reads DataVolley scout files (`.dvw`) and VolleyMetrics clip lists (`.xml`). On the **Film** page choose **Import stats file**, or drop the files on the page, with the video if you have it. Pick both files for the same match when you have them: the `.dvw` has the detail and the `.xml` has the sharper clip times.
+The app reads DataVolley scout files (`.dvw`) and VolleyMetrics clip lists (`.xml`). On the **Matches** page press **Add match** and choose **Import a stats file**, or drop the files on the page, with the video if you have it. Pick both files for the same match when you have them: the `.dvw` has the detail and the `.xml` has the sharper clip times.
 
 The import screen shows how each set code comes in (X5 as Go, V5 as 4, and so on) and how the six pass grades become 0 to 3. Change either one and the app remembers.
 
 **Line up the film.** The times in the file belong to the video it was coded from. If yours starts earlier or later, the clips will be off. A bar above the film asks you to check the first attack. If the picture is not at contact, move the video to that contact and press **Move all tags here**. Then check an attack late in the match. If the film was cut between sets, use **Move this and later**. The menu at the top right of the film room opens this bar again.
 
-**One folder:** press **Match folder** on the Film page and pick a folder. Put each match's film and stats files in it, loose or in folders of their own. The app looks each time you open it, works out which files belong together from their names, dates and teams, and offers what is new. You confirm every pair before anything comes in, and the files stay where they are. In Chrome and Edge it remembers the folder and may ask you to allow it. Safari and Firefox need the folder picked each time.
+**One folder:** press **Add match** and choose **Use a folder for all matches**, then pick a folder. Put each match's film and stats files in it, loose or in folders of their own. The app looks each time you open it, works out which files belong together from their names, dates and teams, and offers what is new. You confirm every pair before anything comes in, and the files stay where they are. In Chrome and Edge it remembers the folder and may ask you to allow it. Safari and Firefox need the folder picked each time.
 
 What the files do not have, and what the app does about it:
 
@@ -80,13 +80,13 @@ Importing the same match again replaces the imported attacks. It keeps runs you 
 
 ## Check a stats file
 
-**Check stats** on a match card lists touches that look miscoded: play going on after a kill, a rally with no ending, a back-row player credited with a block, the same player twice in a row, a score that does not add up. Each one is a question with its clip playing. Pick the answer, or **The file is right**, or fix the touch by hand. Answers change the reports at once, can be undone, and stay when you import the same file again.
+**Check stats**, in the **⋯** menu of a match, lists touches that look miscoded: play going on after a kill, a rally with no ending, a back-row player credited with a block, the same player twice in a row, a score that does not add up. Each one is a question with its clip playing. Pick the answer, or **The file is right**, or fix the touch by hand. Answers change the reports at once, can be undone, and stay when you import the same file again.
 
 It finds touches that cannot both be right. It cannot see a wrong number or grade that still makes sense. The second sample match has six slips planted in it to try this on.
 
 ## Watch rallies in 3D
 
-Any match with a `.dvw` file gets a **Watch in 3D** button, on the Film page, in the film room and on the clips behind every stat. It plays each rally with twelve players in the right numbers and colors. The sample matches have it too.
+Any match with a `.dvw` file gets a **Watch in 3D** button on the Matches page, and a **3D** button under the film in the film room and on the clips behind every stat. It plays each rally with twelve players in the right numbers and colors. The sample matches have it too.
 
 **It is a reconstruction from the stats file, not video.** Nothing is read from your film.
 
@@ -117,7 +117,7 @@ A match you imported before this was added needs one more import of the same `.d
 
 These reports use the serves, passes, sets, blocks and digs from a `.dvw` file or from your own tagging, not just the attacks. Click any number to watch those rallies.
 
-- **Set speed:** seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
+- **Set speed:** the **Speed** tab of the **Setter** page. Seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
 - **Serve and pass:** where each server aims and what it earns, and who passes well from which spot.
 - **When they pass the serve themselves:** on each hitter's page under **Attackers**. A heatmap of their first-ball swings after they passed, next to their swings after a teammate passed, with line, cross and tips compared. **Whoever passed** in the filters does the same for the whole page.
 - **Test a defense in 3D:** on a hitter's page and on **Block and dig**. Every swing that was on target is drawn on the court against a perimeter, rotational or middle-up defense, or one you make by dragging your players. It shows how far each ball came down from your nearest defender, and any swing plays with your players standing there. It does not say who would have dug it: in one full match we checked, distance told digs from kills only a little on hard hits, and not at all on tips.
@@ -126,13 +126,13 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Season:** side-out, points on serve, hitting, passing and serving, match by match, for the team and for each player. The gray bar behind each match is the range luck alone explains for that many swings or rallies, and only matches outside it are marked. We checked that on a sample and a real match: when nothing changes, about 1 match in 100 is still marked. It starts with the third match.
 - **Rotations:** side-out and points on serve in each of the six, net points, how rallies end, who swings at the first ball, who serves, and every run of three or more points given up. Click anything to watch those rallies from serve to last touch.
 - **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
-- **Setter forecast:** on the **Setter** page. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
+- **Setter forecast:** the **Forecast** tab of the **Setter** page. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
 - **Matchup:** pick two teams from your film. It ranks your six starting rotations by how often your best blockers end up in front of the hitter you want to stop, says who to serve in each rotation, and lists the plays they run most off the first ball. **Face it in 3D** plays one from a defender's eyes.
 - **What decided it:** a match's chance of being won, rally by rally, the rallies that moved it most, and what changed from set to set. The chance is worked out from the score and how often each side won on serve and receive in that match, so it describes the match and does not predict the next one.
 - **On court:** how the team does with a player on the floor and without them, and with pairs. It compares only rotations where they were both on and off, because no two rotations are equally strong.
 - **Hitters against the block:** no blocker, one, a double with a gap, or a closed double, on each hitter's page and for everyone. It takes a `.dvw`, where the scout wrote down the block.
 - **Serve risk:** under **Serve and pass**. How many misses each server can afford for what their serve earns.
-- **Setter accuracy:** on the **Setter** page. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
+- **Setter accuracy:** the **Accuracy** tab of the **Setter** page. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
 
 ### What the colors mean
 
@@ -141,7 +141,7 @@ Pages wear the team's colors, which you can change under **Match details**. Blue
 ## Find and save rallies
 
 - **Find rallies:** type `#23, rotation 1, 2 pass, lost`, or pick from the menus, over all your film. **Find more like this** in the clip viewer starts from the clip you are watching.
-- **Rallies only:** on each match card. Plays a match with the dead time cut out. **Save as video** writes it as one shorter file. A normal MP4 is cut without re-encoding, so it takes seconds, and keeps the picture and the sound. A rally can then start a few seconds before the serve, because a film can only be cut in certain places. Other films are played through and copied, without sound. The match has to be tagged first, because the tags say where the rallies are.
+- **Rallies only:** in the **⋯** menu of each match. Plays a match with the dead time cut out. **Save as video** writes it as one shorter file. A normal MP4 is cut without re-encoding, so it takes seconds, and keeps the picture and the sound. A rally can then start a few seconds before the serve, because a film can only be cut in certain places. Other films are played through and copied, without sound. The match has to be tagged first, because the tags say where the rallies are.
 
 ## Reels for players
 
@@ -178,7 +178,7 @@ Press **Compare** in any clip viewer. Two swings play side by side, lined up at 
 
 ## Court lines, set speed and arc on film
 
-In the clip viewer or film room, press the layers button (**Lines, speed and arc on the film**), choose **Set up court lines**, and click the points it asks for. If the camera moves, pause there and choose **Camera moved: new lines from here**. After that, **Court lines**, **Landing spots**, **Set speed** and **Ball arc** each have their own switch. The arc is calculated from the touches and their times, not followed in the picture, and it is only right while the camera stays still.
+In the clip viewer or film room, press the layers button (**Court lines, set speed and ball arc**), choose **Set up court lines**, and click the points it asks for. If the camera moves, pause there and choose **Camera moved: new lines from here**. After that, **Court lines**, **Landing spots**, **Set speed** and **Ball arc** each have their own switch. The arc is calculated from the touches and their times, not followed in the picture, and it is only right while the camera stays still.
 
 ## Draw on film
 
@@ -188,7 +188,7 @@ With court lines set up you also get **On the floor**: zones, arrows and player 
 
 ## Fly from film into 3D
 
-Pause the film and press the cube button (**Fly into 3D from here**). The picture lifts off into 3D from the same camera angle, and you can swing around behind the block. It needs a `.dvw` or a match charted touch by touch, court lines, and a camera that stays still. Players away from the ball are estimated, so they will not line up exactly with the film. The slider lays the film back over the 3D.
+Pause the film, press **3D** under it and choose **Fly from the film into 3D**. The picture lifts off into 3D from the same camera angle, and you can swing around behind the block. It needs a `.dvw` or a match charted touch by touch, court lines, and a camera that stays still. Players away from the ball are estimated, so they will not line up exactly with the film. The slider lays the film back over the 3D.
 
 ## Game controller
 
@@ -222,7 +222,7 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 - Files play from where they are. If you move or rename one, the app asks you to find it, and the tags stay.
 - MP4 (H.264) is the safest format. iPhone video saved as HEVC may not play in some browsers; [HandBrake](https://handbrake.fr) converts it for free. Hudl downloads are normally MP4. The app opens files, not YouTube or Hudl links.
 - Tags live in this browser on this computer. **Clearing the browser's site data deletes them.** Use **Back up everything** in the top right menu now and then, and to move to another computer or browser.
-- To share one match with another coach, use **Export this match**. They choose **Import a stats file, match or backup**. The video is not inside the file, so send that separately.
+- To share one match with another coach, use **Export this match**. They choose **Open a backup or a shared match**. The video is not inside the file, so send that separately.
 
 ## For developers
 
@@ -236,7 +236,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the game controller and the wristband cards. Its parts are `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `pad`, `pad3d` and `cards`.
+`test/pages.cjs` checks the match list, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the game controller and the wristband cards. Its parts are `matches`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `pad`, `pad3d` and `cards`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 

@@ -58,6 +58,7 @@
       onloaded: () => { paintTicks(); paintLine(); if (lining() && !sel && !draft && !charting()) checkFirst(); },
       modes: [{ value: 'loop', label: 'Loop clip' }, { value: 'on', label: 'Keep playing' }, { value: 'next', label: 'Next clip' }],
       instead: () => (VB.replay.has(match) ? VB.replay.button(in3d) : null),
+      three: () => (VB.replay.has(match) ? [{ label: 'Watch in 3D', run: in3d }, player.ready ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: () => { player.angle.show('first'); two.toggle(); } } : null] : []),
       angles: true, onangle: () => two.set(false),
       floor: {
         // Where the selected hitter's attacks landed, in the matches shown in the list.
@@ -101,15 +102,7 @@
     async function addVideos(got) {
       if (!got.length) return;
       const first = match.videos.length;
-      for (const g of got) {
-        const waiting = match.videos.find((v) => v.pending);
-        if (waiting) { Object.assign(waiting, { name: g.file.name, size: g.file.size }); delete waiting.pending; await VB.media.attach(waiting.id, g); continue; }
-        const known = match.videos.find((v) => v.name === g.file.name && v.size === g.file.size);
-        const v = known || VB.media.toVideo(g);
-        if (!known) match.videos.push(v);
-        await VB.media.attach(v.id, g);
-      }
-      await saveMatch();
+      await VB.media.addTo(match, got);
       openVideo(Math.min(first, match.videos.length - 1));
     }
 
@@ -168,8 +161,6 @@
         h('button', { type: 'button', class: 'btn dark', onclick: async () => addVideos(await VB.media.pick()) }, 'Add video'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'More', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },
-          VB.replay.has(match) ? { label: 'Watch in 3D', run: in3d } : null,
-          VB.replay.has(match) ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: () => { player.angle.show('first'); two.toggle(); } } : null,
           vid() && !player.angle.has ? { label: 'Add a second angle', run: () => player.angle.add() } : null,
           attacks.length ? { label: 'Line up film and tags', run: () => { lineOpen = true; if (!lining()) { lineOpen = false; return ui.toast('Open the video first.'); } if (!sel) checkFirst(); else open(sel); } } : null,
           { label: 'Export this match', run: () => ui.download(`${match.title}.sideout.json`, JSON.stringify(store.backup(match.id))) },

@@ -24,6 +24,14 @@
     const rots = ORDER.map((n) => ({ n, rows: all.filter((r) => r.rot === n) })).filter((x) => x.rows.length).map((x) => ({ ...x, ...P.summary(x.rows), pass: VB.touches.passAvg(passes.filter((r) => r.rot === x.n)) }));
     const ranked = rots.slice().sort((a, b) => a.net - b.net || (a.sideOut || 0) - (b.sideOut || 0));
     const [worst, best] = [ranked[0], ranked[ranked.length - 1]];
+    // Rotations that finished level share the tile. All level: the better side-out goes first.
+    const tie = (x) => (best.net === worst.net ? [x] : ORDER.map((n) => rots.find((q) => q.n === n && q.net === x.net)).filter(Boolean));
+    const tile = (label, x) => {
+      const all6 = tie(x);
+      const rs = all6.flatMap((q) => q.rows);
+      const names = all6.map((q) => q.n);
+      return [`${label} rotation${all6.length > 1 ? 's' : ''}`, names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : String(x.n), all6.length > 1 ? `${net(x.net)} each` : `${net(x.net)} over ${rs.length} rallies`, rs, rs.length, VB.tone.rate(won(rs).length, rs.length, total.won / all.length)];
+    };
     const runs = P.runs(all);
     if (ofTeam !== team.id || !rots.some((x) => x.n === pick)) { pick = worst.n; ofTeam = team.id; }
     const net = (n) => (n > 0 ? '+' + n : n < 0 ? '−' + -n : 'Even');
@@ -35,8 +43,8 @@
       VB.views.numbers([
         ['Side-out', S.pct(total.sideOut), `won ${won(total.receive).length} of ${total.receive.length} receiving`, won(total.receive), total.receive.length, VB.tone.versus(won(total.receive).length, total.receive.length, lost(total.serve).length, total.serve.length)],
         ['Points on serve', S.pct(total.scoring), `won ${won(total.serve).length} of ${total.serve.length} serving`, won(total.serve), total.serve.length, VB.tone.versus(won(total.serve).length, total.serve.length, lost(total.receive).length, total.receive.length)],
-        ['Best rotation', String(best.n), `${net(best.net)} over ${best.rows.length} rallies`, best.rows, best.rows.length, VB.tone.rate(best.won, best.rows.length, total.won / all.length)],
-        ['Weakest rotation', String(worst.n), `${net(worst.net)} over ${worst.rows.length} rallies`, worst.rows, worst.rows.length, VB.tone.rate(worst.won, worst.rows.length, total.won / all.length)],
+        tile('Best', best),
+        tile('Weakest', worst),
         ['Longest run given up', runs.length ? String(runs[0].rows.length) : 'None', runs.length ? `rotation ${runs[0].rot}, set ${runs[0].set}, ${score(runs[0])}` : 'never 3 in a row', runs.length ? runs[0].rows : null, null],
       ], play, cfg.minN), VB.views.toneKey('the teams they faced, or for a rotation, their own average'));
 
@@ -87,7 +95,7 @@
       h('section', {}, h('h3', {}, 'Who swings at the first ball'), attacks.length ? VB.views.sheet('Hitter', ['Swings', 'Share', 'Kill %', 'Eff', 'Most used set'], S.mix(attacks, (r) => r.num || null).map((m) => {
         const q = S.summary(m.rows);
         const [set] = S.mix(m.rows, (r) => r.type || null);
-        return { label: VB.app.who(m.id), n: q.ta, rows: m.rows, cells: [String(m.n), S.pct(m.n / attacks.length), { text: S.pct(q.killPct), tone: VB.views.hitTone.kill(m.rows, attacks) }, { text: S.eff(q.eff), tone: VB.views.hitTone.eff(m.rows, attacks) }, set ? { text: `${set.id} (${set.n})`, rows: set.rows, say: set.id } : '–'] };
+        return { label: VB.app.who(m.id), n: q.ta, rows: m.rows, cells: [String(m.n), S.pct(m.n / attacks.length), { text: S.pct(q.killPct), tone: VB.views.hitTone.kill(m.rows, attacks) }, { text: S.eff(q.eff), tone: VB.views.hitTone.eff(m.rows, attacks) }, set ? { text: `${VB.setName(set.id)} (${set.n})`, rows: set.rows, say: VB.setName(set.id) } : '–'] };
       }), (rs, t) => play(rs, `${name} first ball, ${t}`), cfg.minN) : h('p', { class: 'muted small' }, 'No first-ball swings in this film.')),
       h('section', {}, h('h3', {}, 'Who serves'), x.serve.length ? VB.views.sheet('Server', ['Serves', 'Points won', 'Aces', 'Errors'], S.mix(x.serve, (r) => r.server).map((m) => {
         const [aces, errs] = [m.rows.filter((r) => r.end === 'won-ace'), m.rows.filter((r) => !r.won && r.R.hits.length === 1)];

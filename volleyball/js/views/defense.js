@@ -71,7 +71,7 @@
         h('p', { class: 'muted small' }, 'Kept up: their own side played the ball on. Covered: the hitters got it back. Beaten: the hitters scored off the block.'))));
 
     const groups = {
-      type: () => S.mix(faced, (r) => r.type || null).map((m) => [/^(\d+|Go|X|D|Left|Right|Back 1)$/.test(m.id) ? `${m.id} set` : m.id, m.rows]),
+      type: () => S.mix(faced, (r) => r.type || null).map((m) => [VB.setName(m.id), m.rows]),
       num: () => S.mix(faced, (r) => r.num || null).map((m) => [`#${m.id}`, m.rows]),
       lane: () => VB.LANES.map((l) => [l.label, faced.filter((r) => r.lane === l.id)]),
       block: () => VB.wall.KINDS.map((k) => [k.label, faced.filter((r) => r.blockers === k.n)]),

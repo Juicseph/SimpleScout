@@ -16,7 +16,7 @@
     const [W, L, R, T, LH] = [640, 86, 84, 26, 17];
     const x = (t) => L + ((t - lo) / (hi - lo)) * (W - L - R);
     const H = T + runs.length * LH + 26;
-    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'runs', role: 'group', 'aria-label': `Runs on ${g.type}, timed from the set` });
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'runs', role: 'group', 'aria-label': `Runs on ${VB.setName(g.type)}, timed from the set` });
     const end = T + runs.length * LH + 3;
     if (g.runs.length >= P.LEAST) svg.append(s('rect', { x: x(g.usual - P.LATE), y: T - 4, width: x(g.usual + P.LATE) - x(g.usual - P.LATE), height: end - T + 4, class: 'run-usual' }));
     for (let t = Math.ceil(lo * 5) / 5; t <= hi + 0.001; t += 0.2) if (Math.abs(t) > 0.01) svg.append(s('text', { x: x(t), y: end + 16, class: 'run-tick' }, `${t < 0 ? '−' : '+'}${Math.abs(t).toFixed(1)}`));
@@ -45,13 +45,13 @@
     const poor = late.filter((r) => r.pass != null && r.pass <= 1);
     const say = [];
     const part = (rs, text, name) => (rs.length ? ui.clickable(h('button', { type: 'button', class: 'linkbtn' }, text), `${text}. Watch.`, () => play(rs, name)) : text);
-    if (!few) say.push(h('p', {}, h('b', {}, `Usually leaves ${leaves(g.usual)}`), `, give or take ${sec(g.leave.spread)} s. `, part(late, `${late.length} late`, `${g.type}, late`), ' and ', part(early, `${early.length} early`, `${g.type}, early`), ` out of ${n}.`));
+    if (!few) say.push(h('p', {}, h('b', {}, `Usually leaves ${leaves(g.usual)}`), `, give or take ${sec(g.leave.spread)} s. `, part(late, `${late.length} late`, `${VB.setName(g.type)}, late`), ' and ', part(early, `${early.length} early`, `${VB.setName(g.type)}, early`), ` out of ${n}.`));
     if (late.length >= 3 && poor.length >= late.length * 0.6) say.push(h('p', {}, `${poor.length} of the ${late.length} late ones came on a 0 or 1 pass.`));
     if (off.length >= P.LEAST && on.length >= P.LEAST) say.push(h('p', {}, `Kills: ${kills(on)} of ${on.length} on time, ${kills(off)} of ${off.length} early or late.`));
     const matches = S.mix(g.runs, (r) => r.m.id).filter((m) => m.n >= P.LEAST);
     const byMatch = matches.length > 1 ? h('div', { class: 'tablewrap' }, h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Match', 'Runs', 'Leaves', 'Varies by'].map((c) => h('th', { scope: 'col' }, c)))),
       h('tbody', {}, matches.sort((a, b) => (a.rows[0].m.date < b.rows[0].m.date ? -1 : 1)).map((m) => { const k = P.groups(m.rows)[0]; return ui.clickable(h('tr', {}, h('th', { scope: 'row' }, m.rows[0].m.title), h('td', {}, String(m.n)), h('td', {}, `${k.usual < 0 ? '−' : '+'}${sec(k.usual)} s`), h('td', {}, `${sec(k.leave.spread)} s`)), `${m.rows[0].m.title}. Watch.`, () => play(m.rows, m.rows[0].m.title)); })))) : null;
-    return h('div', { class: 'run-group' }, h('h4', {}, g.type, h('small', {}, ui.count(n, 'run'))), few ? h('p', { class: 'muted small' }, `Mark ${P.LEAST - n} more to see what is usual on this set.`) : say, strip(g, play), n > SHOWN ? h('p', { class: 'muted small' }, `The latest ${SHOWN} are drawn.`) : null, byMatch);
+    return h('div', { class: 'run-group' }, h('h4', {}, VB.setName(g.type), h('small', {}, ui.count(n, 'run'))), few ? h('p', { class: 'muted small' }, `Mark ${P.LEAST - n} more to see what is usual on this set.`) : say, strip(g, play), n > SHOWN ? h('p', { class: 'muted small' }, `The latest ${SHOWN} are drawn.`) : null, byMatch);
   }
 
   // again: draws the page once more, after new marks.
