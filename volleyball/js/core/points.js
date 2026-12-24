@@ -5,21 +5,26 @@
 (function (root) {
   const VB = (root.VB = root.VB || {});
 
+  // The number to show for a player. Numbers from 900 up stand in for someone nobody wrote down (see chart.for3d).
+  const named = (num) => (num == null || num === '' || Number(num) >= 900 ? '' : String(num));
+  const by = (hit) => (named(hit.num) ? ` by #${named(hit.num)}` : '');
+
   /* k: ace, kill, block or error, as the side that ended it did it. by: the touch that ended it. */
   function ending(R) {
     const H = R.hits;
     const l = H[H.length - 1];
     const w = R.won;
+    if (!w) return { k: 'open', t: 'Not finished', by: l }; // still being charted
     const lastBy = (team, skill) => H.map((h) => h.team === team && h.skill === skill).lastIndexOf(true);
-    if (l.skill === 'S') return l.team === w ? { k: 'ace', t: `Ace by #${l.num}`, by: l } : { k: 'error', t: `Serve error by #${l.num}`, by: l };
-    if (l.skill === 'R' && l.team !== w) return { k: 'ace', t: `Ace by #${H[0].num}`, by: H[0] };
-    if (l.skill === 'A') return l.team === w ? { k: 'kill', t: `Kill by #${l.num}`, by: l } : { k: 'error', t: `Hitting error by #${l.num}`, by: l };
-    if (l.skill === 'B' && l.team === w) return { k: 'block', t: `Block by #${l.num}`, by: l };
+    if (l.skill === 'S') return l.team === w ? { k: 'ace', t: `Ace${by(l)}`, by: l } : { k: 'error', t: `Serve error${by(l)}`, by: l };
+    if (l.skill === 'R' && l.team !== w) return { k: 'ace', t: `Ace${by(H[0])}`, by: H[0] };
+    if (l.skill === 'A') return l.team === w ? { k: 'kill', t: `Kill${by(l)}`, by: l } : { k: 'error', t: `Hitting error${by(l)}`, by: l };
+    if (l.skill === 'B' && l.team === w) return { k: 'block', t: `Block${by(l)}`, by: l };
     const [ia, ib] = [lastBy(w, 'A'), lastBy(w, 'B')];
     const since = (i) => i >= 0 && H.slice(i + 1).every((h) => h.team !== w);
-    if (since(ib) && ib > ia) return { k: 'block', t: `Block by #${H[ib].num}`, by: H[ib] };
-    if (since(ia)) return { k: 'kill', t: `Kill by #${H[ia].num}`, by: H[ia] };
-    return { k: 'error', t: `${{ E: 'Setting', B: 'Blocking', D: 'Digging', F: 'Ball-handling', R: 'Passing' }[l.skill] || 'Ball-handling'} error by #${l.num}`, by: l };
+    if (since(ib) && ib > ia) return { k: 'block', t: `Block${by(H[ib])}`, by: H[ib] };
+    if (since(ia) && !(l.skill === 'E' && H[ia].grade !== '#')) return { k: 'kill', t: `Kill${by(H[ia])}`, by: H[ia] };
+    return { k: 'error', t: `${{ E: 'Setting', B: 'Blocking', D: 'Digging', F: 'Ball-handling', R: 'Passing' }[l.skill] || 'Ball-handling'} error${by(l)}`, by: l };
   }
 
   // The eight ways a point ends, seen by one team.
@@ -95,5 +100,5 @@
     return top ? { six: top[0].split(','), n: top[1], of: points.length, count: n.size } : null;
   }
 
-  VB.points = { ending, ENDS, list, summary, runs, lineup };
+  VB.points = { named, ending, ENDS, list, summary, runs, lineup };
 })(typeof window !== 'undefined' ? window : globalThis);

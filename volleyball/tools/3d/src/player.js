@@ -217,8 +217,10 @@ function jerseyTex(kit, num) {
     g.restore();
   };
   put(kit.word, F / 2, 190, 38, 0.95);
-  put(num, F / 2, 296, 140, 1.15);
-  put(num, F * 1.5, 252, 236, 1.15);
+  if (Number(num) < 900) { // from 900 up: a player nobody wrote down, in a shirt without a number
+    put(num, F / 2, 296, 140, 1.15);
+    put(num, F * 1.5, 252, 236, 1.15);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;

@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-require('../js/core/const.js'); require('../js/core/geometry.js'); require('../js/core/rally.js');
+require('../js/core/const.js'); require('../js/core/geometry.js'); require('../js/core/rally.js'); require('../js/core/lens.js');
 const { geo, rally } = globalThis.VB;
 const OUT = path.join(__dirname, '../sample');
 
@@ -313,12 +313,9 @@ function simulate(cfg) {
 
 /* ---------- renderer ---------- */
 const [W, H, FPS] = [768, 432, 25];
-async function render(cfg, sim, file) {
-  const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
-  GlobalFonts.registerFromPath(path.join(__dirname, '../fonts/fira-sans-extra-condensed-latin-800-normal.woff2'), 'Fira');
-  const cv = createCanvas(W, H);
-  const g = cv.getContext('2d');
-  const cam = cfg.camera === 'side' ? { p: [-8.6, 0.5, 9], l: [4.3, 0, 0.5], f: 0.98 } : { p: [4.5, -17.4, 9.4], l: [4.5, -0.7, 0.4], f: 1.5 };
+// Where a point of the court lands in the picture: [x, y, scale, depth].
+function camera(kind) {
+  const cam = kind === 'side' ? { p: [-8.6, 0.5, 9], l: [4.3, 0, 0.5], f: 0.98 } : { p: [4.5, -17.4, 9.4], l: [4.5, -0.7, 0.4], f: 1.5 };
   const sub = (a, b) => a.map((v, i) => v - b[i]);
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -327,6 +324,22 @@ async function render(cfg, sim, file) {
   const Rt = unit(cross(F, [0, 0, 1]));
   const U = cross(Rt, F);
   const proj = (x, y, z = 0) => { const d = sub([x, y, z], cam.p); const dz = Math.max(0.3, dot(d, F)); const s = (cam.f * H) / dz; return [W / 2 + dot(d, Rt) * s, (H - 34) / 2 - dot(d, U) * s, s, dz]; };
+  return proj;
+}
+// The court lines a coach would have clicked on this film: every spot that is in the picture.
+function courtOf(kind) {
+  const proj = camera(kind);
+  const { SPOTS, NET } = globalThis.VB.lens;
+  const at = ([sx, sy], up) => { const q = kind === 'side' ? proj(9 - sy, -sx, up) : proj(sx, -sy, up); return [q[0] / W, q[1] / H].map((v) => Math.round(v * 1e4) / 1e4); };
+  const all = [...SPOTS[kind].map((x) => [x.id, at(x.at, 0)]), ...NET[kind].map((x) => [x.id, at(x.at, 2.24)])];
+  return [{ from: 0, netH: 2.24, marks: Object.fromEntries(all.filter(([, q]) => q[0] > 0 && q[0] < 1 && q[1] < 0.93)) }];
+}
+async function render(cfg, sim, file) {
+  const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
+  GlobalFonts.registerFromPath(path.join(__dirname, '../fonts/fira-sans-extra-condensed-latin-800-normal.woff2'), 'Fira');
+  const cv = createCanvas(W, H);
+  const g = cv.getContext('2d');
+  const proj = camera(cfg.camera);
   const poly = (pts, fill, stroke, w) => { g.beginPath(); pts.forEach((p, i) => { const q = proj(...p); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); if (fill) { g.closePath(); g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = w; g.stroke(); } };
 
   function scenery() {
@@ -447,7 +460,7 @@ async function render(cfg, sim, file) {
   for (const c of cfgs) {
     const sim = simulate(c);
     const [A, B] = [TEAMS[c.A], TEAMS[c.B]];
-    out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file }] });
+    out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file, court: courtOf(c.camera) }] });
     out.attacks.push(...sim.attacks);
     const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries(Object.values(x.six).map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
     out.rallies[c.id] = { teams: { A: side(A), B: side(B) }, rallies: sim.rallies };

@@ -28,9 +28,9 @@
     let near = linked[0] || null; // the last attack seen, for rallies that never had one
     pack.rallies.forEach((R, ri) => {
       const mine = byRally.get(ri) || [];
-      near = mine[0] || near;
+      near = R.videoId ? R : mine[0] || near; // a rally charted by hand knows its own film
       if (!near) return;
-      const src = pack.rallies[near.rally[0]].hits[near.rally[1]];
+      const src = near === R ? null : pack.rallies[near.rally[0]].hits[near.rally[1]];
       const shift = src && src.t != null ? near.t - src.t : 0; // the coach may have lined the film up since
       const rows = R.hits.map((hit, hi) => {
         const us = hit.team === 'A';
@@ -181,14 +181,17 @@
     return { mid, quick: rows.filter((r) => r.sec <= mid), slow: rows.filter((r) => r.sec > mid) };
   }
 
+  // A touch charted by hand may leave out who it was, or how good.
+  const who = (r) => (r.num ? '#' + r.num : 'someone');
+  const passWord = (g) => (PASS[g] == null ? 'pass' : `${PASS[g]} pass`);
   const say = (r) => {
     const how = {
-      S: () => (r.grade === '#' ? 'ace' : r.grade === '=' ? 'error' : r.next && r.next.kind === 'R' ? `${PASS[r.next.grade]} pass by #${r.next.num}` : 'in play'),
-      R: () => (r.grade === '=' ? 'aced' : `${PASS[r.grade]} pass`),
+      S: () => (r.grade === '#' ? 'ace' : r.grade === '=' ? 'error' : r.next && r.next.kind === 'R' ? `${passWord(r.next.grade)} by ${who(r.next)}` : 'in play'),
+      R: () => (r.grade === '=' ? 'aced' : passWord(r.grade)),
       D: () => (r.prev && r.prev.kind === 'B' && r.prev.team !== r.team ? (r.grade === '=' ? 'cover missed' : 'covered') : { '#': 'perfect dig', '+': 'good dig', '!': 'dig', '-': 'scramble dig', '/': 'dug back over', '=': 'not kept up' }[r.grade] || 'dig'),
       B: () => ({ stuff: 'stuff block', kept: 'block touch, kept up', covered: 'blocked back, covered', beaten: 'block touch, lost the point', fault: 'net fault' })[blockFate(r)],
     }[r.kind];
-    return `#${r.num} · ${r.kind === 'S' ? serveKind(r.hit).toLowerCase() + ' serve · ' : ''}${how ? how() : KINDS[r.kind].toLowerCase()}`;
+    return `${r.num ? '#' + r.num : 'Unknown player'} · ${r.kind === 'S' ? serveKind(r.hit).toLowerCase() + ' serve · ' : ''}${how ? how() : KINDS[r.kind].toLowerCase()}`;
   };
 
   VB.touches = { list, clock, serves, passes, digs, blocks, defended, setTimes, passers, halves, quantile, mean, passAvg, serveKind, ownSpot, flip, say, KINDS, PASS, other };

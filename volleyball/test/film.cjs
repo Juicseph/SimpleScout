@@ -1,0 +1,194 @@
+/*
+ * Drives the film room in Chromium: charting every touch by hand, and court lines on the film.
+ *   node volleyball/test/film.cjs
+ * Needs Playwright. Uses the sample match's own film.
+ */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const URL_ = 'file://' + path.join(__dirname, '../index.html');
+const errors = [];
+const eq = (got, want, what) => { assert.deepEqual(got, want, what); console.log('ok  ' + what); };
+
+async function open(b) {
+  const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  return p;
+}
+
+async function charting(b) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  await p.evaluate(async () => { const s = VB.store;
+  const c = JSON.parse(JSON.stringify(s.data.matches.get('sample-m1')));
+  const six = JSON.parse(JSON.stringify(s.ralliesOf('sample-m1').rallies[0].six)); Object.assign(c, { id: 'mine', title: 'Charted by hand', tagging: 'touches', liberos: { A: '8', B: '1' }, ctx: { ...VB.rally.freshCtx('end'), six, rotA: 1, rotB: 2, serve: 'B' } }); c.videos[0].id = 'mine-v';
+  await s.put('matches', c);
+  await s.saveSettings({ chartSpots: false }); location.hash = '#/room/mine'; });
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  await p.waitForTimeout(300);
+  const seek = async (t) => { await p.evaluate((x) => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = x; }, t);
+  await p.waitForTimeout(130); };
+  const press = async (...k) => { for (const x of k) { await p.keyboard.press(x);
+  await p.waitForTimeout(35); } };
+  const R = () => p.evaluate(() => (VB.store.ralliesOf('mine') || { rallies: [] }).rallies.map((r) => `${r.a}-${r.b}${r.serve}${r.rotA}${r.rotB} ${r.hits.map((x) => x.skill + x.team + x.num + (x.q ?? '')).join(' ')} >${r.won}`));
+  const ctx = () => p.evaluate(() => { const c = VB.store.data.matches.get('mine').ctx; return `${c.a}-${c.b}${c.serve}${c.rotA}${c.rotB} ${c.six.A[0]}/${c.six.B[0]}`; });
+  // serve 5, pass 2 (perfect), set guessed, attack 11 go line, kill
+  await seek(2.5);
+  await press('n');
+  await seek(3.8);
+  await press('n', '2', 'Enter', '3');
+  await seek(5);
+  await press('n');
+  await seek(5.8);
+  await press('n', '1', '1', 'g', 'l', 'k');
+  await p.waitForTimeout(100);
+  eq(await R(), ['0-0B12 SB5 RA23 EA4 AA11 >A'], 'a rally by keys alone');
+  eq(await ctx(), '1-0A62 11/5', 'side-out turns the line-up');
+  eq(await p.evaluate(() => VB.store.attacksOf('mine').map((a) => [a.num, a.type, a.shot, a.result, a.pass, a.phase, a.setterNo])), [['11', 'Go', 'line', 'kill', 3, 'first', '4']], 'its attack is in the reports');
+  await press('z');
+  await p.waitForTimeout(100);
+  eq(await ctx(), '0-0B12 4/5', 'undo takes the point back');
+  eq(await p.evaluate(() => VB.store.attacksOf('mine').length), 0, 'and the attack');
+  await press('e');
+  await p.waitForTimeout(80);
+  eq(await ctx(), '0-1B12 4/5', 'hitting error instead: point to the servers'); 
+  // ace, skipping a rally in between at 8 to 12 s
+  await seek(20);
+  await press('n', 'k');
+  await p.waitForTimeout(100);
+  eq(await ctx(), '0-2B12 4/5', 'an ace');
+  // go back and fill the missed rally: serve error
+  await seek(10);
+  await press('n');
+  eq((await p.locator('.score output').allInnerTexts()).join('-'), '0-1', 'a rally filled in between starts from the one before it');
+  await press('e');
+  await p.waitForTimeout(100);
+  await press('Escape');
+  eq(await R(), ['0-0B12 SB5 RA23 EA4 AA11 >B', '0-1B12 SB5 >A', '1-1B12 SB5 >B'], 'the score after it moves up');
+  eq(await ctx(), '1-2B12 4/5', 'and so does the live score');
+  eq(await p.locator('.check').count(), 1, 'the wrong server is pointed out');
+  // fix it: open the last rally, make A serve it
+  await p.locator('tr[data-rally]').nth(2).click();
+  await p.waitForTimeout(400);
+  await p.locator('.touches button').first().click();
+  await press('a');
+  await p.waitForTimeout(80);
+  eq((await R())[2].slice(0, 11), '1-1A12 SA4 ', 'server changed on a finished rally');
+  await press('Escape');
+  // sub
+  await p.locator('.six.team-A .sixgrid button').nth(1).click();
+  await p.locator('.menu button', { hasText: '#8' }).count().then((n) => eq(n, 0, 'the libero is not offered as a sub'));
+  await p.keyboard.press('Escape');
+  // playing through: N while the film runs, no stop when nothing is asked
+  await seek(30);
+  await p.evaluate(() => document.querySelector('.room video').play());
+  await p.waitForTimeout(200);
+  await press('n');
+  await p.waitForTimeout(100);
+  eq(await p.evaluate(() => document.querySelector('.room video').paused), false, 'the film keeps running when nothing is asked');
+  await p.waitForTimeout(500);
+  await press('n');
+  await p.waitForTimeout(100);
+  eq(await p.evaluate(() => document.querySelector('.room video').paused), true, 'and stops for a question');
+  await press('8', '2');
+  await p.waitForTimeout(150);
+  eq(await p.evaluate(() => document.querySelector('.room video').paused), false, 'and goes on after the answer');
+  await press('Escape');
+  await p.waitForTimeout(100);
+  eq((await R()).pop().slice(-4), 'null', 'an unfinished rally is kept'); 
+  // attack list with charted attacks
+  await p.locator('.tagmode button', { hasText: 'Attacks only' }).click();
+  await p.locator('.room-table tbody tr').first().click();
+  await p.waitForTimeout(500);
+  await p.locator('.chip', { hasText: 'Slide' }).click();
+  await p.waitForTimeout(80);
+  eq((await p.evaluate(() => VB.store.ralliesOf('mine').rallies[0].hits[3].type)), 'Slide', 'a set type changed in the attack list reaches the rally');
+  await p.locator('.field[aria-label="Result"] .chip', { hasText: 'Kill' }).click();
+  eq(await p.evaluate(() => VB.store.attacksOf('mine')[0].result), 'error', 'its result is locked there');
+  const c = await p.locator('.trace').boundingBox();
+  await p.mouse.click(c.x + c.width * 0.3, c.y + c.height * 0.85);
+  await p.waitForTimeout(60);
+  await p.mouse.click(c.x + c.width * 0.3, c.y + c.height * 0.55);
+  await p.waitForTimeout(80);
+  eq(await p.evaluate(() => [VB.store.attacksOf('mine')[0].path.length, !!VB.store.ralliesOf('mine').rallies[0].hits[3].at]), [2, true], 'an approach traced on a charted attack is kept');
+  await p.reload();
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  eq((await R()).length, 4, 'still there after a reload');
+  await p.close();
+}
+
+/* The sample film was drawn with a known camera, and its court lines were computed from it: click those spots by hand. */
+async function lines(b, id) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  const truth = await p.evaluate(async (x) => {
+    const m = VB.store.data.matches.get(x);
+    const { marks } = m.videos[0].court[0];
+    delete m.videos[0].court;
+    await VB.store.put('matches', m);
+    location.hash = '#/room/' + x;
+    const cam = VB.lens.camOf(m.camera);
+    return [...VB.lens.SPOTS[cam], ...VB.lens.NET[cam]].map((q) => [q.label, marks[q.id] || null]);
+  }, id);
+  await p.waitForFunction(() => { const v = document.querySelector('.room video'); return v && v.readyState > 1; });
+  await p.waitForTimeout(300);
+  await p.locator('.playbar [aria-label^="Draw on the film: court"]').click();
+  await p.locator('.floor-panel button', { hasText: 'Set up court lines' }).click();
+  for (const [label, q] of truth) {
+    assert.match(await p.locator('.floor-say strong').textContent(), new RegExp(label));
+    if (!q) { await p.locator('.floor-bar button', { hasText: 'Not in the picture' }).click(); continue; }
+    const box = await p.locator('.floor-svg').boundingBox();
+    await p.mouse.click(box.x + q[0] * box.width, box.y + q[1] * box.height);
+  }
+  await p.locator('.floor-bar button', { hasText: 'Done' }).click();
+  const got = await p.evaluate(async (x) => {
+    const m = VB.store.data.matches.get(x);
+    const [c] = m.videos[0].court;
+    const want = VB.SAMPLE.matches.find((y) => y.id === x).videos[0].court[0];
+    const [F, G] = [c, want].map((y) => VB.lens.fit(y.marks, m.camera, y.netH, 768 / 432));
+    const spots = m.camera === 'side' ? [[-7, 2], [0, 4], [7, 7]] : [[1, -7], [4.5, 0], [8, 6]];
+    return Math.max(...spots.map((s) => { const f = F.toFloor(G.toPicture(s)); return Math.hypot(f[0] - s[0], f[1] - s[1]); }));
+  }, id);
+  assert.ok(got < 0.12, `off by ${got} m`);
+  console.log(`ok  court lines clicked on ${id} put the floor within ${Math.ceil(got * 100)} cm`);
+
+  // The arc has to be on the ball: compare with where the film draws its yellow ball, halfway through the sets.
+  await p.evaluate(() => VB.store.saveSettings({ film: { lines: false, arc: true, speed: true, spots: false } }));
+  const sets = await p.evaluate((x) => { const m = VB.store.data.matches.get(x); return VB.touches.list(m, VB.store.ralliesOf(x), VB.store.attacksOf(x)).filter((r) => r.kind === 'E' && r.next && r.next.kind === 'A').slice(2, 12).map((r) => [r.a.t, r.next.a.t]); }, id);
+  const off = [];
+  for (const [t0, t1] of sets) {
+    await p.evaluate((t) => { document.querySelector('.room video').currentTime = t; }, t0 + (t1 - t0) * 0.5);
+    await p.waitForTimeout(220);
+    off.push(await p.evaluate(() => {
+      const v = document.querySelector('.room video');
+      const c = document.querySelector('.fl-ball');
+      if (!c) return null;
+      const k = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
+      const g = k.getContext('2d');
+      g.drawImage(v, 0, 0);
+      const box = document.querySelector('.floor-svg').viewBox.baseVal;
+      const [x, y] = [(+c.getAttribute('cx') / box.width) * k.width, (+c.getAttribute('cy') / box.height) * k.height];
+      let d; try { d = g.getImageData(0, 0, k.width, k.height).data; } catch (e) { return 'blocked'; }
+      let best = 999;
+      for (let j = 0; j < k.height * 0.9; j++) for (let i = 0; i < k.width; i++) { const o = (j * k.width + i) * 4; if (d[o] > 215 && d[o + 1] > 195 && d[o + 2] < 110) best = Math.min(best, Math.hypot(i - x, j - y)); }
+      return best;
+    }));
+  }
+  const nums = off.filter((x) => typeof x === 'number').sort((a, c) => a - c);
+  console.log(`    ball to arc, in pixels of a 432-line film: ${nums.map((x) => Math.round(x)).join(' ') || off.join(' ')}`);
+  assert.equal(await p.locator('.floor-speed').isVisible(), true);
+  await p.close();
+}
+
+(async () => {
+  const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
+  await Promise.all([charting(b), lines(b, 'sample-m1'), lines(b, 'sample-m2')]);
+  await b.close();
+  assert.deepEqual(errors, []);
+  console.log('ok  no page errors');
+})().catch((e) => { console.error(e); process.exit(1); });

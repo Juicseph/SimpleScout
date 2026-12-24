@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season']) require(`../js/core/${f}.js`);
+for (const f of ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'flight', 'lens', 'chart']) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
 const { geo, rally, stats } = VB;
@@ -420,4 +420,109 @@ test('a coach’s 3D spots and drawings survive a newer copy of the file', () =>
   assert.equal(next.rallies[0].fix, undefined);
   assert.deepEqual([next.rallies[1].fix.length, next.rallies[1].fix[0].i, next.rallies[1].ink.length], [1, 1, 1]);
   assert.equal(importer.carry(null, old), null);
+});
+
+/* ---------- charting by hand ---------- */
+const { chart, lens, flight } = VB;
+const SAMPLE = VB.SAMPLE;
+const FACE = (p) => [p[0], p[1]];
+// Chart a match again from its file: only what a coach would press, and nothing the app should work out itself.
+function recharted(match, pack, skip = () => false) {
+  const teams = { A: SAMPLE.teams.find((t) => t.id === match.teamA), B: SAMPLE.teams.find((t) => t.id === match.teamB) };
+  const offOf = (t) => ({ sys: '51', s: pack.teams[t].setters });
+  const mine = chart.emptyPack();
+  let ctx = null;
+  pack.rallies.forEach((R, i) => {
+    if (!ctx || ctx.set !== R.set) ctx = { set: R.set, a: R.a, b: R.b, serve: R.serve, rotA: R.rotA, rotB: R.rotB, six: { A: R.six.A.slice(), B: R.six.B.slice() }, aSide: 'near' };
+    // Subs come from the coach. Everything else has to follow from the rallies before.
+    for (const t of ['A', 'B']) if (ctx.six[t].join() !== R.six[t].join() && ctx.six[t].filter((n) => !R.six[t].includes(n)).length) ctx.six[t] = R.six[t].slice();
+    const r = chart.open(ctx, { id: 'v', ix: 0 }, 'r' + i);
+    assert.deepEqual([r.set, r.a, r.b, r.serve, r.rotA, r.rotB, r.six.A.join(), r.six.B.join()], [R.set, R.a, R.b, R.serve, R.rotA, R.rotB, R.six.A.join(), R.six.B.join()], `rally ${i}`);
+    R.hits.forEach((h, k) => {
+      const g = chart.guess(r);
+      if (!skip('guess')) guesses[g.skill === h.skill && g.team === h.team ? 'right' : 'wrong']++;
+      const t = { id: `${i}-${k}`, skill: h.skill, team: h.team, t: h.t, num: skip('num') ? null : h.num };
+      if ('RDF'.includes(h.skill)) { if (!skip('q') && h.grade !== '=') t.q = { '#': 3, '+': 2, '!': 2, '-': 1, '/': 0 }[h.grade]; if (h.to && h.to[1] < 0 && !skip('spot')) t.to = FACE(h.to); }
+      if (h.skill === 'A' || h.skill === 'E') if (h.at && !skip('spot')) t.at = FACE(h.at);
+      chart.add(r, t);
+    });
+    const l = r.hits[r.hits.length - 1];
+    if (skip('end')) { mine.rallies.push(r); return; }
+    l.end = R.won === l.team ? 'win' : 'lose';
+    if (l.end === 'lose') delete l.q;
+    if ('SA'.includes(l.skill) && R.hits[R.hits.length - 1].to && !skip('spot')) l.to = FACE(R.hits[R.hits.length - 1].to);
+    chart.settle(r);
+    assert.equal(r.won, R.won, `rally ${i} winner`);
+    mine.rallies.push(r);
+    ctx = rally.point({ ...ctx, six: r.six }, r.won, true);
+  });
+  chart.people(mine, { teams, offOf, liberos: Object.fromEntries(['A', 'B'].map((t) => [t, (Object.entries(pack.teams[t].players).find(([, p]) => p.libero) || [])[0]])) });
+  return { mine, teams, offOf };
+}
+const guesses = { right: 0, wrong: 0 };
+
+test('A match charted by hand gives the same score, results and first balls as its file', () => {
+  for (const match of SAMPLE.matches) {
+    const pack = SAMPLE.rallies[match.id];
+    const { mine, teams, offOf } = recharted(match, pack);
+    const { put, del } = chart.sync(mine, match, [], { teams, offOf });
+    const file = SAMPLE.attacks.filter((a) => a.matchId === match.id && a.rally);
+    assert.equal(del.length, 0);
+    assert.equal(put.length, pack.rallies.reduce((n, R) => n + R.hits.filter((h) => h.skill === 'A').length, 0));
+    const byPlace = new Map(put.map((a) => [a.rally.join(), a]));
+    for (const a of file) {
+      const b = byPlace.get(a.rally.join());
+      assert.deepEqual([b.team, b.num, b.set, b.scoreA, b.scoreB, b.rot, b.result, b.phase], [a.team, a.num, a.set, a.scoreA, a.scoreB, a.rot, a.result, a.phase || b.phase], `attack ${a.rally}`);
+    }
+    // Same rallies won, the same way, for the rotation report.
+    mine.rallies.forEach((R, i) => assert.equal(VB.points.ending(R).t, VB.points.ending(pack.rallies[i]).t, `ending of rally ${i}`));
+    // Nothing changes when it is lined up a second time.
+    assert.deepEqual(chart.sync(mine, match, put, { teams, offOf }), { put: [], del: [] });
+  }
+  assert.ok(guesses.right / (guesses.right + guesses.wrong) > 0.85, `next touch guessed right ${guesses.right} of ${guesses.right + guesses.wrong}`);
+});
+
+test('Rallies with gaps still make twelve players and a flight for every ball', () => {
+  let k = 7;
+  const some = (part) => () => (k = (k * 16807) % 2147483647) / 2147483647 < part;
+  const gap = some(0.4);
+  const match = SAMPLE.matches[0];
+  const { mine, teams, offOf } = recharted(match, { ...SAMPLE.rallies[match.id] }, (what) => (what === 'guess' ? true : what === 'end' ? false : gap()));
+  mine.rallies.forEach((R, i) => { if (i % 3 === 0) R.six.A = []; if (i % 5 === 0) R.six = { A: [], B: [] }; });
+  const out = chart.for3d(mine, VB.DEFAULT_SET_TYPES);
+  for (const R of out.rallies) {
+    for (const t of ['A', 'B']) assert.ok(chart.full(R.six[t]), 'six different players');
+    for (const h of R.hits) assert.ok(h.num && (R.six[h.team].includes(h.num) || out.teams[h.team].players[h.num]), 'everyone who touches it is someone');
+    const f = flight.rally(R);
+    assert.ok(f.legs.length && f.legs.every((l) => [l.t0, l.t1, ...flight.on(l, (l.t0 + l.t1) / 2)].every(Number.isFinite)));
+  }
+  // Every attack still has a place in its rally and a result.
+  const { put } = chart.sync(mine, match, [], { teams, offOf });
+  assert.ok(put.every((a) => a.result && a.rally));
+});
+
+test('changing who won a rally moves the score of the ones after it', () => {
+  const r = (a, b, won, set = 1) => ({ id: `${set}${a}${b}`, set, a, b, won, fileIx: 0, hits: [] });
+  const pack = { rallies: [r(0, 0, 'A'), r(1, 0, 'B'), r(1, 1, 'A'), r(0, 0, 'A', 2)] };
+  const ctx = { set: 1, a: 2, b: 1 };
+  pack.rallies[1].won = 'A';
+  assert.equal(chart.ripple(pack, pack.rallies[1], 'B', ctx), true);
+  assert.deepEqual([pack.rallies[2].a, pack.rallies[2].b, ctx.a, ctx.b], [2, 0, 3, 0]);
+  assert.deepEqual([pack.rallies[3].a, pack.rallies[3].b], [0, 0]);
+});
+
+test('court lines clicked on a picture turn clicks into places on the floor', () => {
+  for (const match of SAMPLE.matches) {
+    const { marks, netH } = match.videos[0].court[0];
+    const F = lens.fit(marks, match.camera, netH, 768 / 432);
+    assert.ok(F.off < 0.03 && F.tall);
+    for (const p of [[1, 2], [4.5, 0], [8, 7], [-0.5, 3]]) {
+      const q = F.toFloor(F.toPicture(p));
+      assert.ok(Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-6);
+    }
+    assert.deepEqual(lens.toAttack('far', lens.fromAttack('far', [2, -3])), [2, -3]);
+  }
+  // Left and right swapped is a mirror image, not a court.
+  const m = SAMPLE.matches[0].videos[0].court[0].marks;
+  assert.equal(lens.fit({ n3l: m.n3r, n3r: m.n3l, fl: m.fr, fr: m.fl }, 'end', 2.24, 16 / 9), null);
 });

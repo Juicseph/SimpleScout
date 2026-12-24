@@ -10,8 +10,9 @@
 
   // What the viewer needs. Positions a coach has fixed under Rosters win over the ones worked out from the file.
   function pack(match) {
-    const { teams, rallies } = store.ralliesOf(match.id);
-    const out = { teams: {}, rallies: rallies.map((r) => ({ ...r, hits: r.hits.map((x) => ({ ...x })) })) };
+    const saved = store.ralliesOf(match.id);
+    const { teams, rallies } = saved.byHand ? VB.chart.for3d(saved, store.settings().setTypes) : saved;
+    const out = { ...(saved.byHand ? { byHand: true } : {}), teams: {}, rallies: rallies.map((r) => ({ ...r, hits: r.hits.map((x) => ({ ...x })) })) };
     for (const t of ['A', 'B']) {
       const team = teamOf(match, t);
       const players = {};

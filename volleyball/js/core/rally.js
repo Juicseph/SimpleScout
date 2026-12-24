@@ -38,6 +38,8 @@
     if (autoRotate && c.serve && c.serve !== team) {
       const k = team === 'A' ? 'rotA' : 'rotB';
       c[k] = NEXT_ROT[c[k]];
+      const six = c.six && c.six[team]; // a charted line-up turns with it: position 2 goes to 1
+      if (six) c.six = { ...c.six, [team]: six.map((_, i) => six[(i + 1) % 6]) };
     }
     c.serve = team;
     return c;
@@ -56,7 +58,13 @@
   }
 
   function nextSet(ctx) {
-    return { ...ctx, set: ctx.set + 1, a: 0, b: 0, rotA: 1, rotB: 1, serve: null, aSide: flipSide(ctx.aSide) };
+    const c = { ...ctx, set: ctx.set + 1, a: 0, b: 0, rotA: 1, rotB: 1, serve: null, aSide: flipSide(ctx.aSide) };
+    if (ctx.first) { // line-ups start over from how the last set began, until the coach says otherwise
+      c.six = { A: ctx.first.six.A.slice(), B: ctx.first.six.B.slice() };
+      Object.assign(c, { rotA: ctx.first.rotA, rotB: ctx.first.rotB, serve: other(ctx.first.serve) });
+      delete c.first;
+    }
+    return c;
   }
 
   const setTarget = (set, bestOf) => (set === bestOf ? 15 : 25);

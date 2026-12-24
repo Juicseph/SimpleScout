@@ -1,7 +1,7 @@
 /* Film room: video, tagging panel and the attack list for one match. */
 (function () {
   const VB = window.VB;
-  const { h, s, ui, geo, rally, store, court } = VB;
+  const { h, s, ui, geo, rally, store, court, lens } = VB;
   const FIELDS = ['pass', 'num', 'pos', 'type', 'trace', 'shot', 'result'];
   const HINTS = {
     pass: 'Pass quality: 0 to 3. S changes who set, T the phase.',
@@ -12,6 +12,9 @@
     shot: 'What was the shot?',
     result: 'How did it end? This saves the attack.',
   };
+
+  const LOCKED = 'This attack is part of a rally you charted. Change it under Every touch.';
+  const OPEN = ['type', 'shot', 'path', 'land', 'contact']; // what can be changed on it here
 
   VB.views.room = function room(root, [matchId, attackId]) {
     const match = store.data.matches.get(matchId);
@@ -43,20 +46,47 @@
     const setOffense = (t, off) => { match.offense = { ...(match.offense || {}), [t]: off }; saveMatch(); };
     const saveMatch = () => store.put('matches', match);
     const nowT = () => player.video.currentTime;
+    // Every touch, or attacks only. A match with rallies from a stats file has every touch already.
+    const canChart = () => { const p = store.ralliesOf(matchId); return !p || !!p.byHand; };
+    const charting = () => match.tagging === 'touches' && canChart();
 
     /* ---------- player ---------- */
     const player = VB.Player({
       scope: 'file',
-      onprev: () => stepAttack(-1),
-      onnext: () => stepAttack(1),
-      onloaded: () => { paintTicks(); paintLine(); if (lining() && !sel && !draft) checkFirst(); },
+      onprev: () => step1(-1),
+      onnext: () => step1(1),
+      onloaded: () => { paintTicks(); paintLine(); if (lining() && !sel && !draft && !charting()) checkFirst(); },
       modes: [{ value: 'loop', label: 'Loop clip' }, { value: 'on', label: 'Keep playing' }, { value: 'next', label: 'Next clip' }],
       instead: () => (VB.replay.has(match) ? VB.replay.button(in3d) : null),
+      floor: {
+        // Where the selected hitter's attacks landed, in the matches shown in the list.
+        spots: () => { const who = sel ? [sel.team, sel.num] : filter.num ? [filter.num[0], filter.num.slice(1)] : null; return who ? attacks.filter((a) => a.team === who[0] && a.num === who[1]).map(row) : []; },
+        from: () => (sel || attacks.find((a) => a.team === filter.num[0])).from,
+        now: () => sel && sel.id,
+        onset: () => paintPanel(),
+      },
     });
+    const step1 = (d) => (charting() ? charter.stepRally(d) : stepAttack(d));
     // The selected attack's rally, or the whole match from the top.
     const in3d = () => { player.video.pause(); VB.replay.open(match, sel && sel.rally ? { start: sel.rally[0], at: sel.rally[1] } : {}); };
     const two = VB.beside(player);
-    const paintTicks = () => vid() && player.paintTicks(attacks.filter((a) => a.videoId === vid().id).map((a) => ({ t: a.t, cls: a.team === 'A' ? 'a' : 'b' })));
+    const charter = VB.views.charter({
+      match, teams, player, offense, saveMatch, vid, nowT, videoIx: () => videoIx,
+      onRoster: (t, n, pos, quiet) => onRoster(t, n, pos, quiet),
+      setCtx: (patch) => setCtx(patch), nextSet: () => nextSet(), scoreRow: () => scoreRow(),
+      reload: () => { attacks = store.attacksOf(matchId); if (sel) sel = attacks.find((a) => a.id === sel.id) || null; },
+      paint: () => paintAll(), showTag: () => { tab = 'tag'; },
+      jump: (videoId, t) => showAt(videoId, () => { player.clearClip(); player.video.pause(); player.seek(t); }),
+      cue: (clip) => showAt(clip.video.id, () => player.cue(clip, true)),
+    });
+    async function showAt(videoId, then) {
+      const ix = match.videos.findIndex((v) => v.id === videoId);
+      if (ix < 0) return;
+      if (ix !== videoIx) { videoIx = ix; paintHead(); }
+      if (await player.load(match, vid())) then();
+      paintTicks();
+    }
+    const paintTicks = () => vid() && player.paintTicks(charting() ? charter.ticks() : attacks.filter((a) => a.videoId === vid().id).map((a) => ({ t: a.t, cls: a.team === 'A' ? 'a' : 'b' })));
 
     async function openVideo(ix) {
       videoIx = ix;
@@ -109,9 +139,11 @@
       const d = Math.round((nowT() - a.t) * 100) / 100;
       if (!d) return ui.toast('Already there.');
       const list = here().slice(later ? here().indexOf(a) : 0);
+      const whole = charter.from(vid().id, later ? a.t : -Infinity); // charted rallies move in one piece
       const move = async (by) => {
         for (const x of list) x.t = Math.round((x.t + by) * 100) / 100;
         await store.put('attacks', ...list);
+        if (whole.length) charter.shift(whole, by);
         attacks = store.attacksOf(matchId);
         paintAll(); paintLine();
       };
@@ -146,6 +178,7 @@
     // The context shown is the draft's, the selected attack's, or the live one.
     function ctx() {
       if (draft) return draftCtx;
+      if (charting()) return charter.ctx() || match.ctx;
       if (sel) return { set: sel.set, a: sel.scoreA, b: sel.scoreB, rotA: sel.rotA, rotB: sel.rotB, serve: sel.serve, team: sel.team, aSide: sel.team === 'A' ? sel.from : rally.flipSide(sel.from) };
       return match.ctx;
     }
@@ -161,6 +194,8 @@
     }
     function setCtx(patch) {
       const c = { ...ctx(), ...patch };
+      if (charting()) { if (charter.setCtx(patch)) return; match.ctx = c; saveMatch(); return paintPanel(); }
+      if (sel && sel.charted) return ui.toast(LOCKED);
       if (draft) { draftCtx = c; stamp(draft, c); }
       else if (sel) { stamp(sel, c); store.put('attacks', sel); paintTable(); }
       else { match.ctx = c; saveMatch(); }
@@ -168,13 +203,13 @@
     }
     function awardPoint(team, d) {
       const c = ctx();
-      if (d > 0 && !sel) return setCtx(rally.point(c, team, cfg().autoRotate));
+      if (d > 0 && !sel && !charter.rally) return setCtx(rally.point(c, team, cfg().autoRotate));
       setCtx(team === 'A' ? { a: Math.max(0, c.a + d) } : { b: Math.max(0, c.b + d) });
     }
     function toggleTeam() { setCtx({ team: rally.other(ctx().team) }); if (draft && FIELDS.indexOf(step) > 1) goStep('num'); }
     const flip = () => setCtx({ aSide: rally.flipSide(ctx().aSide) });
     const rotate = () => { const c = ctx(); const k = c.team === 'A' ? 'rotA' : 'rotB'; setCtx({ [k]: rally.NEXT_ROT[c[k]] }); };
-    function nextSet() { if (!cur() && match.ctx.set < match.bestOf) { match.ctx = rally.nextSet(match.ctx); saveMatch(); paintPanel(); ui.toast(`Set ${match.ctx.set}. Sides switched. Check both rotations.`); } }
+    function nextSet() { if (!cur() && !charter.rally && match.ctx.set < match.bestOf) { match.ctx = rally.nextSet(match.ctx); saveMatch(); paintPanel(); ui.toast(`Set ${match.ctx.set}. Sides switched. Check both rotations.`); } }
 
     /* ---------- tagging ---------- */
     function begin() {
@@ -202,6 +237,7 @@
     const otherPhase = () => pickPhase(phaseOf(cur()) === 'first' ? 'trans' : 'first');
     async function pickSetNo(num) {
       const a = cur();
+      if (a.charted) return ui.toast(LOCKED);
       await onRoster(a.team, num, 'S');
       change({ setterNo: num, setNoSet: true });
       const off = offense(a.team);
@@ -236,7 +272,9 @@
 
     function change(patch) {
       const a = cur();
+      if (a.charted && Object.keys(patch).some((k) => !OPEN.includes(k))) return ui.toast(LOCKED);
       Object.assign(a, patch);
+      if (a.charted) { if (a.path.length !== 1) charter.fromAttack(a, patch); return paintTable(); }
       if (a === sel) { store.put('attacks', a); paintTable(); }
     }
     function pick(field, value) {
@@ -250,7 +288,7 @@
     function pickSetter(v) { change({ setter: v, setterSet: true }); paintPanel(); }
     const typing = () => step === 'num' || step === 'setno';
     const enterNum = (n) => (step === 'setno' ? pickSetNo(n) : pickNum(n));
-    async function onRoster(t, num, pos = null) {
+    async function onRoster(t, num, pos = null, quiet = false) {
       const team = teams[t];
       let p = team.roster.find((x) => x.num === num);
       if (!p) {
@@ -258,12 +296,13 @@
         team.roster.push(p);
         team.roster.sort((x, y) => x.num - y.num);
         await store.put('teams', team);
-        ui.toast(`Added #${num} to the ${team.name} roster`);
+        if (!quiet) ui.toast(`Added #${num} to the ${team.name} roster`);
       }
       return p;
     }
     async function pickNum(num) {
       const a = cur();
+      if (a.charted) return ui.toast(LOCKED);
       const p = await onRoster(a.team, num);
       change({ num, pos: p.pos });
       buf = '';
@@ -298,6 +337,7 @@
     function cancel() { draft = null; step = null; paintAll(); if (resume) player.play(); }
 
     function remove(a) {
+      if (a.charted) return ui.toast(LOCKED);
       store.del('attacks', a.id);
       attacks = store.attacksOf(matchId);
       sel = null; step = null;
@@ -339,6 +379,14 @@
       open(list[i]);
       return true;
     }
+    function setTagging(v) {
+      if (draft) return ui.toast('Finish or cancel (Esc) the attack you are tagging first.');
+      charter.leave();
+      match.tagging = v;
+      sel = null; step = null;
+      player.clearClip();
+      saveMatch(); paintAll();
+    }
     function deselect() { sel = null; step = null; player.clearClip(); paintPanel(); paintTable(); paintLine(); }
 
     /* ---------- court tracing ---------- */
@@ -348,6 +396,13 @@
       else if (a.path.length > 1) change({ path: a.path.slice(0, 1) });
       else change({ path: [] });
       paintPanel();
+    }
+    // One click on the court or on the film: the start of the approach, then the contact, then the landing.
+    function tracePoint(a, p) {
+      if (!a.path.length) { if (a.contact) change({ path: [p, a.contact], contact: null }); else change({ path: [p] }); } else if (a.path.length === 1) change({ path: [a.path[0], p] });
+      else if (!a.land) change({ land: p });
+      else return;
+      if (step === 'trace' && a.land) nextStep(); else paintPanel();
     }
     function courtPanel(a) {
       const from = rally.sideOf(ctx(), ctx().team);
@@ -445,21 +500,29 @@
     const group = (field, label, kids, cls = '', onlabel = () => goStep(field)) => h('div', { class: `field ${step === field ? 'active' : ''} ${cls}`, role: 'group', 'aria-label': label },
       h('button', { type: 'button', class: 'field-label', disabled: !cur(), onclick: (e) => { e.currentTarget.blur(); onlabel(); } }, label), h('div', { class: 'chips' }, kids));
 
-    function ctxBlock() {
+    // Set, score and serve, the same in both ways of tagging.
+    function scoreRow() {
       const c = ctx();
       const score = (t) => h('div', { class: 'score' + (c.serve === t ? ' serving' : '') },
         h('button', { type: 'button', class: 'score-name', title: c.serve === t ? 'Serving' : 'Set as serving', onclick: (e) => { e.currentTarget.blur(); setCtx({ serve: t }); } }, h('i', { class: 'servedot' }), teams[t].name),
         h('button', { type: 'button', class: 'pm', 'aria-label': `Take a point from ${teams[t].name}`, onclick: (e) => { e.currentTarget.blur(); awardPoint(t, -1); } }, '−'),
         h('output', {}, String(t === 'A' ? c.a : c.b)),
         h('button', { type: 'button', class: 'pm', 'aria-label': `Point ${teams[t].name}`, title: `Point (${t === 'A' ? 'Q' : 'W'})`, onclick: (e) => { e.currentTarget.blur(); awardPoint(t, 1); } }, '+'));
-      const rotKey = c.team === 'A' ? 'rotA' : 'rotB';
       const sides = match.camera === 'side' ? [['left', 'Left'], ['right', 'Right']] : [['near', 'Near'], ['far', 'Far']];
-      const from = rally.sideOf(c, c.team);
+      const from = rally.sideOf(c, charting() ? 'A' : c.team);
+      const sidePick = [h('span', { class: 'mini-label' }, charting() ? `${teams.A.name} is on the` : 'Side', h('kbd', {}, 'F')),
+        ui.segmented(sides.map(([value, label]) => ({ value, label })), from, (v) => { if (v !== from) flip(); }, 'Side of the net on screen')];
+      const row = h('div', { class: 'ctx-row' },
+        h('div', { class: 'setpick' }, h('span', {}, 'Set'), ui.select([1, 2, 3, 4, 5].slice(0, match.bestOf).map((n) => ({ value: String(n), label: String(n) })), String(c.set), (v) => setCtx({ set: +v }), { class: 'dark', 'aria-label': 'Set number' })),
+        score('A'), score('B'));
+      return charting() ? h('div', { class: 'ctx' }, row, h('div', { class: 'ctx-row' }, sidePick)) : { row, sidePick };
+    }
+    function ctxBlock() {
+      const c = ctx();
+      const { row, sidePick } = scoreRow();
+      const rotKey = c.team === 'A' ? 'rotA' : 'rotB';
       const over = !cur() && c.set < match.bestOf && rally.setIsOver(c, match.bestOf);
-      return h('div', { class: 'ctx' },
-        h('div', { class: 'ctx-row' },
-          h('div', { class: 'setpick' }, h('span', {}, 'Set'), ui.select([1, 2, 3, 4, 5].slice(0, match.bestOf).map((n) => ({ value: String(n), label: String(n) })), String(c.set), (v) => setCtx({ set: +v }), { class: 'dark', 'aria-label': 'Set number' })),
-          score('A'), score('B')),
+      return h('div', { class: 'ctx' }, row,
         over ? h('button', { type: 'button', class: 'btn primary small', onclick: nextSet }, `Set ${c.set} is over. Start set ${c.set + 1} (S)`) : null,
         h('div', { class: 'ctx-row' },
           h('span', { class: 'mini-label' }, 'Attacking', h('kbd', {}, 'A')),
@@ -468,9 +531,9 @@
           h('span', { class: 'mini-label', title: 'The zone the setter is in' }, 'Rotation', h('kbd', {}, 'R')),
           ui.segmented([1, 6, 5, 4, 3, 2].map((n) => ({ value: n, label: String(n) })), c[rotKey], (v) => setCtx({ [rotKey]: v }), 'Rotation, by setter zone'),
           h('span', { class: 'grow' }),
-          h('span', { class: 'mini-label' }, 'Side', h('kbd', {}, 'F')),
-          ui.segmented(sides.map(([value, label]) => ({ value, label })), from, (v) => { if (v !== from) flip(); }, 'Side of the net on screen')));
+          sidePick));
     }
+    const modePick = () => (canChart() ? h('div', { class: 'tagmode' }, h('span', { class: 'mini-label' }, 'Tag'), ui.segmented([{ value: 'attacks', label: 'Attacks only' }, { value: 'touches', label: 'Every touch' }], charting() ? 'touches' : 'attacks', setTagging, 'What to tag')) : null);
 
     function setterChips(a) {
       const t = ctx().team;
@@ -486,13 +549,15 @@
     }
 
     function tagTab() {
+      if (charting()) return [modePick(), ...charter.panel()];
       const a = cur();
       const roster = teams[ctx().team].roster;
       const side = rally.sideOf(ctx(), ctx().team);
       const tall = side === 'near' || side === 'far';
       const act = (label, key, fn, cls = 'dark') => h('button', { type: 'button', class: 'btn small ' + cls, onclick: (e) => { e.currentTarget.blur(); fn(); } }, label, key ? h('kbd', {}, key) : null);
       const line = (big, small, cls, ...btns) => h('div', { class: 'status ' + cls }, h('div', {}, h('strong', {}, big), h('span', {}, small)), btns);
-      const status = draft ? line(`New attack at ${ui.clock(draft.t)}`, step === 'trace' ? 'Trace it on the court. Enter skips.' : HINTS[step], 'live', act('Cancel', 'Esc', cancel), act('Save', '⇧↵', finish, 'primary'))
+      player.floor.want(a && step === 'trace' && !(a.land && a.path.length > 1) ? (p) => tracePoint(a, lens.toAttack(a.from, p)) : null);
+      const status = draft ? line(`New attack at ${ui.clock(draft.t)}`, step === 'trace' ? `Trace it on the court${player.floor.ready ? ' or on the film' : ''}. Enter skips.` : HINTS[step], 'live', act('Cancel', 'Esc', cancel), act('Save', '⇧↵', finish, 'primary'))
         : sel ? line(`Attack ${attacks.indexOf(sel) + 1}`, step && step !== 'trace' ? HINTS[step] : 'Click a tag to edit it.', '', act('Delete', null, () => remove(sel)), act('Retag', 'E', () => goStep('pass')), act('New', 'N', begin, 'primary'))
         : line('Press N at contact', 'Q or W for points without an attack.', 'idle', act('New attack', 'N', begin, 'primary'));
       const numRow = group('num', 'Attacker', [
@@ -502,7 +567,7 @@
       const types = group('type', 'Set type', cfg().setTypes.map((t) => chip(t, a && a.type === t.id, (v) => pick('type', v))), 'types');
       const shots = group('shot', 'Shot', VB.SHOTS.filter((t) => !t.fromFile || (a && a.shot === t.id)).map((t) => chip(t, a && a.shot === t.id, (v) => pick('shot', v))));
       const results = group('result', 'Result', VB.RESULTS.map((t) => chip(t, a && a.result === t.id, (v) => pick('result', v))));
-      return [ctxBlock(), status,
+      return [modePick(), ctxBlock(), status,
         h('div', { class: 'fields' + (a ? '' : ' off') },
           h('div', { class: 'two' },
             group('pass', 'Pass', VB.PASSES.slice().reverse().map((p) => chip({ ...p, key: null }, a && a.pass === p.id, (v) => pick('pass', v))), 'inline'),
@@ -557,8 +622,21 @@
     /* ---------- attack list ---------- */
     const tableTools = h('div', { class: 'table-tools' });
     const tableBody = h('tbody');
+    const tableHead = h('thead');
+    const heads = (cols) => ui.swap(tableHead, h('tr', {}, cols.map((c) => h('th', { scope: 'col' }, c))));
+    function paintRallies() {
+      const t = charter.table();
+      heads(t.cols);
+      ui.swap(tableTools, h('strong', {}, t.title), h('span', { class: 'grow' }), attacks.length ? h('button', { type: 'button', class: 'btn dark small', onclick: () => VB.watch(attacks.map(row), match.title) }, 'Watch the attacks') : null);
+      tableBody.replaceChildren(...t.rows);
+      if (!t.rows.length) tableBody.append(h('tr', { class: 'empty' }, h('td', { colspan: t.cols.length }, t.empty)));
+      const on = tableBody.querySelector('.on') || (t.rows.length ? t.rows[t.rows.length - 1] : null);
+      if (on) on.scrollIntoView({ block: 'nearest' });
+    }
     const COLS = ['#', 'Time', 'Set', 'Score', 'Rot', 'Team', 'Phase', 'Pass', 'Setter', 'Att', 'Pos', 'Set type', 'Shot', 'Zone', 'Result'];
     function paintTable() {
+      if (charting()) return paintRallies();
+      heads(COLS);
       readPhases();
       const list = shown();
       const f = (key, label, opts) => ui.select([{ value: '', label }, ...opts], filter[key], (v) => { filter[key] = v; if (key === 'team') filter.num = ''; paintTable(); }, { class: 'dark' + (filter[key] ? ' set' : ''), 'aria-label': label });
@@ -605,6 +683,10 @@
       if (k === 'Escape' && player.drawing) return did(() => player.stopDrawing(false));
       if (film) return did(film);
 
+      if (charting()) {
+        if (charter.key(k, e)) return e.preventDefault();
+        if (charter.rally || 'aer'.includes(k) || k === 'Delete' || k === 'Backspace') return;
+      }
       if (cur() && step && tab === 'tag') {
         if (k === 'Enter') return did(() => (e.shiftKey ? finish() : typing() && buf ? enterNum(buf) : nextStep()));
         if (k === 'Backspace') return did(backStep);
@@ -640,18 +722,19 @@
     document.addEventListener('keydown', onKey);
 
     function shortcuts() {
+      const every = () => h('div', {}, list('Every touch', [['N', 'Next touch, at contact'], ['P S H', 'It is a pass, set or hit'], ['B D F', 'Block, dig or free ball'], ['7', 'Jersey number, Enter if needed'], ['0 1 2 3', 'How good the pass or dig was'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K', 'Point for whoever touched it last'], ['E', 'Point against them'], ['Mouse', 'Where it was, on the film or the court'], ['A', 'Switch the touch to the other team'], ['T', 'Set its time to this frame'], ['Enter', 'Skip a question'], ['Z', 'Undo'], ['Esc', 'Close the rally'], ['L', 'Between rallies: line-ups']]));
       const list = (title, rows) => h('section', {}, h('h3', {}, title), h('dl', { class: 'keys' }, rows.flatMap(([k, v]) => [h('dt', {}, k.split(' ').map((x) => h('kbd', {}, x))), h('dd', {}, v)])));
       ui.modal('Shortcuts', h('div', { class: 'keycols' },
         h('div', {}, list('Video, any time', [['Space', 'Play or pause'], ['← →', 'One second'], ['⇧← ⇧→', 'Ten seconds'], [', .', 'One frame'], ['[ ]', 'Slower, faster'], ['↑ ↓', 'Previous or next attack'], ['PgUp PgDn', 'Previous or next file']]),
-          list('Between attacks', [['N', 'New attack at contact'], ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['A', 'Switch attacking team'], ['R', 'Rotate the attacking team'], ['F', 'Switch side of the net'], ['S', 'Next set'], ['Z', 'Undo last save or delete'], ['E', 'Retag selected attack'], ['Del', 'Delete selected attack']])),
-        h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass quality'], ['S', 'Then a number: who set it'], ['F B', 'Setter front or back row'], ['T', 'First ball or transition'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [], { class: 'wide' });
+          charting() ? list('Between rallies', [['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['F', 'Switch side of the net'], ['S', 'Next set']]) : list('Between attacks', [['N', 'New attack at contact'], ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['A', 'Switch attacking team'], ['R', 'Rotate the attacking team'], ['F', 'Switch side of the net'], ['S', 'Next set'], ['Z', 'Undo last save or delete'], ['E', 'Retag selected attack'], ['Del', 'Delete selected attack']])),
+        charting() ? every() : h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass quality'], ['S', 'Then a number: who set it'], ['F B', 'Setter front or back row'], ['T', 'First ball or transition'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [], { class: 'wide' });
     }
 
     /* ---------- mount ---------- */
     root.className = 'room';
     root.append(head,
       h('div', { class: 'room-main' }, h('div', { class: 'room-film' }, lineBar, player.el),
-        h('div', { class: 'room-table' }, tableTools, h('div', { class: 'table-scroll' }, h('table', {}, h('thead', {}, h('tr', {}, COLS.map((c) => h('th', { scope: 'col' }, c)))), tableBody)))),
+        h('div', { class: 'room-table' }, tableTools, h('div', { class: 'table-scroll' }, h('table', {}, tableHead, tableBody)))),
       panel);
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     root.addEventListener('drop', async (e) => { e.preventDefault(); addVideos(await VB.media.fromDrop(e.dataTransfer)); });
@@ -659,13 +742,15 @@
     paintHead();
     paintAll();
     const start = attackId && attacks.find((a) => a.id === attackId);
-    if (start) { videoIx = Math.max(0, match.videos.findIndex((v) => v.id === start.videoId)); paintHead(); open(start); }
+    if (start && start.charted && charting()) { videoIx = Math.max(0, match.videos.findIndex((v) => v.id === start.videoId)); paintHead(); charter.openAttack(start); }
+    else if (start) { videoIx = Math.max(0, match.videos.findIndex((v) => v.id === start.videoId)); paintHead(); open(start); }
     else openVideo((match.lineup || []).length ? Math.max(0, match.videos.findIndex((v) => match.lineup.includes(v.id))) : attacks.length ? attacks[attacks.length - 1].fileIx || 0 : 0).then(() => {
       // Pick up where tagging stopped.
       const last = attacks[attacks.length - 1];
-      if (last && player.ready && !lining()) player.seek(last.t + 1);
+      const t = charting() ? charter.ticks().reduce((q, x) => Math.max(q, x.t), 0) : last && last.t;
+      if (t && player.ready && !lining()) player.seek(t + 1);
     });
 
-    return () => { document.removeEventListener('keydown', onKey); two.set(false); player.destroy(); };
+    return () => { document.removeEventListener('keydown', onKey); charter.leave(); two.set(false); player.destroy(); };
   };
 })();

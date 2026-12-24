@@ -21,11 +21,13 @@
     const stage = h('div', { class: 'stage' }, video, cover);
     const screens = h('div', { class: 'screens' }, stage);
     // Drawings go over the picture itself, not the black bars beside it.
-    const ink = VB.ink.layer(stage, () => {
+    const box = () => {
       const [W, H, w, k] = [stage.clientWidth, stage.clientHeight, video.videoWidth || 16, video.videoHeight || 9];
       const f = Math.min(W / w, H / k);
       return { x: (W - w * f) / 2, y: (H - k * f) / 2, w: w * f, h: k * f };
-    });
+    };
+    const watchers = new Set(); // told each time the picture or the clock changes
+    const ink = VB.ink.layer(stage, box);
     const playBtn = h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Play or pause (Space)' }, ui.icon('play'));
     const range = h('input', { type: 'range', min: 0, max: 1000, step: 1, value: 0, class: 'scrub', 'aria-label': 'Position in video' });
     const ticks = h('div', { class: 'ticks', 'aria-hidden': 'true' });
@@ -40,6 +42,7 @@
       btn('fwd1', 'Forward one frame (.)', () => step(1)),
       btn('next', 'Next clip', () => opts.onnext()),
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
+      h('span', { class: 'floor-slot' }),
       btn('pen', 'Draw on the film', () => drawHere()),
       btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || (screens.children.length > 1 ? el : stage)).requestFullscreen())));
 
@@ -116,6 +119,7 @@
         ? `${Math.max(0, t - a).toFixed(1)} / ${(b - a).toFixed(1)} s` : `${ui.clock(t)} / ${ui.clock(b)}`;
       if (opts.ontime) opts.ontime(t);
       if (api.onpaint) api.onpaint();
+      watchers.forEach((fn) => fn());
     }
     let marked = [];
     function paintTicks(marks = marked) {
@@ -209,15 +213,18 @@
     paintSpeeds();
     const el = h('div', { class: 'player' }, screens, bar);
     const api = {
-      el, stage, screens, onpaint: null, bar, video, load, cue, toggle, seek, skip, step, play, nudgeSpeed, paintTicks, paint, draw: drawHere, stopDrawing: (keep) => ink.finish(keep),
+      el, stage, screens, box, watch: (fn) => watchers.add(fn), onpaint: null, bar, video, load, cue, toggle, seek, skip, step, play, nudgeSpeed, paintTicks, paint, draw: drawHere, stopDrawing: (keep) => ink.finish(keep),
       get drawing() { return ink.busy; },
       clearClip() { clip = null; ended = false; },
       get clip() { return clip; },
       get ready() { return !!loaded; },
       get at() { return current; },
       showCover,
-      destroy() { ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
+      destroy() { if (api.floor) api.floor.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
     };
+    // Court lines, landing spots, set speed and the arc, drawn over the picture.
+    api.floor = VB.floor(api, opts.floor);
+    bar.querySelector('.floor-slot').replaceWith(api.floor.button);
     return api;
   }
 
@@ -248,6 +255,7 @@
       scope: 'clip', onprev: () => go(i - 1), onnext: () => go(i + 1),
       modes: [{ value: 'next', label: 'Play through' }, { value: 'loop', label: 'Loop clip' }, { value: 'stop', label: 'Stop after clip' }],
       onink: () => paintInk(),
+      floor: { spots: () => { const a = rows[i]; return a.touch ? [] : rows.filter((r) => !r.touch && r.m === a.m); }, from: () => rows[i].a.from, now: () => rows[i].a.id },
       instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
     });
     const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };

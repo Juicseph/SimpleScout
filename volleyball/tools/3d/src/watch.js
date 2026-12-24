@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { loadMotion } from './motion.js';
 import { loadBody, makePlayer } from './player.js';
-import { direct, setTime } from './director.js';
+import { direct } from './director.js';
 import { castOf } from './cast.js';
 import { kitsOf, COLORS } from './kits.js';
 import { buildArena, makeBall } from './arena.js';
@@ -14,6 +14,7 @@ import { film, frames, pickCodec } from './film.js';
 import '../../../js/core/points.js';
 import { makeDefend } from './defend.js';
 import '../../../js/ink.js';
+const tag = (num) => globalThis.VB.points.named(num) || '?'; // a player nobody wrote down
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const mix = (a, b, k) => a + (b - a) * k;
@@ -33,33 +34,8 @@ let FPSS = 1 / 60; // how long one drawn frame lasts, for shutter blur
 
 /* ---- words for what happened ---- */
 const KIND = { S: 'Serve', R: 'Pass', E: 'Set', A: 'Attack', B: 'Block', D: 'Dig', F: 'Free ball', O: 'Over' };
-const TEMPO = { Q: 'Quick', N: 'Slide', T: 'Fast set', U: 'Super', M: 'Medium', H: 'High ball', O: 'Set' };
 const { ending } = globalThis.VB.points; // shared with the app's own reports
-/* Time from hands to hitter and average speed along the ball's path. Raw file times only; nothing is claimed without them. */
-const PACE = [
-  [0.7, '#ff5a1f', 'Under 0.7 s'],
-  [1.0, '#ff9a3d', '0.7 to 1.0'],
-  [1.35, '#ffd08a', '1.0 to 1.35'],
-  [9, '#fff3dc', 'Over 1.35'],
-];
-export function pace(e, n) {
-  const T = setTime(e, n);
-  const name = n.label || TEMPO[n.tempo] || 'Set';
-  const sim = n.t - e.t;
-  const c = PACE.find((x) => (T || sim) < x[0])[1];
-  if (!T) return { name, color: c, sec: null };
-  const [dx, dy, dh] = [n.c[0] - e.c[0], n.c[1] - e.c[1], n.h - e.h];
-  const vy = dh / T + 4.905 * T;
-  let L = 0;
-  let q = null;
-  for (let k = 0; k <= 60; k++) {
-    const t = (k / 60) * T;
-    const p = [(dx * k) / 60, (dy * k) / 60, vy * t - 4.905 * t * t];
-    if (q) L += Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-    q = p;
-  }
-  return { name, color: c, sec: T, mph: (L / T) * 2.23694, m: L };
-}
+const { PACE, pace, rallyTime } = globalThis.VB.flight; // shared with the set speed drawn on film
 
 async function main() {
   await Promise.all(['800 40px "Fira Sans Extra Condensed"'].map((f) => document.fonts.load(f).catch(() => 0)));
@@ -658,7 +634,7 @@ async function main() {
           ...[...D.P[tm]]
             .sort((a, b) => a.num - b.num)
             .map((p) => {
-              const o = el('option', { value: p.a.id }, `${p.num}${p.lib ? ' libero' : ''}`);
+              const o = el('option', { value: p.a.id }, `${tag(p.num)}${p.lib ? ' libero' : ''}`);
               if (p.a === D.eye) o.selected = true;
               return o;
             }),
@@ -671,7 +647,7 @@ async function main() {
       dirty = true;
     };
     const tags = $('#tags');
-    D.tags = D.actors.map((a) => el('i', { class: a.side_ || a.p.team }, a.p.num));
+    D.tags = D.actors.map((a) => el('i', { class: a.side_ || a.p.team }, tag(a.p.num)));
     tags.replaceChildren(...D.tags);
     const E = test ? { k: '', t: test.say(R), by: R.hits[R.test.hi] } : ending(R);
     D.end = E;
@@ -808,7 +784,7 @@ async function main() {
       b.classList.toggle('mine', (!test && mineAt(a)) || !!a.shift);
     }
   };
-  const busyText = (a) => `${a.p.num} is playing the ball here, so that spot comes from the file. Pause a bit earlier or later.`;
+  const busyText = (a) => `${tag(a.p.num)} is playing the ball here, so that spot comes from the file. Pause a bit earlier or later.`;
   /* keeps someone on their own side and on the floor; sets how far they are being dragged */
   const drag = (a, p) => {
     const s = a.side === 'A' ? 1 : -1;
@@ -834,14 +810,14 @@ async function main() {
     const m = D.actors.find((x) => x.id === f.who);
     const off = m ? Math.hypot(foot(m).x + 4.5 - f.x, -foot(m).z - f.y) : 0;
     if (got && got.stuck) say.textContent = busyText(a);
-    else if (off > 0.45) say.textContent = `${a.p.num} could not get that far and still make the next touch in the file, so this is as close as it goes.`;
-    else say.textContent = `${a.p.num} moved. Play it to see them get there.`;
+    else if (off > 0.45) say.textContent = `${tag(a.p.num)} could not get that far and still make the next touch in the file, so this is as close as it goes.`;
+    else say.textContent = `${tag(a.p.num)} moved. Play it to see them get there.`;
   };
   const lay = () => {
     const had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.who : null;
     D.chips = D.actors.filter((a) => !test || (a.side === test.O && test.slotOf(a.p.num))).map((a) => {
       const slot = test ? test.slotName(test.slotOf(a.p.num)) : null;
-      const b = el('button', { type: 'button', class: a.side, 'data-who': a.id, ...(slot && !test.blocking(test.slotOf(a.p.num)) ? { 'data-slot': slot } : {}), 'aria-label': `${slot || nameOf(a.side)} ${a.p.num}. Arrow keys move.` }, a.p.num);
+      const b = el('button', { type: 'button', class: a.side, 'data-who': a.id, ...(slot && !test.blocking(test.slotOf(a.p.num)) ? { 'data-slot': slot } : {}), 'aria-label': `${slot || nameOf(a.side)} ${tag(a.p.num)}. Arrow keys move.` }, a.p.num);
       b.onpointerdown = (e) => {
         if (e.button) return;
         e.preventDefault();
@@ -1203,8 +1179,8 @@ async function main() {
             class: e.team,
             'data-i': i,
             style: `left:${pct(e.t)}%`,
-            title: `${e.num} ${nameOf(e.team)}: ${n}`,
-            'aria-label': `${e.num} ${nameOf(e.team)}: ${n}`,
+            title: `${tag(e.num)} ${nameOf(e.team)}: ${n}`,
+            'aria-label': `${tag(e.num)} ${nameOf(e.team)}: ${n}`,
             onclick: () => {
               seek(e.t - 0.55);
               play(true);
@@ -1267,10 +1243,10 @@ async function main() {
     const e = D.ev[k];
     now.replaceChildren(
       ...(done
-        ? [el('b', { class: D.end.by.team }, D.end.by.num), D.end.t.replace(/ by \S+$/, '')]
+        ? [el('b', { class: D.end.by.team }, tag(D.end.by.num)), D.end.t.replace(/ by \S+$/, '')]
         : e
-          ? [el('b', { class: e.team }, e.num), nameEv(e, k)]
-          : [el('b', { class: R.serve }, D.ev[0].num), 'Ready to serve']),
+          ? [el('b', { class: e.team }, tag(e.num)), nameEv(e, k)]
+          : [el('b', { class: R.serve }, tag(D.ev[0].num)), 'Ready to serve']),
     );
     document.querySelectorAll('#marks button:not(.pin)').forEach((b) => b.classList.toggle('done', +b.dataset.i <= k));
     $('#sa').textContent = R.a + (done && D.win === 'A' ? 1 : 0);
@@ -1333,7 +1309,11 @@ async function main() {
   $('#about').onclick = (e) => {
     if (e.target.id === 'about') e.target.close();
   };
-  $('#clockp').innerHTML = M.rallies.some((x) => x.hits.some((h) => h.exact))
+  if (M.byHand)
+    $('#filep').innerHTML = '<b>From your charting:</b> who touched the ball, what kind of touch it was, where on the court, and how good it was. The score and line-ups come from it too. A touch without a spot is put where that kind of ball is usually played, and a player nobody named wears a shirt without a number.';
+  $('#clockp').innerHTML = M.byHand
+    ? '<b>Times:</b> a touch charted with the film stopped is good to a frame. One charted while the film ran is only as exact as the key press, so no set speed is shown for it.'
+    : M.rallies.some((x) => x.hits.some((h) => h.exact))
     ? '<b>Times:</b> serves, passes, sets and attacks are timed to the split second from the .xml file. Digs and blocks are fitted between them.'
     : '<b>Times:</b> this match came from a .dvw alone, which only has whole seconds, so timing between touches is fitted and set speeds are not shown. Import it again with its .xml to get them.';
 
@@ -1383,7 +1363,7 @@ async function main() {
     const s = $('#fnum');
     s.append(el('option', { value: '' }, 'Any player'));
     for (const tm of ['A', 'B']) {
-      const ns = [...new Set(M.rallies.flatMap((x) => x.hits.filter((h) => h.team === tm).map((h) => h.num)))].sort((a, b) => a - b);
+      const ns = [...new Set(M.rallies.flatMap((x) => x.hits.filter((h) => h.team === tm).map((h) => h.num)))].filter((n) => tag(n) !== '?').sort((a, b) => a - b);
       s.append(el('optgroup', { label: nameOf(tm) }, ...ns.map((n) => el('option', { value: tm + n }, `${n}`))));
     }
     s.onchange = (e) => {
@@ -1584,18 +1564,6 @@ async function main() {
       rate = v;
     },
   };
-  /* Next to the film: file seconds to rally seconds, by the touches timed exactly, and then stay with it. */
-  const rallyTime = (at) => {
-    const E = D.ev.filter((e) => e.file != null);
-    if (!E.length) return at;
-    const X = E.filter((e) => e.exact);
-    if (X.length < 2) return at + E.reduce((s, e) => s + e.t - e.file, 0) / E.length;
-    const k = X.findIndex((e) => e.file > at);
-    if (k === 0) return X[0].t + at - X[0].file;
-    if (k < 0) return X[X.length - 1].t + at - X[X.length - 1].file;
-    const [a, b] = [X[k - 1], X[k]];
-    return mix(a.t, b.t, (at - a.file) / Math.max(0.01, b.file - a.file));
-  };
   let opening = false;
   /* For a highlight reel: one clip of a rally, frame by frame, to the page that writes the video. It asks for the next when it has room. */
   let took = null;
@@ -1640,7 +1608,7 @@ async function main() {
     const since = follow.playing ? clamp((wall() - follow.wall) / 1000, 0, 0.6) * follow.rate : 0;
     // A reel says where it is from one touch; the film view, in the file's own seconds.
     const hit = follow.hi === undefined ? null : D.ev.find((e) => e.i === follow.hi) || D.ev[0];
-    const to = clamp(hit ? hit.t + follow.at + since : rallyTime(follow.at + since), T0(), T1());
+    const to = clamp(hit ? hit.t + follow.at + since : rallyTime(D.ev, follow.at + since), T0(), T1());
     if (follow.cam && follow.cam !== shot && SHOTS[follow.cam]) setShot(follow.cam);
     playing = follow.playing && to < T1();
     rate = follow.rate;

@@ -114,6 +114,12 @@
   // A sample added by an earlier version of the app has no rallies yet.
   async function topUpSample() {
     const s = VB.SAMPLE;
+    for (const m of (s && s.matches) || []) { // or no court lines on its film
+      const mine = data.matches.get(m.id);
+      const add = mine ? mine.videos.filter((v) => !v.court && v.src && (m.videos.find((x) => x.id === v.id) || {}).court) : [];
+      add.forEach((v) => { v.court = m.videos.find((x) => x.id === v.id).court; });
+      if (add.length) await put('matches', mine);
+    }
     for (const [id, pack] of Object.entries((s && s.rallies) || {})) {
       if (!data.matches.has(id) || ralliesOf(id)) continue;
       await put('attacks', ...s.attacks.filter((a) => a.matchId === id && a.rally && data.attacks.has(a.id)).map((a) => ({ ...data.attacks.get(a.id), rally: a.rally })));
