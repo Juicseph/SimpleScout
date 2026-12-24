@@ -306,6 +306,32 @@ async function lines(b, id) {
   const nums = off.filter((x) => typeof x === 'number').sort((a, c) => a - c);
   console.log(`    ball to arc, in pixels of a 432-line film: ${nums.map((x) => Math.round(x)).join(' ') || off.join(' ')}`);
   assert.equal(await p.locator('.floor-speed').isVisible(), true);
+
+  // Serve speed has a switch of its own, and says what the Serve speed report says.
+  await p.locator('.playbar [aria-label^="Court lines"]').click();
+  const sw = (name) => p.locator('.floor-panel .switch', { hasText: name });
+  await sw('Set speed').click();
+  await sw('Serve speed').click();
+  assert.deepEqual(await p.evaluate(() => { const f = VB.store.settings().film; return [f.speed, f.serve]; }), [false, true]);
+  const want = await p.evaluate((x) => {
+    const m = VB.store.data.matches.get(x);
+    const rows = VB.pace.timed(VB.touches.serves(VB.touches.list(m, VB.store.ralliesOf(x), VB.store.attacksOf(x)))).filter((r) => r.mph);
+    const r = rows[Math.floor(rows.length / 2)];
+    const set = r.R.hits.findIndex((h, i) => h.skill === 'E' && r.R.hits[i + 1] && r.R.hits[i + 1].skill === 'A' && i < 4);
+    return { t: r.a.t, sec: r.sec, set: set < 0 ? null : r.a.t + r.R.hits[set].t - r.hit.t, text: `${Math.round(r.mph)} mph · ${r.sec.toFixed(2)} s`, num: r.num };
+  }, id);
+  const card = async (t) => { await p.evaluate((x) => { document.querySelector('.room video').currentTime = x; }, t); await p.waitForTimeout(260); return (await p.locator('.floor-speed').isVisible()) ? p.locator('.floor-speed').innerText() : ''; };
+  assert.equal(await card(want.t - 0.5), '', 'nothing before the serve');
+  const says = await card(want.t + want.sec * 0.6);
+  assert.ok(says.includes(want.text) && says.includes(`#${want.num}`) && says.includes('calculated'), `${says} is not ${want.text}`);
+  assert.equal(await card(want.t + want.sec + 1.3), '', 'gone after the pass, with set speed off');
+  if (want.set) {
+    await sw('Set speed').click();
+    assert.match(await card(want.set + 0.3), /hands to hitter/);
+  }
+  if (process.env.SHOTS) { await card(want.t + want.sec * 0.6); await p.screenshot({ path: `${process.env.SHOTS}/serve-${id}.png` }); }
+  await p.keyboard.press('Escape');
+  console.log(`ok  serve speed on film: ${want.text}, the same as the report`);
   await p.close();
 }
 

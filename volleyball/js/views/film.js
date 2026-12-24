@@ -12,13 +12,13 @@
     const addButton = () => h('button', { type: 'button', class: 'btn primary', 'aria-haspopup': 'menu', onclick: async (e) => {
       const at = e.currentTarget;
       const folder = await VB.folder.items();
-      ui.menu(at, [{ label: 'Import a stats file (.dvw or .xml)', run: () => VB.views.pickStats() }, { label: 'Tag film yourself', run: () => add() }, '-', ...folder]);
+      ui.menu(at, [{ label: 'Import stats files (.dvw, .xml)', run: () => VB.views.pickStats() }, { label: 'Tag film yourself', run: () => add() }, '-', ...folder]);
     } }, ui.icon('plus', 16), 'Add match');
     root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Matches'), h('span', { class: 'grow' }), matches.length ? addButton() : null), VB.folder.banner());
 
     if (!matches.length) {
       root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No matches for ${ws.name} yet`),
-        h('p', {}, 'Import a .dvw or .xml stats file, or add film and tag it yourself. You can also drop files anywhere on this page, or keep every match in one folder.'),
+        h('p', {}, 'Import .dvw and .xml stats files, one match or many at once, or add film and tag it yourself. You can also drop files anywhere on this page, or keep every match in one folder.'),
         h('div', { class: 'row' }, addButton())));
     } else root.append(h('div', { class: 'matches' }, matches.map(row)));
     root.append(VB.backups.line());

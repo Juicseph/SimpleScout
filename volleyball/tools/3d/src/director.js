@@ -130,6 +130,7 @@ export function direct(R, opt) {
   const who = (e) => P[e.team].find((p) => p.num === e.num);
   for (const t of ['A', 'B']) for (const p of P[t]) p.cast = cast(t, p);
   ev.forEach((e) => {
+    e.wall = R.hits[e.i].wall || null; // how far each blocker gets, when a coach changed the set
     const p = (e.p = who(e));
     if (!p) return;
     const S = p.cast.scale;
@@ -573,7 +574,7 @@ export function direct(R, opt) {
   const shade = (team, p, t) => {
     const q = [...baseSpot(p)];
     const c = coming(team, t);
-    if (!c) return q;
+    if (!c || c.hit.wall) return q; // nobody can have read a ball that was never set
     const quick = 'QN'.includes(c.hit.tempo);
     if (p.front && (quick || (c.blk && c.blk.p === p))) {
       const x = court(team, c.blk && c.blk.p === p ? c.blk.c : c.hit.cross || c.hit.c)[0];
@@ -697,16 +698,17 @@ export function direct(R, opt) {
     const put = (p) => wish(p, t, 0.6);
     const first = (p) => (eBlk && eBlk.p === p ? -9 : put(p) ? -4 : 0);
     const near = F.filter((p) => (!(eDig && eDig.p === p) && !(put(p) && put(p)[1] < -1.3)) || (eBlk && eBlk.p === p)).sort((a, b) => first(a) - first(b) || gap(a) - gap(b));
-    const bl = near
+    const bl = eHit.wall ? eHit.wall.map((w) => F.find((p) => p.num === w.num)).filter(Boolean) : near
       .slice(0, Math.min(3, want))
       .filter((p) => (eBlk && eBlk.p === p) || (free(p, t0) && Math.hypot(p.at[0] - x, p.at[1] + 0.6) < 0.7 + 3.4 * Math.max(0, t - 0.3 - Math.max(t0, p.t))));
     const list = bl.sort((a, b) => NETX[a.job] - NETX[b.job]);
+    const got = (p) => eHit.wall && eHit.wall.find((w) => w.num === p.num);
     const mid = eBlk && eBlk.p && list.includes(eBlk.p) ? null : x;
     list.forEach((p, i) => {
       let bx = x + (i - (list.length - 1) / 2) * 0.62;
       if (mid === null) bx = court(team, eBlk.c)[0] + (i - list.indexOf(eBlk.p)) * 0.62;
       if (put(p) && !(eBlk && eBlk.p === p)) bx = put(p)[0];
-      doBlock({ p, t, x: clamp(bx, 0.35, 8.65), hit: x, eBlk: eBlk && eBlk.p === p ? eBlk : null, t0, quick });
+      doBlock({ p, t, x: got(p) ? got(p).at : clamp(bx, 0.35, 8.65), hit: x, eBlk: eBlk && eBlk.p === p ? eBlk : null, t0, quick, set: !!got(p) });
       busy.set(p, t + 0.5);
     });
     const within = (p, q) => {
@@ -769,7 +771,7 @@ export function direct(R, opt) {
     const jumpAt = tb - 0.56 * 0.47;
     {
       const can = 0.35 + 3.4 * Math.max(0, jumpAt - from - 0.1);
-      if (!b.eBlk && Math.abs(b.x - p.at[0]) > can) {
+      if (!b.eBlk && !b.set && Math.abs(b.x - p.at[0]) > can) {
         b.x = p.at[0] + Math.sign(b.x - p.at[0]) * can;
         land[0] = court(team, [b.x, 0])[0];
       }
@@ -786,8 +788,8 @@ export function direct(R, opt) {
     const s = team === 'A' ? 1 : -1;
     if (far > 0.55 && room > 0.72) {
       step = Math.sign(dx) * s;
-      const run = Math.max(0, Math.min(far - 1.05, (b.eBlk ? 4.6 : 3.1) * (jumpAt - 0.64 - from - 0.12)));
-      const last = b.eBlk ? far - run : Math.min(1.85, far - run);
+      const run = Math.max(0, Math.min(far - 1.05, (b.eBlk || b.set ? 4.6 : 3.1) * (jumpAt - 0.64 - from - 0.12)));
+      const last = b.eBlk || b.set ? far - run : Math.min(1.85, far - run);
       b.x = p.at[0] + Math.sign(dx) * (run + last);
       land[0] = court(team, [b.x, 0])[0];
       if (run > 0.15) go(p, from, jumpAt - 0.64, [p.at[0] + Math.sign(dx) * run, -0.62], { pose: 'net', ov: { h: 0.9, w: 0.46 }, fast: true });
@@ -795,7 +797,7 @@ export function direct(R, opt) {
       pre = court(team, p.at);
     } else if (far > 0.1 && p.t < jumpAt - 0.5) go(p, from, jumpAt - 0.3, [b.x, -0.55], { pose: 'net', ov: { h: 0.9 } });
     const reachX = p.at[0];
-    if (!pre && !b.eBlk && Math.abs(reachX - b.x) > 0.5) {
+    if (!pre && !b.eBlk && !b.set && Math.abs(reachX - b.x) > 0.5) {
       land[0] = court(team, [mix(reachX, b.x, 0.5), 0])[0];
     }
     const hx = b.eBlk ? b.eBlk.c[0] : land[0] + (court(team, [b.hit, 0])[0] - land[0]) * 0.18;

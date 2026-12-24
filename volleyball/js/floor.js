@@ -1,13 +1,13 @@
 /*
- * Drawn over the film: court lines, landing spots, set speed and the ball's arc, each with its own switch.
+ * Drawn over the film: court lines, landing spots, serve speed, set speed and the ball's arc, each with its own switch.
  *
- * The coach clicks points of the court once per camera position. Nothing here looks at the picture. Set speed and
+ * The coach clicks points of the court once per camera position. Nothing here looks at the picture. The speeds and
  * the arc come from the touch times and spots, with the same calculation as the 3D view (VB.flight).
  */
 (function () {
   const VB = window.VB;
   const { h, s, ui, store, lens, flight } = VB;
-  const SWITCHES = [['lines', 'Court lines'], ['spots', 'Landing spots'], ['speed', 'Set speed'], ['arc', 'Ball arc']];
+  const SWITCHES = [['lines', 'Court lines'], ['spots', 'Landing spots'], ['serve', 'Serve speed'], ['speed', 'Set speed'], ['arc', 'Ball arc']];
   const NETS = [{ value: '2.24', label: "Women, 2.24 m" }, { value: '2.43', label: "Men, 2.43 m" }, { value: '2.13', label: "Lower, 2.13 m" }];
 
   const chosen = () => store.settings().film || {};
@@ -118,7 +118,7 @@
       });
     }
 
-    /* ---------- the ball: set speed and arc ---------- */
+    /* ---------- the ball: serve speed, set speed and arc ---------- */
     let data = null; // { match, times, pack, flown }
     const refresh = () => { data = null; last = {}; paint(); };
     function ball() {
@@ -151,6 +151,7 @@
       const near = D.attacks.filter((a) => a.from && a.set === q.R.set).sort((x, y) => Math.abs((x.rally || [0])[0] - q.ri) - Math.abs((y.rally || [0])[0] - q.ri))[0];
       return near ? (near.team === 'A' ? near.from : VB.rally.flipSide(near.from)) : null;
     }
+    const serveTimed = () => { const D = ball(); return !!D && !!D.rallies && D.rallies.some((R) => VB.pace.between(R.hits[0], R.hits[1])); };
     const timed = () => { const D = ball(); return !!D && !!D.rallies && D.rallies.some((R) => R.hits.some((x, i) => x.skill === 'E' && R.hits[i + 1] && flight.setTime({ ...x, file: x.t }, { ...R.hits[i + 1], file: R.hits[i + 1].t }))); };
 
     function drawArc(F, q) {
@@ -171,17 +172,29 @@
       return out;
     }
     let said = '';
-    function drawSpeed(q) {
-      const i = q ? q.ev.findIndex((e, k) => e.skill === 'E' && q.ev[k + 1] && q.ev[k + 1].skill === 'A' && q.ev[k + 1].team === e.team && q.t >= e.t && q.t < q.ev[k + 1].t + 1.1) : -1;
+    const SERVE = '#7cc4ff'; // a cool color, as the sets run from white to orange
+    /* The serve, from the server's hand until a second after the pass. */
+    function serveNow(q) {
+      const [e, n] = [q.ev[0], q.ev[1]];
+      if (!e || !n || e.skill !== 'S' || n.skill !== 'R' || q.t < e.t || q.t >= n.t + 1.1) return null;
+      const p = VB.pace.between(q.R.hits[0], q.R.hits[1]);
+      const who = e.num ? `#${e.num}’s serve` : 'Serve';
+      return [p ? `${p.mph == null ? '' : Math.round(p.mph) + ' mph · '}${p.sec.toFixed(2)} s` : who, p ? `${who}, hand to pass · calculated` : 'No exact time for this serve', SERVE];
+    }
+    function setNowSpeed(q) {
+      const i = q.ev.findIndex((e, k) => e.skill === 'E' && q.ev[k + 1] && q.ev[k + 1].skill === 'A' && q.ev[k + 1].team === e.team && q.t >= e.t && q.t < q.ev[k + 1].t + 1.1);
       const p = i < 0 ? null : flight.pace(q.ev[i], q.ev[i + 1]);
-      card.hidden = !p;
-      if (!p) { said = ''; return; }
-      const text = p.sec === null ? `${p.name}|No exact time for this set` : `${p.sec.toFixed(2)} s · ${Math.round(p.mph)} mph|${p.name}, hands to hitter · calculated`;
-      if (text === said) return;
-      said = text;
-      const [big, small] = text.split('|');
-      card.style.borderLeftColor = p.color;
-      ui.swap(card, h('strong', {}, big), h('span', {}, small));
+      return p && [p.sec === null ? p.name : `${p.sec.toFixed(2)} s · ${Math.round(p.mph)} mph`, p.sec === null ? 'No exact time for this set' : `${p.name}, hands to hitter · calculated`, p.color];
+    }
+    // One card for both. Once the setter has the ball, the set is what counts.
+    function drawSpeed(q, on) {
+      const now = q && ((on.speed && setNowSpeed(q)) || (on.serve && serveNow(q)));
+      card.hidden = !now;
+      if (!now) { said = ''; return; }
+      if (now.join() === said) return;
+      said = now.join();
+      card.style.borderLeftColor = now[2];
+      ui.swap(card, h('strong', {}, now[0]), h('span', {}, now[1]));
     }
 
     /* ---------- drawing ---------- */
@@ -201,11 +214,11 @@
         gSpots.replaceChildren(...(from ? drawSpots(F, rows, from).filter(Boolean) : []));
         if (!from) heat.getContext('2d').clearRect(0, 0, heat.width, heat.height);
       });
-      const q = ready && !edit && (on.arc || on.speed) ? rallyNow() : null;
+      const q = ready && !edit && (on.arc || on.speed || on.serve) ? rallyNow() : null;
       const arc = q && on.arc && F && F.tall ? drawArc(F, q) : [];
       gArc.replaceChildren(...arc);
       tag.hidden = !arc.length;
-      drawSpeed(on.speed ? q : null);
+      drawSpeed(q, on);
       svg.classList.toggle('grab', !!(want && F) || !!edit);
       svg.classList.toggle('want', !!(want && F));
       if (panel) paintPanel();
@@ -340,13 +353,14 @@
 
     /* ---------- the switches ---------- */
     let panel = null;
-    const button = h('button', { type: 'button', class: 'btn dark icon-only floor-btn', 'aria-label': 'Court lines, set speed and ball arc', title: 'Court lines, set speed and ball arc', 'aria-expanded': 'false', onclick: (e) => { if (e.detail) button.blur(); if (panel) closePanel(); else openPanel(); } }, ui.icon('layers'));
+    const button = h('button', { type: 'button', class: 'btn dark icon-only floor-btn', 'aria-label': 'Court lines, serve and set speed, ball arc', title: 'Court lines, serve and set speed, ball arc', 'aria-expanded': 'false', onclick: (e) => { if (e.detail) button.blur(); if (panel) closePanel(); else openPanel(); } }, ui.icon('layers'));
     let shown = '';
     function why(id) {
       if (!player.ready) return 'Open the film first.';
       const c = setNow();
       const F = c && fit(c);
       if (id === 'speed') return !store.ralliesOf(match().id) ? 'Needs the touches: a .dvw file, or rallies you chart.' : !timed() ? 'Needs exact times: the .dvw with its .xml, or touches charted with the film stopped on them.' : '';
+      if (id === 'serve') return !store.ralliesOf(match().id) ? 'Needs the touches: a .dvw file, or rallies you chart.' : !serveTimed() ? 'Needs exact times: the .dvw with its .xml, or a serve and pass charted with the film stopped on them.' : '';
       if (!F) return 'Set up the court lines first.';
       if (id === 'spots') return opts.spots ? '' : 'Not for these clips.';
       if (id === 'arc') return !store.ralliesOf(match().id) ? 'Needs the touches: a .dvw file, or rallies you chart.' : F.tall ? '' : 'Needs two clicks on the top of the net.';
@@ -365,7 +379,7 @@
       }), h('div', { class: 'floor-links' }, player.ready ? link(c ? 'Fix the court lines' : 'Set up court lines', () => setup()) : null,
         c && fit(c) && !fit(c).tall ? link('Add the net', () => setup({ net: true })) : null,
         c ? link('Camera moved: new lines from here', () => setup({ fresh: true })) : null),
-      h('p', { class: 'muted small' }, 'The camera has to stay still. Speed and arc are worked out from touch times and spots, not measured on the picture.'));
+      h('p', { class: 'muted small' }, 'The camera has to stay still. Speeds and arc are worked out from touch times and spots, not measured on the picture.'));
     }
     const away = (e) => { if (panel && !panel.contains(e.target) && !button.contains(e.target)) closePanel(); };
     function openPanel() {

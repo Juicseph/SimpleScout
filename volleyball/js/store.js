@@ -139,7 +139,7 @@
    */
   async function newerSample(id) {
     const [mine, fresh] = [ralliesOf(id), VB.SAMPLE.rallies[id]];
-    if (!mine || !data.matches.has(id) || mine.rallies.length !== fresh.rallies.length || mine.rallies.some((r) => r.hits.some((x) => x.code)) || !fresh.rallies.some((r) => r.hits.some((x) => x.code))) return;
+    if (!mine || !data.matches.has(id) || mine.rallies.length !== fresh.rallies.length || (mine.v || 0) >= (fresh.v || 0)) return;
     const now = JSON.parse(JSON.stringify(fresh));
     mine.rallies.forEach((r, i) => {
       const f = now.rallies[i];
@@ -149,8 +149,10 @@
       r.hits = f.hits;
     });
     for (const t of ['A', 'B']) mine.teams[t].players = { ...now.teams[t].players, ...mine.teams[t].players };
+    mine.v = fresh.v;
     await saveRallies(id, mine);
-    const marks = VB.SAMPLE.attacks.filter((a) => a.blockAt && data.attacks.has(a.id) && !data.attacks.get(a.id).blockAt).map((a) => ({ ...data.attacks.get(a.id), blockAt: JSON.parse(JSON.stringify(a.blockAt)) }));
+    // the block marks go with the film, which is new too
+    const marks = VB.SAMPLE.attacks.filter((a) => a.matchId === id && a.blockAt && data.attacks.has(a.id)).map((a) => ({ ...data.attacks.get(a.id), blockAt: JSON.parse(JSON.stringify(a.blockAt)) }));
     if (marks.length) await put('attacks', ...marks);
     const teams = VB.SAMPLE.teams.filter((t) => data.teams.has(t.id)).map((t) => { const have = data.teams.get(t.id); return { ...have, roster: [...have.roster, ...t.roster.filter((p) => !have.roster.some((x) => x.num === p.num))] }; });
     if (teams.length) await put('teams', ...teams);

@@ -28,6 +28,15 @@
   VB.views.laneOf = (rows) => { const [top] = VB.stats.mix(rows, (r) => r.lane || null); return top && top.n >= rows.length * 0.8 ? top.id : null; };
   VB.views.laneKey = () => h('div', { class: 'legend' }, VB.LANES.map((l) => h('span', {}, h('i', { class: 'sw', style: { background: l.color } }), l.label)));
 
+  /* Where a group of sets went, as one bar with a part for each lane. laneOf(r): which. more(lane): another line for the tooltip. */
+  VB.views.laneMix = (rows, laneOf, label, play, more) => h('div', { class: 'mix lanemix' }, VB.LANES.map((l) => {
+    const hit = rows.filter((r) => laneOf(r) === l.id);
+    if (!hit.length) return null;
+    const seg = h('i', { style: { flex: `${hit.length} 0 0`, background: l.color } });
+    ui.tip(seg, () => [h('strong', {}, `${l.label} ${VB.stats.pct(hit.length / rows.length)}`), h('div', {}, `${hit.length} of ${rows.length}${more ? `, ${more(l.id)}` : ''}`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+    return ui.clickable(seg, `${label}, ${l.label.toLowerCase()}, ${hit.length} of ${rows.length}. Watch.`, () => play(hit, `${label.toLowerCase()}, sets ${l.label.toLowerCase()}`));
+  }));
+
   /*
    * cols: column names after the first. lines: { label, hint, n, rows, cells, other, dot }, where a cell is text,
    * an element, or { text, rows, say, tone } to play its own clips. dot: a color to put before the label.

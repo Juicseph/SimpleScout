@@ -33,7 +33,7 @@
    * rows: attacks with `route`, and `wall` where the block was counted. rest: the balls that went to someone else, as the middle's
    * own quick says nothing about whom the route freed. open: of those, the ones without two closed blockers.
    */
-  const OPEN = ['none', 'one', 'gap'];
+  const { OPEN } = VB.beat;
   // Who got the ball: the middle who ran, wherever the route went, or the lane of whoever else it was. A slide is theirs too.
   const goes = (r) => ((r.pos ? r.pos === 'MB' : r.lane === 'middle' || r.type === 'Slide') ? 'middle' : r.lane === 'middle' ? null : r.lane);
   function side(rows) {
@@ -59,13 +59,8 @@
     for (const [id, rs] of VB.stats.groupBy(run, (r) => r.route)) {
       const others = run.filter((r) => r.route !== id);
       const test = (outcome, of, is) => {
-        const [a, b] = [rs.filter(of), others.filter(of)];
-        if (a.length < LEAST || b.length < LEAST) return;
-        const [j, k] = [a, b].map((x) => x.filter(is).length);
-        const p = (j + k) / (a.length + b.length);
-        if (Math.min(p, 1 - p) * Math.min(a.length, b.length) < 4) return; // one ball more or less would change what it says
-        const z = p > 0 && p < 1 ? (j / a.length - k / b.length) / Math.sqrt(p * (1 - p) * (1 / a.length + 1 / b.length)) : 0;
-        if (Math.abs(z) >= least) out.push({ cond: `When the middle runs a ${nameOf(id).toLowerCase()},`, route: id, outcome, k: j, n: a.length, share: j / a.length, base: k / b.length, z, rows: a.filter(is) });
+        const t = VB.stats.apart(rs.filter(of), others.filter(of), is, { least, few: LEAST });
+        if (t) out.push({ cond: `When the middle runs a ${nameOf(id).toLowerCase()},`, route: id, outcome, ...t });
       };
       for (const l of VB.LANES) test(LANE_SAY[l.id], goes, (r) => goes(r) === l.id);
       const else_ = (r) => goes(r) !== 'middle';
@@ -80,21 +75,10 @@
    * together, because the middle runs more off good passes, and good passes open the block by themselves.
    */
   function anyRoute(rows) {
-    const seen = rows.filter((r) => r.wall && goes(r) !== 'middle' && r.pass != null);
-    let [got, due, spread] = [0, 0, 0];
-    const both = [];
-    for (const [, rs] of VB.stats.groupBy(seen, (r) => r.pass)) {
-      const [a, b] = [rs.filter((r) => r.route !== NONE), rs.filter((r) => r.route === NONE)];
-      if (!a.length || !b.length) continue;
-      const [n, k] = [rs.length, rs.filter((r) => OPEN.includes(r.wall)).length];
-      got += a.filter((r) => OPEN.includes(r.wall)).length;
-      due += (a.length * k) / n;
-      spread += (a.length * b.length * k * (n - k)) / (n * n * (n - 1));
-      both.push(...rs);
-    }
+    const { z, both } = VB.stats.within(rows.filter((r) => r.wall && goes(r) !== 'middle' && r.pass != null), (r) => r.route !== NONE, (r) => OPEN.includes(r.wall), (r) => r.pass);
     const part = (f) => { const rs = both.filter(f); const hit = rs.filter((r) => OPEN.includes(r.wall)); return { rows: hit, k: hit.length, n: rs.length }; };
     const [on, off] = [part((r) => r.route !== NONE), part((r) => r.route === NONE)];
-    return { on, off, z: spread > 0 ? (got - due) / Math.sqrt(spread) : 0, ok: on.n >= LEAST && off.n >= LEAST };
+    return { on, off, z, ok: on.n >= LEAST && off.n >= LEAST };
   }
 
   VB.middle = { anyRoute, goes, ROUTES, NONE, OPEN, LEAST, nameOf, isRoute, routes, side, table, stands };

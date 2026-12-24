@@ -18,6 +18,7 @@ npm run build
 | `src/photo.js` | The photo dialog. The photo itself is `photo` in `src/picture.js`: one moment drawn hundreds of times and averaged |
 | `src/player.js`, `src/kits.js`, `src/cast.js` | The body, the uniform, and a generic look chosen from the shirt number |
 | `src/people.js` | Benches, coaches, officials and the scorers' table |
+| `src/swap.js` | Change the set: the real rally up to the setter, then another ball, with the block from `js/core/reach.js` |
 | `src/film.js` | Saves a rally as an MP4, frame by frame |
 | `src/arena.js`, `src/picture.js` | The gym, and the lighting, shadows, reflections, focus and motion blur |
 | `motion.json`, `body.json` | Movement and body data |

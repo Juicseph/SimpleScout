@@ -222,6 +222,40 @@
     return after;
   }
 
+  /*
+   * Is one group different from another by more than luck? Null when either is small, when one ball more or less would change the
+   * answer, or when the gap is under `least` standard errors.
+   */
+  function apart(a, b, is, { least = 2, few = 10 } = {}) {
+    if (a.length < few || b.length < few) return null;
+    const [j, k] = [a, b].map((x) => x.filter(is).length);
+    const p = (j + k) / (a.length + b.length);
+    if (Math.min(p, 1 - p) * Math.min(a.length, b.length) < 4) return null;
+    const z = (j / a.length - k / b.length) / Math.sqrt(p * (1 - p) * (1 / a.length + 1 / b.length));
+    return Math.abs(z) >= least ? { k: j, n: a.length, share: j / a.length, base: k / b.length, z, rows: a.filter(is) } : null;
+  }
+
+  /*
+   * Do two groups differ once like is compared with like? Worked out inside each kind (the same pass, or the same hitter) and put
+   * together, so that a group with more of one kind does not win or lose by that alone. z above 0: more `hit` in the first group.
+   * due: how many the first group would have had if it were no different. both: the rows that had something to be compared with.
+   */
+  function within(rows, first, hit, kindOf) {
+    let [got, due, spread, n1] = [0, 0, 0, 0];
+    const both = [];
+    for (const [, rs] of groupBy(rows, kindOf)) {
+      const a = rs.filter(first).length;
+      if (!a || a === rs.length) continue;
+      const [n, k] = [rs.length, rs.filter(hit).length];
+      got += rs.filter((r) => first(r) && hit(r)).length;
+      due += (a * k) / n;
+      n1 += a;
+      spread += (a * (n - a) * k * (n - k)) / (n * n * (n - 1));
+      both.push(...rs);
+    }
+    return { z: spread > 0 ? (got - due) / Math.sqrt(spread) : 0, got, due, n: n1, both };
+  }
+
   function order(p, q) {
     const [a, b] = [p.a || p, q.a || q];
     if (a.matchId !== b.matchId) return a.matchId < b.matchId ? -1 : 1;
@@ -229,5 +263,5 @@
     return a.t - b.t;
   }
 
-  VB.stats = { STAGES, stageOf, phases, enrich, enrichAll, setters, summary, groupBy, mix, pct, eff, attackerTells, setterTells, teamTells, goBack, order, SITUATIONS };
+  VB.stats = { STAGES, stageOf, phases, enrich, enrichAll, setters, summary, groupBy, mix, pct, eff, attackerTells, setterTells, teamTells, goBack, apart, within, order, SITUATIONS };
 })(typeof window !== 'undefined' ? window : globalThis);

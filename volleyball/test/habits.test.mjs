@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const CORES = ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'goals', 'flight', 'lens', 'chart', 'risk', 'pace', 'wall', 'middle', 'subs', 'approach', 'blocktime', 'finder', 'backup'];
+const CORES = ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'goals', 'flight', 'lens', 'chart', 'risk', 'pace', 'wall', 'beat', 'middle', 'spot', 'next', 'reach', 'subs', 'approach', 'blocktime', 'finder', 'backup'];
 for (const f of CORES) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
@@ -269,4 +269,130 @@ test('touches turn a quick rally into a full one once they say how it ended', ()
   assert.deepEqual([R.quick, R.till, R.won], [undefined, undefined, 'B']);
   assert.equal(VB.chart.sync(p, m, [], { teams, offOf: () => null }).put.length, 1);
   assert.deepEqual(copy(VB.chart.told(p)), [0]);
+});
+
+/* ---------- how fast beats the block ---------- */
+const dice = (seed) => () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+const fastBall = (rnd, open, pass = 2 + Math.floor(rnd() * 2)) => { const sec = Math.round((0.9 + rnd() * 1.1) * 100) / 100; return { sec, pass, wall: rnd() < open(sec, pass) ? 'gap' : 'two' }; };
+
+test('the time where the block stops being late is found, and splits the sets', () => {
+  const rnd = dice(11);
+  const rows = Array.from({ length: 90 }, () => fastBall(rnd, (sec) => (sec < 1.3 ? 0.6 : 0.08)));
+  const l = VB.beat.line(rows);
+  assert.ok(l.sure && Math.abs(l.cut - 1.3) <= 0.1, `found ${l.cut}`);
+  assert.equal(l.fast.length + l.slow.length, 90);
+  assert.ok(l.fast.every((r) => r.sec < l.cut) && l.slow.every((r) => r.sec >= l.cut));
+  assert.deepEqual(VB.beat.line(rows).luck, l.luck, 'the same answer every time');
+  const b = VB.beat.bins(rows);
+  assert.equal(b.reduce((n, x) => n + x.open.length + x.closed.length, 0), 90);
+  assert.ok(b.every((x) => [...x.open, ...x.closed].every((r) => r.sec >= x.from - 1e-9 && r.sec < x.to)));
+});
+
+test('luck alone, or the pass alone, hardly ever makes a line', () => {
+  const rnd = dice(5);
+  let [luck, pass] = [0, 0];
+  for (let k = 0; k < 60; k++) if (VB.beat.line(Array.from({ length: 60 }, () => fastBall(rnd, () => 0.3))).sure) luck++;
+  // Good passes: quick sets and an open block. Bad ones: high sets and a closed one. Speed itself does nothing.
+  for (let k = 0; k < 60; k++) if (VB.beat.line(Array.from({ length: 60 }, (_, i) => ({ ...fastBall(rnd, () => (i % 2 ? 0.55 : 0.05), i % 2 ? 3 : 1), sec: Math.round((i % 2 ? 1 + rnd() * 0.5 : 1.3 + rnd() * 0.6) * 100) / 100 }))).sure) pass++;
+  assert.ok(luck <= 7 && pass <= 7, `${luck} and ${pass} of 60`);
+  assert.equal(VB.beat.line(Array.from({ length: 23 }, () => fastBall(rnd, () => 0.3))).enough, false);
+});
+
+/* ---------- where the pass leaves the setter ---------- */
+test('each set knows the spot it was played from, and every spot is in one area', () => {
+  const at = VB.spot.spots(pack, attacks);
+  assert.ok(at.size > 150);
+  for (const a of attacks.filter((x) => at.has(x.id))) assert.deepEqual(at.get(a.id), pack.rallies[a.rally[0]].hits[a.rally[1] - 1].at);
+  const rows = swings.filter((r) => at.has(r.id)).map((r) => ({ ...r, spot: at.get(r.id) }));
+  const T = VB.spot.table(rows);
+  assert.equal(T.reduce((n, x) => n + x.n, 0), rows.length);
+  assert.deepEqual([[4.49, -2], [4.5, -2.01], [0, -3], [9, -3.01], [12, 0.4]].map(VB.spot.areaOf), ['near-l', 'off-r', 'off-l', 'deep-r', 'near-r']);
+  assert.equal(VB.spot.spots(null, attacks).size, 0);
+});
+
+test('the spot is held against sets off the same grade', () => {
+  const set = (spot, pass, lane) => ({ spot, pass, lane, pos: lane === 'middle' ? 'MB' : 'OH', result: 'dug', wall: 'two' });
+  const [net, deep] = [[6, -1], [5, -5]];
+  // The grade does everything here: 3 passes feed the middle wherever the setter stands.
+  const flat = [...Array(20)].flatMap((_, i) => [set(net, 3, i % 2 ? 'middle' : 'left'), set(deep, 3, i % 2 ? 'middle' : 'left'), set(deep, 1, 'left'), set(net, 1, 'left')]);
+  assert.ok(Math.abs(VB.spot.beyond(flat).z) < 0.01);
+  // And here the spot does.
+  const real = VB.spot.beyond([...Array(20)].flatMap((_, i) => [set(net, 2, i % 2 ? 'middle' : 'left'), set(deep, 2, 'left')]));
+  assert.ok(real.ok && real.z > 3);
+  assert.deepEqual([real.on.k, real.on.n, real.off.k, real.off.n], [10, 20, 0, 20]);
+  assert.deepEqual(real.grades.map((x) => [x.grade, x.depth.id, x.n]), [[2, 'near', 20], [2, 'deep', 20]]);
+  const [top] = VB.spot.stands(flat.map((r, i) => (i % 4 === 0 ? { ...r, lane: 'right' } : r)));
+  assert.deepEqual([top.area, top.outcome, top.k], ['near-r', 'the ball goes right', 10]);
+});
+
+/* ---------- what comes next ---------- */
+const M = { id: 'm' };
+const line = (list) => list.map((x, i) => ({ id: 'n' + i, m: M, teamId: 't', set: 1, t: i, num: '7', rot: 1, result: 'dug', shotGroup: 'cross', ...x }));
+test('the next swing is held against the same hitter', () => {
+  // #7 tips after every block and never otherwise. #9 always tips, blocked or not, which is no change.
+  const seven = [...Array(12)].flatMap((_, i) => [{ num: '7', result: i % 2 ? 'blocked' : 'dug' }, { num: '7', shotGroup: i % 2 ? 'off' : 'cross' }]);
+  const nine = [...Array(12)].flatMap((_, i) => [{ num: '9', result: i % 2 ? 'blocked' : 'dug', shotGroup: 'off' }, { num: '9', shotGroup: 'off' }]);
+  const at = (rows, id) => VB.next.hitters(rows).find((a) => a.id === id);
+  const a = at(line(seven), 'blocked');
+  assert.deepEqual([a.n, a.does.off.k, a.does.off.n], [6, 6, 6]);
+  assert.ok(a.does.off.z > 3);
+  const b = at(line(nine), 'blocked');
+  assert.deepEqual([b.does.off.k, b.does.off.n, b.does.off.due, b.does.off.z], [6, 6, 6, 0]);
+  // Together the tips of #9 are due and those of #7 are not.
+  const both = at(line([...seven, ...nine]), 'blocked').does.off;
+  assert.deepEqual([both.k, both.n], [12, 12]);
+  assert.ok(both.due > 6 && both.due < 9);
+  const top = VB.next.stands(line([...seven, ...nine])).find((t) => /swing/.test(t.outcome));
+  assert.deepEqual([top.cond, top.outcome, top.k], ['After being blocked', 'the next swing: tip or roll', 12]);
+});
+
+test('a hitter in the back row is not being passed over', () => {
+  // #7 gets every set in rotation 1 and none in rotation 2, where #9 gets them. After each kill the team rotates.
+  const list = line([...Array(20)].map((_, i) => (i % 2 ? { num: '9', rot: 2, result: 'dug' } : { num: '7', rot: 1, result: 'kill' })));
+  const [kill] = VB.next.setter(list);
+  assert.deepEqual([kill.k, kill.n, kill.due], [0, 10, 0]);
+  assert.equal(VB.next.stands(list).filter((t) => /set goes back/.test(t.outcome)).length, 0);
+  const to9 = VB.next.setter(list, { from: '7', to: '9' })[0];
+  assert.deepEqual([to9.k, to9.n], [10, 10]);
+});
+
+test('the sample counts each next swing once', () => {
+  const all = VB.next.hitters(swings);
+  assert.equal(all.reduce((n, a) => n + a.n, 0), VB.next.swings(swings).length);
+  for (const a of all) for (const x of [...Object.values(a.does), a.again]) assert.ok(x.k <= x.n && x.n <= a.n && x.rows.length === x.k);
+  const back = VB.stats.goBack(swings);
+  assert.deepEqual(VB.next.setter(swings).map((a) => [a.id, a.n, a.k]), ['kill', 'dug', 'miss'].map((id) => [id, back[id].length, back[id].filter((x) => x.same).length]));
+});
+
+/* ---------- can the block get there ---------- */
+test('a blocker gets as far as the time lets them', () => {
+  const high = VB.reach.block(8.5, 1.8);
+  assert.deepEqual([high.there, high.open, high.list.map((b) => b.job)], [2, false, ['M', 'R']]);
+  const fast = VB.reach.block(8.5, 1.1);
+  assert.deepEqual(fast.list.map((b) => [b.job, b.there]), [['M', false], ['R', true]]);
+  const m = fast.list[0];
+  assert.ok(Math.abs(m.at - (4.45 + 3.4 * 0.7)) < 0.01 && Math.abs(8.5 - m.at - 0.7 - m.short) < 0.011 && m.spare < 0);
+  // A quick in the middle leaves the middle blocker alone; more time never leaves fewer.
+  assert.equal(VB.reach.block(4.5, 0.45).there, 1);
+  for (const x of [0.4, 2, 3.1, 4.5, 6, 8.6]) for (let t = 0.3, was = 0; t < 2.3; t += 0.05) { const n = VB.reach.block(x, t).there; assert.ok(n >= was); was = n; }
+  // Starting closer helps.
+  assert.equal(VB.reach.block(8.5, 1.1, { L: 1.7, M: 6, R: 7.2 }).there, 2);
+});
+
+test('the balls a hitter could get come from their own swings first', () => {
+  const s = (o) => ({ team: 'A', num: '7', x: 0.6, y: -1, secs: 1.2, label: 'Go', tempo: 'T', back: false, n: 2, ...o });
+  const shape = { at: [0.7, -1.1], secs: 1.35 };
+  const all = [s(), s({ secs: 1.3 }), s({ secs: 1.0 }), s({ label: '4', secs: 1.7 }), s({ label: '4', secs: 1.8 }), s({ num: '9', secs: 1.5 }), s({ num: '9', x: 8.4, label: '5' })];
+  const mine = VB.reach.balls(all, { team: 'A', num: '7', back: false, lane: 'L', shape });
+  assert.deepEqual(mine.map((b) => [b.label, b.how, b.n, b.secs]), [['Go', 'own', 3, 1.2], ['4', 'own', 2, 1.75]]);
+  assert.deepEqual(VB.reach.balls(all, { team: 'A', num: '12', back: false, lane: 'L', shape }).map((b) => [b.how, b.n]), [['team', 6]]);
+  assert.deepEqual(VB.reach.balls(all, { team: 'B', num: '7', back: false, lane: 'L', shape }).map((b) => [b.how, b.secs]), [['usual', 1.35]]);
+  assert.deepEqual(VB.reach.like(all, { x: 0.5, back: false, secs: 1.2 }), { n: 2, open: 0 });
+});
+
+test('the sample says how often the rule is right, and it beats guessing', () => {
+  const all = VB.reach.swings(pack.rallies);
+  const q = VB.reach.sure(all);
+  console.log(`# the closing rule: ${all.length} swings, right on ${q.right} of ${q.n}, always ${q.says} ${q.guess}`);
+  assert.ok(q.n > 100 && q.right > q.guess);
 });

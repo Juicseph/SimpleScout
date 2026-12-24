@@ -359,7 +359,7 @@ const ok = (m) => console.log('ok  ' + m);
   const choose = async (loc, f) => { const [c2] = await Promise.all([p.waitForEvent('filechooser'), loc.click()]); await c2.setFiles(f); };
   await go('#/film');
   await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
-  await choose(p.locator('.menu button', { hasText: 'Import a stats file' }), files);
+  await choose(p.locator('.menu button', { hasText: 'Import stats files' }), files);
   await p.waitForSelector('.dialog .codes');
   assert.match(await p.locator('.dialog').textContent(), new RegExp(`${truth.length} attacks in 3 sets from the .dvw, with clip times from the .xml`));
   await choose(p.locator('.dialog .filelist .btn'), film);
@@ -437,7 +437,7 @@ const ok = (m) => console.log('ok  ' + m);
   // Importing the same match again warns first, and keeps traced runs.
   await go('#/film');
   await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
-  await choose(p.locator('.menu button', { hasText: 'Import a stats file' }), files);
+  await choose(p.locator('.menu button', { hasText: 'Import stats files' }), files);
   await p.waitForFunction(() => document.querySelector('.dialog')?.textContent.includes('already here'));
   await p.locator('.dialog-foot .primary').click();
   await p.waitForSelector('.dialog .codes');

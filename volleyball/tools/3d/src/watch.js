@@ -14,6 +14,7 @@ import { env, smooth, world } from './anim.js';
 import { film, frames, pickCodec } from './film.js';
 import '../../../js/core/points.js';
 import { makeDefend } from './defend.js';
+import { makeSwap } from './swap.js';
 import '../../../js/ink.js';
 const tag = (num) => globalThis.VB.points.named(num) || '?'; // a player nobody wrote down
 const $ = (s) => document.querySelector(s);
@@ -247,7 +248,7 @@ async function main() {
         const b = avg(inCourt, tt, 1.0);
         const k = over(tt);
         const w = D.win === 'A' ? 1 : 0.25;
-        const z = test ? test.side : 1; // behind the defense being tested
+        const z = test ? test.side : swap && swap.on ? swap.side : 1; // behind the defense being tested, or the block
         return { p: V3(b.x * 0.12, 5.0 - k * 1.2, (15.6 - k * 3 * w) * z), at: V3(b.x * 0.22, 1.05, -1.2 * z).lerp(party(), k * 0.7), fov: 42 * wide() };
       },
     },
@@ -400,6 +401,7 @@ async function main() {
 
   let follow = null; // running next to the film: { index, at, playing, rate }, at in the file's own seconds
   let test = null; // the test-a-defense mode, when the app asks for it
+  let swap = null; // the change-the-set mode
   let live = null; // the set whose speed is on screen
   /* a drawing made on a wider picture is shown smaller here, so none of it is cut off */
   const squeeze = () => (held && held.src.cam.asp ? Math.max(1, held.src.cam.asp / cam.aspect) : 1);
@@ -556,7 +558,7 @@ async function main() {
         chip.style.setProperty('--c', S.color);
         chip.replaceChildren(
           el('b', {}, S.sec === null ? S.name : `${S.sec.toFixed(2)} s · ${Math.round(S.mph)} mph`),
-          el('span', {}, S.sec === null ? 'No exact time in this file' : `${S.name}, hands to hitter · ${M.drawn ? 'your tempo' : 'calculated'}`),
+          el('span', {}, S.sec === null ? 'No exact time in this file' : `${S.name}, hands to hitter · ${M.drawn ? 'your tempo' : M.rallies[ix].swap ? 'changed by you' : 'calculated'}`),
         );
       }
       const { x, y, on } = beside(S, chip.offsetWidth, chip.offsetHeight, 64);
@@ -591,7 +593,7 @@ async function main() {
       focus: foc,
       focusK: !held && !moving && SHOTS[shot].near ? 0.05 : 0,
       hide: self ? self.body.headParts || [] : [],
-      overlays: test ? [trail, arc, test.group] : [trail, arc],
+      overlays: [trail, arc, ...[test, swap].filter(Boolean).map((x) => x.group)],
       noise: (tt * 60) % 97,
     });
     if (moving) chips();
@@ -610,6 +612,7 @@ async function main() {
   /* ---- load a rally ---- */
   async function open(i, at, back) {
     i = clamp(i, 0, M.rallies.length - 1);
+    if (swap && swap.on && i !== swap.state.i) calm();
     ink.finish(true);
     const me = ++token;
     play(false);
@@ -652,8 +655,16 @@ async function main() {
       D.from = Math.max(D.T0, hit.t - 2.6);
       D.T1 = R.test.end === 'dig' ? last.t + 0.05 : D.dead + 0.9; // what comes after is not part of the test
     }
+    if (R.swap) {
+      const hit = D.ev[D.ev.length - 1];
+      const first = D.ev[D.ev.length - 3] || D.ev[0];
+      D.hitAt = hit.t;
+      D.from = Math.max(D.T0, first.t - 0.7);
+      D.T1 = hit.t + 0.05; // nobody knows what would have come next
+    }
     D.attacks = D.ev.filter((e) => e.skill === 'A' && e.p);
     D.sets = [];
+    delete $('#speed').dataset.k; // the same place in a rally can hold another set now
     D.ev.forEach((e, k) => {
       const n = D.ev[k + 1];
       if (e.skill === 'E' && n && n.skill === 'A' && n.team === e.team) D.sets.push({ ...pace(e, n), t0: e.t, t1: n.t, k: i + ':' + k, mid: D.fl.at((e.t + n.t) / 2) });
@@ -692,7 +703,7 @@ async function main() {
     const tags = $('#tags');
     D.tags = D.actors.map((a) => el('i', { class: a.side_ || a.p.team }, tag(a.p.num)));
     tags.replaceChildren(...D.tags);
-    const E = test ? { k: '', t: test.say(R), by: R.hits[R.test.hi] } : ending(R);
+    const E = test ? { k: '', t: test.say(R), by: R.hits[R.test.hi] } : R.swap ? { k: '', t: swap.say(), by: R.hits[R.hits.length - 1] } : ending(R);
     D.end = E;
     people.officials(D);
     arena.say(M.drawn ? (M.drawn.serves ? 'SERVE RECEIVE' : 'PLAYBOOK') : `SET ${R.set}  •  ${R.a}–${R.b}`);
@@ -734,12 +745,13 @@ async function main() {
   const save = () => {
     const R = M.rallies[ix];
     for (const k of ['fix', 'ink']) if (R[k] && !R[k].length) delete R[k];
-    if (inside && !test) parent.postMessage({ type: 'side-out-3d', do: 'keep', index: ix, fix: R.fix || [], ink: R.ink || [] }, '*');
+    if (inside && !test && !R.swap) parent.postMessage({ type: 'side-out-3d', do: 'keep', index: ix, fix: R.fix || [], ink: R.ink || [] }, '*');
     label();
     rows();
   };
   const label = () => {
     if (test) return void ($('#rec').textContent = 'What if: defenders placed by you. Not video');
+    if (M.rallies[ix].swap) return void ($('#rec').textContent = 'What if: the set is changed by you. Not video');
     if (M.drawn) return void ($('#rec').textContent = M.drawn.serves ? 'Real serves at a planned formation, not video' : 'A play drawn up by the coach, not video');
     const n = yours ? (M.rallies[ix].fix || []).length : 0;
     $('#rec').textContent = `Reconstruction from match stats, not video${n ? ` · ${n} ${n === 1 ? 'spot' : 'spots'} set by coach` : ''}`;
@@ -755,6 +767,7 @@ async function main() {
     dirty = true;
   };
   async function sketch() {
+    if (swap && swap.on) return;
     if (ink.busy) return ink.finish(true);
     play(false);
     if (moving) move(false);
@@ -916,7 +929,7 @@ async function main() {
   };
   let camWas = null;
   const move = (on) => {
-    if (on === moving) return;
+    if (on === moving || (on && swap && swap.on)) return;
     if (on) {
       ink.finish(true);
       play(false);
@@ -942,6 +955,60 @@ async function main() {
     }
   };
   $('#omove').onclick = () => move(!moving);
+
+  /* ---- change the set ---- */
+  const HIDE = ['#open', '#omove', '#oink'];
+  let before = null; // the camera to go back to
+  const calm = () => {
+    swap.stop();
+    swap.box.remove();
+    document.body.classList.remove('test');
+    for (const id of HIDE) $(id).hidden = false;
+    $('#oswap').setAttribute('aria-pressed', 'false');
+    if (before) setShot(before);
+    before = null;
+  };
+  const real = async () => {
+    const { i, si } = swap.state;
+    calm();
+    await open(i, si + 1);
+  };
+  const changeSet = async () => {
+    if (swap && swap.on) return real();
+    if (!D) return;
+    swap = swap || makeSwap({
+      M,
+      scene,
+      el,
+      tag,
+      nameOf,
+      // hold: a new time for the same ball, so stay at the swing. Otherwise watch it from the pass.
+      reopen: async (i, hold) => {
+        await open(i);
+        seek(hold ? D.T1 : D.from);
+        play(!hold);
+      },
+      leave: real,
+    });
+    const sets = swap.can(D);
+    if (!sets.length) return;
+    if (moving) move(false);
+    ink.finish(true);
+    show(null);
+    play(false);
+    if (!$('#list').hidden) panel(false);
+    const e = [...sets].reverse().find((x) => x.t <= t + 0.4) || sets[0];
+    before = shot;
+    document.body.classList.add('test');
+    $('#stage').after(swap.box);
+    for (const id of HIDE) $(id).hidden = true;
+    $('#oswap').setAttribute('aria-pressed', 'true');
+    $('#swapp').hidden = false;
+    const ready = swap.start(ix, D, e);
+    setShot('end');
+    await ready;
+  };
+  $('#oswap').onclick = changeSet;
 
   /* ---- controls ---- */
   const camBox = $('#cams');
@@ -1047,7 +1114,7 @@ async function main() {
     // set speed
     if (live && live.fade > 0.02) {
       const S = live;
-      const [a, c] = S.sec === null ? [S.name, 'No exact time in this file'] : [`${S.sec.toFixed(2)} s · ${Math.round(S.mph)} mph`, `${S.name}, hands to hitter · ${M.drawn ? 'your tempo' : 'calculated'}`];
+      const [a, c] = S.sec === null ? [S.name, 'No exact time in this file'] : [`${S.sec.toFixed(2)} s · ${Math.round(S.mph)} mph`, `${S.name}, hands to hitter · ${M.drawn ? 'your tempo' : M.rallies[ix].swap ? 'changed by you' : 'calculated'}`];
       g.font = HEAD(24 * k);
       const aw = g.measureText(a).width;
       g.font = BODY(13.5 * k, 500);
@@ -1352,7 +1419,7 @@ async function main() {
   const hud = () => {
     bar.value = t;
     bar.style.setProperty('--p', pct(t) + '%');
-    const clock = test ? t - T0() : t;
+    const clock = test || M.rallies[ix].swap ? t - T0() : t;
     $('#time').textContent = (clock < 0 ? '-' : '') + Math.abs(clock).toFixed(1) + 's';
     let k = -1;
     D.ev.forEach((e, i) => {
@@ -1516,6 +1583,8 @@ async function main() {
     };
   }
   const nav = () => {
+    $('#oswap').hidden = !!(test || M.drawn || M.sync || V);
+    $('#oswap').disabled = !M.rallies[ix].swap && !D.sets.length;
     const l = shown();
     const p = l.indexOf(ix);
     $('#prev').disabled = p < 0 ? ix <= 0 : p === 0;
@@ -1591,6 +1660,7 @@ async function main() {
     if (k === 'Escape') {
       if (!$('#list').hidden) panel(false);
       else if (moving) move(false);
+      else if (swap && swap.on) real();
       else if (inside && !document.fullscreenElement) $('#close').click();
     } else if (k === ' ') {
       if (e.target.closest?.('#rows,header')) return;
@@ -1605,6 +1675,7 @@ async function main() {
     else if (k === 'f') $('#full').click();
     else if (k === 'd') sketch();
     else if (k === 'm') move(!moving);
+    else if (k === 'c' && !$('#oswap').hidden) changeSet();
     else if (k === 'n') go(1);
     else if (k === 'p') go(-1);
   });
@@ -1761,6 +1832,10 @@ async function main() {
       return flight;
     },
     move,
+    changeSet,
+    get swap() {
+      return swap;
+    },
     sketch,
     makeFilm,
     photo,

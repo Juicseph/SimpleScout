@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d, cards, routes, blocks, goals or older
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals or older
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -298,7 +298,7 @@ async function matches(b) {
   eq(await p.locator('.match-act > .btn').allTextContents(), ['Watch in 3D', 'Open film', '6', 'Watch in 3D', 'Open film', ''], 'two buttons and a menu, with what there is to check on it');
   await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
   await p.waitForSelector('.menu');
-  eq(await p.locator('.menu button').allTextContents(), ['Import a stats file (.dvw or .xml)', 'Tag film yourself', 'Use a folder for all matches'], 'one button brings matches in, three ways');
+  eq(await p.locator('.menu button').allTextContents(), ['Import stats files (.dvw, .xml)', 'Tag film yourself', 'Use a folder for all matches'], 'one button brings matches in, three ways');
   await p.keyboard.press('Escape');
   await p.evaluate(() => { VB.store.data.matches.get('sample-m2').videos = [{ id: 'waiting', name: 'Match video', pending: true }]; VB.app.render(); });
   await row.getByRole('button', { name: /^More/ }).click();
@@ -426,6 +426,124 @@ async function serve() {
   const server = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname)); if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': type[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(r); });
   await new Promise((go) => server.listen(0, '127.0.0.1', go));
   return { server, url: `http://127.0.0.1:${server.address().port}/index.html` };
+}
+
+/* How fast a set beats the block: the line, its two sides and the bars all hold the same clips. */
+async function beat(b) {
+  const p = await open(b, '#/tempo');
+  const want = await p.evaluate(() => {
+    const m = VB.store.data.matches.get('sample-m1');
+    const t = VB.touches.setTimes(VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id));
+    const rows = VB.views.withBlock(VB.app.rows().filter((r) => r.type !== 'Dump' && t.has(r.id))).map((r) => ({ ...r, sec: t.get(r.id) }));
+    const l = VB.beat.line(rows.filter((r) => r.lane === 'left'));
+    return { sure: l.sure, cut: l.cut.toFixed(2), n: l.n, open: l.fast.filter(VB.beat.isOpen).length, fast: l.fast.length };
+  });
+  ok(want.sure, `the sample has a line on the left at ${want.cut} s`, want);
+  const tell = p.locator('.beats .tell', { hasText: 'On the left' });
+  ok((await tell.textContent()).includes(`under ${want.cut} s.`) && (await tell.textContent()).includes(`${want.open} of ${want.fast}`), 'the page gives the same line and count', await tell.textContent());
+  eq(await p.evaluate(() => [...document.querySelectorAll('.bt-bar')].filter((g) => /^Left/.test(g.getAttribute('aria-label'))).reduce((n, g) => n + +g.querySelector('text').textContent, 0)), want.n, 'every set to the left is in one bar');
+  await tell.click();
+  await p.waitForSelector('.watch');
+  eq(await p.locator('.cliplist li').count(), want.open, 'and it plays those clips');
+  await p.keyboard.press('Escape');
+  await p.close();
+}
+
+/* Where the pass leaves the setter: the map, the arrows and the tables count the same sets. */
+async function spot(b) {
+  const p = await open(b, '#/setter/spot');
+  const want = await p.evaluate(() => {
+    const m = VB.store.data.matches.get('sample-m1');
+    const at = VB.spot.spots(VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id));
+    const rows = VB.app.rows().filter((r) => r.type !== 'Dump' && at.has(r.id)).map((r) => ({ ...r, spot: at.get(r.id) }));
+    return VB.spot.table(rows).map((a) => ({ id: a.id, label: a.label, n: a.n, left: a.rows.filter((r) => VB.spot.goes(r) === 'left').length }));
+  });
+  eq(await p.locator('.sp-n').allTextContents(), want.map((a) => String(a.n)), 'every area counts its sets');
+  eq(await p.locator('.spot .sp-dot').count(), want.reduce((n, a) => n + a.n, 0), 'and every set is a dot');
+  const pick = want.filter((a) => a.left > 2).sort((x, y) => x.n - y.n)[0];
+  await p.locator('.sp-cell', { hasText: String(pick.n) }).and(p.locator(`[aria-label^="${pick.label},"]`)).focus();
+  await p.keyboard.press('Enter');
+  await p.waitForFunction((t) => document.querySelector('.spot-row section:nth-child(2) h2').textContent === t, pick.label);
+  await p.locator('.sp-go[aria-label*=", left,"]').focus();
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('.watch');
+  eq(await p.locator('.cliplist li').count(), pick.left, 'an arrow plays the balls that went that way');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m2'); VB.store.ralliesOf(m.id).rallies.forEach((r) => r.hits.forEach((x) => { if (x.skill === 'E') x.at = null; })); VB.app.setScope({ teamId: m.teamB, matchIds: [m.id] }); VB.app.render(); });
+  ok(/No setting spots in this film/.test(await p.locator('main').textContent()), 'a match without spots says so');
+  await p.close();
+}
+
+/* What comes next: hitters' next swings and the setter's next ball. */
+async function next(b) {
+  const p = await open(b, '#/tendencies/next');
+  const want = await p.evaluate(() => VB.next.hitters(VB.app.rows().filter((r) => r.type !== 'Dump' && r.num)).map((a) => [a.label, a.n, a.does.off.k]));
+  const table = p.locator('.nextswing tbody tr');
+  eq(await table.locator('td:nth-child(2)').allTextContents(), want.filter((w) => w[1]).map((w) => String(w[1])), 'a row for every kind of last swing');
+  const i = want.findIndex((w) => w[2] > 1);
+  await table.nth(i).locator('td:nth-child(4)').click();
+  await p.waitForSelector('.watch');
+  eq(await p.locator('.cliplist li').count(), want[i][2], 'the tips after it are clips');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.watch', { state: 'detached' });
+  await p.getByLabel('Attacker').selectOption({ index: 1 });
+  await p.waitForFunction(() => [...document.querySelectorAll('h2')].some((x) => x.textContent === 'Who gets the next set'));
+  ok((await p.locator('.nexts tbody tr').count()) >= 4, 'one hitter shows who gets the next set');
+  await p.getByRole('link', { name: 'By situation' }).click();
+  await p.waitForSelector('.cuts');
+  ok(!/next set/.test(await p.locator('main').textContent()), 'and the first tab does not repeat it');
+  await p.evaluate(() => { location.hash = '#/setter'; });
+  await p.waitForSelector('.page.setter');
+  ok(!/Goes back to the same/.test(await p.locator('main').textContent()), 'nor does the setter page');
+  await p.close();
+}
+
+/* Several stats files chosen at once: which .xml goes with which .dvw, one match or many, and what is already here. */
+async function several(b) {
+  globalThis.VB = globalThis.VB || {};
+  require('../sample/sample-data.js');
+  const fixture = require('./fixture.cjs');
+  const p = await open(b, '#/film');
+  const f = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+  const number = (text, n) => text.split('900001').join(n);
+  const pick = async (files) => {
+    await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
+    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.menu button', { hasText: 'Import stats files' }).click()]);
+    ok(c.isMultiple(), 'more than one file can be chosen');
+    await c.setFiles(files);
+  };
+  // The same two teams twice in one day, and nothing in the names of the clip lists to tell them apart.
+  const late = { shift: 5000 };
+  await pick([
+    f('clips B.xml', fixture.xml(VB, 'sample-m1', late)), f('morning.dvw', fixture.dvw(VB, 'sample-m1', {})), f('evening.dvw', number(fixture.dvw(VB, 'sample-m1', late), '900003')),
+    f('clips A.xml', fixture.xml(VB, 'sample-m1', {})), f('scout.dvw', number(fixture.dvw(VB, 'sample-m2', {}), '900002')), f('broken.dvw', 'x'),
+  ]);
+  await p.waitForSelector('.folder-item');
+  const rows = await p.evaluate(() => [...document.querySelectorAll('.folder-item')].map((x) => [x.querySelector('strong').textContent, x.querySelector('p').textContent.split(' · ').pop()]).sort((x, y) => (x[1] < y[1] ? -1 : 1)));
+  eq(rows, [['Ridgeline vs Copper Valley', 'evening.dvw and clips B.xml'], ['Ridgeline vs Copper Valley', 'morning.dvw and clips A.xml'], ['Foothill vs Copper Valley', 'scout.dvw']], 'six files are three matches, each .dvw with its own .xml');
+  const text = await p.locator('dialog').textContent();
+  ok(/3 matches in these files/.test(text) && /Could not read broken\.dvw/.test(text) && !/Do not offer/.test(text), 'the list says how many, and names the file it could not read');
+  await p.locator('.folder-item').first().getByRole('button', { name: 'Side', exact: true }).click();
+  await p.getByRole('button', { name: 'Same for every match' }).click();
+  await p.locator('dialog').getByRole('button', { name: 'Add 3 matches' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && /Added 3 matches/.test(document.body.textContent), null, { timeout: 30000 });
+  const got = await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).map((m) => ({ key: m.source.key, cam: m.camera, n: VB.store.attacksOf(m.id).length, exact: VB.store.ralliesOf(m.id).rallies.flatMap((r) => r.hits).filter((h) => h.exact).length > 300 })).sort((x, y) => (x.key < y.key ? -1 : 1)));
+  const [n1, n2] = ['sample-m1', 'sample-m2'].map((id) => VB.SAMPLE.attacks.filter((a) => a.matchId === id).length);
+  eq(got.map((x) => [x.key, x.cam, x.exact]), [['no:900001', 'side', true], ['no:900002', 'side', false], ['no:900003', 'side', true]], 'all three are in, two with the exact times of their own clip lists, and the camera chosen once');
+  ok(got[0].n === n1 && got[2].n === n1 && got[1].n >= n2, 'each with its own attacks');
+  // Again, with one of them new: only that one is offered. Then nothing new.
+  await pick([f('morning.dvw', fixture.dvw(VB, 'sample-m1', {})), f('next.dvw', number(fixture.dvw(VB, 'sample-m1', { shift: 9000 }), '900004'))]);
+  await p.waitForSelector('.folder-item');
+  eq([await p.locator('.folder-item').count(), /Already in the app: Ridgeline vs Copper Valley/.test(await p.locator('dialog').textContent())], [1, true], 'a match that is here already is named, not added twice');
+  await p.locator('dialog').getByRole('button', { name: 'Not now' }).click();
+  await pick([f('morning.dvw', fixture.dvw(VB, 'sample-m1', {})), f('scout.dvw', number(fixture.dvw(VB, 'sample-m2', {}), '900002'))]);
+  await p.waitForFunction(() => /All of these are in the app/.test(document.querySelector('dialog')?.textContent));
+  await p.locator('dialog .btn.primary').click();
+  // One match's two files still open its own form.
+  await pick([f('a.dvw', number(fixture.dvw(VB, 'sample-m1', late), '900005')), f('b.xml', fixture.xml(VB, 'sample-m1', late))]);
+  await p.waitForFunction(() => /Sets in this file/.test(document.querySelector('dialog')?.textContent) && /clip times from the \.xml/.test(document.querySelector('dialog').textContent));
+  console.log('ok  the two files of one match still open the form for one match');
+  await p.close();
 }
 
 /*
@@ -983,6 +1101,7 @@ async function older(b) {
     const pack = JSON.parse(JSON.stringify(s.ralliesOf('sample-m1')));
     pack.rallies.forEach((r) => r.hits.forEach((x) => { delete x.code; if (x.skill === 'S') x.t = Math.round((x.t + 0.2) * 100) / 100; }));
     const own = pack.rallies.findIndex((r) => r.hits.length > 4);
+    delete pack.v; // samples did not say which one they were
     pack.rallies[own].first = 'corrected';
     pack.rallies[own].hits[0].num = '99';
     await s.saveRallies('sample-m1', pack);
@@ -1006,7 +1125,7 @@ async function older(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older };
+  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

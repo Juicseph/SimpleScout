@@ -11,8 +11,15 @@
 
   VB.views.pickStats = async () => { const files = await ui.pickFile('.dvw,.xml', true); if (files.length) VB.views.importStats(files); };
 
+  /* files: one match's .dvw, .xml or both, or as many matches as the coach likes. Several come up as a list to add in one go. */
   VB.views.importStats = async function importStats(files, got = []) {
     let m;
+    if (files.length > 1) {
+      const { one, none } = await VB.folder.several([...files].map((file) => ({ file })), got);
+      if (none) return sorry(`None of these could be read as a .dvw or .xml match file: ${none.join(', ')}.`);
+      if (!one) return;
+      files = one;
+    }
     try {
       m = importer.parse(await Promise.all([...files].map(async (f) => ({ name: f.name, text: importer.decode(await f.arrayBuffer()) }))));
     } catch (e) {

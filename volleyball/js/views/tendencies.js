@@ -5,27 +5,18 @@
   const S = VB.stats;
   let who = '';
 
-  VB.views.tendencies = function tendencies(root) {
+  VB.views.tendencies = function tendencies(root, [tab]) {
     const cfg = store.settings();
     const team = VB.app.team();
     const all = VB.app.rows();
     const nums = [...S.groupBy(all, (r) => r.num)].sort((a, b) => b[1].length - a[1].length).map(([n]) => n);
     if (!nums.includes(who)) who = '';
-    root.append(VB.app.scopeHead('Tendencies', nums.length ? ui.select([{ value: '', label: 'Every attacker' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': 'Attacker' }) : null));
+    root.append(VB.app.scopeHead('Tendencies', nums.length ? ui.select([{ value: '', label: 'Every attacker' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': 'Attacker' }) : null), VB.views.tendencyTabs(tab === 'next' ? 'next' : 'cuts'));
     if (!all.length) return root.append(VB.app.noData());
 
     const rows = who ? all.filter((r) => r.num === who) : all;
     const title = who ? VB.app.who(who) : team.name;
     const play = (rs, t) => VB.watch(rs, `${title}: ${t}`);
-    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who, { setter: false, least: cfg.minN });
-
-    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN, who ? all.filter((r) => r.num !== who) : VB.app.against(), true), VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced in this film'));
-    if (tells.length) {
-      root.append(h('section', {}, h('h2', {}, 'Strongest tells'),
-        VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${t.who}: ${t.cond}, ${t.outcome}`), true),
-        h('p', { class: 'muted small' }, 'The most lopsided splits in your tags, against the rest of the same film. A lead to check on video, not proof.', who ? null : [' What the setter gives away is on the ', h('a', { href: '#/setter' }, 'Setter page'), '.'])));
-    }
-
     function bar(rs, label) {
       const known = rs.filter((r) => r.shotGroup);
       return h('div', { class: 'mix' }, VB.SHOT_GROUPS.map((g) => {
@@ -36,6 +27,16 @@
         return ui.clickable(seg, `${g.label}, ${hit.length} of ${known.length}. Watch.`, () => play(hit, `${label}, ${g.label.toLowerCase()}`));
       }));
     }
+    if (tab === 'next') return void root.append(VB.views.whatNext(all, { who, title, play, minN: cfg.minN, bar }));
+    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who, { setter: false, least: cfg.minN });
+
+    root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN, who ? all.filter((r) => r.num !== who) : VB.app.against(), true), VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced in this film'));
+    if (tells.length) {
+      root.append(h('section', {}, h('h2', {}, 'Strongest tells'),
+        VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${t.who}: ${t.cond}, ${t.outcome}`), true),
+        h('p', { class: 'muted small' }, 'The most lopsided splits in your tags, against the rest of the same film. A lead to check on video, not proof.', who ? null : [' What the setter gives away is on the ', h('a', { href: '#/setter' }, 'Setter page'), '.'])));
+    }
+
     const total = rows.length || 1;
     const toned = (text, rs, f) => { const t = rs.length < cfg.minN ? '' : f(rs, rows); return h('td', { class: t ? 'tone ' + t : '' }, h('span', {}, text)); };
     const shareBar = (rs) => h('div', { class: 'sharebar' }, h('i', { style: { width: (rs.length / total) * 100 + '%' } }), h('span', {}, S.pct(rs.length / total)));

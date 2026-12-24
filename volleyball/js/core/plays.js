@@ -172,5 +172,5 @@
     }));
   }
 
-  VB.plays = { ORDER, SEC, LINE, isBack, jobAt, callable, learn, run, fix, clash, peak, start, reseat, valid, rallies, setName };
+  VB.plays = { ORDER, SEC, LINE, SHAPES, isBack, jobAt, callable, learn, run, fix, clash, peak, start, reseat, valid, rallies, setName };
 })(typeof window !== 'undefined' ? window : globalThis);

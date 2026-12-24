@@ -52,13 +52,7 @@
     }
 
     const cell = (hit, of, base, low, say) => ({ text: hit.length ? `${part(hit, of)} (${hit.length})` : of.length ? '0%' : '–', rows: hit, say, tone: of.length >= minN ? VB.tone.versus(hit.length, of.length, base[0].length - hit.length, base[1].length - of.length, low) : '' });
-    const mix = (t) => h('div', { class: 'mix lanemix' }, VB.LANES.map((l) => {
-      const hit = t.rows.filter((r) => M.goes(r) === l.id);
-      if (!hit.length) return null;
-      const seg = h('i', { style: { flex: `${hit.length} 0 0`, background: l.color } });
-      ui.tip(seg, () => [h('strong', {}, `${l.label} ${S.pct(hit.length / t.n)}`), h('div', {}, `${hit.length} of ${t.n}${t.id === 'any' ? '' : `, other routes ${S.pct(share(run.filter((r) => r.route !== t.id && M.goes(r)), l.id))}`}`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
-      return ui.clickable(seg, `${t.label}, ${l.label.toLowerCase()}, ${hit.length} of ${t.n}. Watch.`, () => play(hit, `${t.label.toLowerCase()}, sets ${l.label.toLowerCase()}`));
-    }));
+    const mix = (t) => VB.views.laneMix(t.rows, M.goes, t.label, play, t.id === 'any' ? null : (id) => `other routes ${S.pct(share(run.filter((r) => r.route !== t.id && M.goes(r)), id))}`);
     const line = (t) => {
       const none = t.id === M.NONE || t.id === 'any'; // nothing to hold these against
       const [open, kills] = none ? [{ text: part(t.open, t.seen), rows: t.open, say: 'open' }, { text: part(t.kills, t.rest), rows: t.kills, say: 'kills by the others' }]

@@ -2,6 +2,7 @@
  * One folder for a season: drop each match's film and stats files in it, and the app pairs them up and offers to import them.
  * Chrome and Edge remember the folder and look again each time the app opens. Other browsers have to be shown it each time.
  * Files stay where they are; nothing is moved, copied or uploaded. The pairing rules are in core/pairing.js.
+ * Several stats files picked or dropped at once go through the same list, without a folder.
  */
 (function () {
   const VB = window.VB;
@@ -23,8 +24,31 @@
   }
   const local = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 
-  /* -> { news: [{ stats: [file], info, films, sets, why }], links: [{ match, films, ... }], films: [all free film], bad: [name] } */
-  async function sort(list) {
+  // How much of an .xml is the same match as a .dvw, going by the plays in them.
+  async function agree(...files) {
+    try {
+      const m = importer.parse(await Promise.all(files.map(async (f) => ({ name: f.name, text: importer.decode(await f.file.arrayBuffer()) }))));
+      return m.sharpened / m.attacks.length;
+    } catch (e) { return 0; }
+  }
+  /* The match a stats file belongs with. A match's .dvw and .xml go together, and two copies of one file are one match. */
+  async function mate(f, groups) {
+    const stem = (n) => n.replace(/\.[^.]+$/, '').toLowerCase();
+    const sure = groups.find((g) => g.info.key === f.info.key) || groups.find((g) => g.stats.some((x) => stem(x.path) === stem(f.path)));
+    if (sure) return sure;
+    // By teams and date, for names that say nothing. The same two teams can meet twice in a day, so then the plays decide.
+    const like = groups.filter((g) => g.stats.every((x) => x.info.kind !== f.info.kind) && (!g.info.date || !f.info.date || g.info.date === f.info.date) && P.mentions(P.words(f.info.a), g.info.a) && P.mentions(P.words(f.info.b), g.info.b));
+    if (like.length === 1 && like[0].info.date && f.info.date) return like[0];
+    let best = null;
+    for (const g of like) { const n = await agree(g.stats[0], f); if (n >= 0.5 && (!best || n > best.n)) best = { g, n }; }
+    return best && best.g;
+  }
+
+  /*
+   * -> { news: [{ stats: [file], info, films, sets, why }], links: [{ match, films, ... }], old: [{ match }], films: [all free film], bad: [name] }
+   * picked: files the coach chose just now, so ones they once asked not to be offered are back in.
+   */
+  async function sort(list, picked = false) {
     const read = { ...(store.kv.folderSeen || {}) };
     const now = {};
     const groups = [];
@@ -46,16 +70,18 @@
       now[id] = info;
       if (info.bad) { bad.push(f.name); continue; }
       f.info = info;
-      // A match's .dvw and .xml go together. Two copies of one file: the newer.
-      const stem = (n) => n.replace(/\.[^.]+$/, '').toLowerCase();
-      const twin = groups.find((g) => g.info.key === info.key || g.stats.some((x) => stem(x.path) === stem(f.path)) || (g.info.date && g.info.date === info.date && P.mentions(P.words(info.a), g.info.a) && P.mentions(P.words(info.b), g.info.b)));
+    }
+    // Every .dvw first, so that each .xml has its match to go to. Two copies of one file: the newer.
+    for (const f of list.filter((x) => x.info).sort((x, y) => (x.info.kind < y.info.kind ? -1 : x.info.kind > y.info.kind ? 1 : 0))) {
+      const { info } = f;
+      const twin = await mate(f, groups);
       if (!twin) { groups.push({ stats: [f], info, path: f.path, name: f.name }); continue; }
       const same = twin.stats.findIndex((x) => x.info.kind === info.kind);
       if (same < 0) twin.stats.push(f); else if (f.file.lastModified > twin.stats[same].file.lastModified) twin.stats[same] = f;
       const main = twin.stats.find((x) => x.info.kind === 'dvw') || twin.stats[0];
       Object.assign(twin, { info: main.info, path: main.path, name: main.name });
     }
-    await store.setKV('folderSeen', now);
+    if (!picked) await store.setKV('folderSeen', now);
 
     const ms = [...store.data.matches.values()];
     // Film a match knows by name and size but has lost the way to, as after a backup came back.
@@ -66,20 +92,36 @@
     const has = (g) => ms.find((m) => m.source && g.stats.some((x) => x.info.key === m.source.key));
     const used = new Set(ms.flatMap((m) => [...m.videos, ...(m.angles || [])]).filter((v) => !v.pending).map((v) => `${v.name}|${v.size || ''}`));
     const free = films.filter((f) => !used.has(`${f.name}|${f.size}`));
-    const skip = new Set(store.kv.folderSkip || []);
+    const skip = new Set((!picked && store.kv.folderSkip) || []);
     // Film that goes with a match already here is not offered to the new ones, so every stats file takes part.
     const cards = groups.map((g) => ({ g, path: g.path, name: g.name, number: g.info.number, date: g.info.date, a: g.info.a, b: g.info.b }));
     const { pairs } = P.pair(cards, free);
     const news = [];
     const links = [];
+    const old = [];
     for (const { stats: { g }, films: mine, sets, why } of pairs) {
       const match = has(g);
       const item = { ...g, films: mine, sets, why };
-      if (!match) { if (!skip.has(g.info.key)) news.push(item); } else if (mine.length && match.videos.every((v) => v.pending) && (match.videos.length === 1 ? mine.length === 1 : mine.length === match.videos.length)) links.push({ ...item, match });
+      if (!match) { if (!skip.has(g.info.key)) news.push(item); } else if (mine.length && match.videos.every((v) => v.pending) && (match.videos.length === 1 ? mine.length === 1 : mine.length === match.videos.length)) links.push({ ...item, match }); else old.push(item);
+      if (match) item.match = match;
     }
     news.sort((x, y) => ((x.info.date || '') < (y.info.date || '') ? 1 : -1));
-    return { news, links, films: free, bad, total: groups.length };
+    return { news, links, old, films: free, bad, total: groups.length };
   }
+
+  /* Stats files, and film if there is some, picked or dropped all at once. files, film: [{ file, handle }]. */
+  async function several(files, film = []) {
+    const all = [...files, ...film].map((g) => ({ path: g.file.name, name: g.file.name, handle: g.handle || null, get: async () => g.file }));
+    const got = await sort(all, true);
+    // One match has a form of its own, with more to choose.
+    if (got.total === 1 && !got.bad.length) return { one: [...got.news, ...got.links, ...got.old][0].stats.map((f) => f.file) };
+    if (!got.total) return { none: got.bad };
+    if (got.news.length || got.links.length) review(got, `${ui.count(got.news.length + got.links.length, 'match', 'matches')} in these files`);
+    else ui.modal('Already imported', h('div', {}, h('p', {}, 'All of these are in the app:'), h('ul', { class: 'notes' }, got.old.map((g) => h('li', {}, g.match.title))), h('p', { class: 'muted small' }, AGAIN), unread(got)), [{ label: 'Close', kind: 'primary', run() {} }]);
+    return {};
+  }
+  const AGAIN = 'To import one again, choose its files on their own.';
+  const unread = (got) => (got.bad.length ? h('p', { class: 'muted small' }, `Could not read ${got.bad.join(', ')}.`) : null);
 
   async function read(handle) {
     state.busy = true; tell();
@@ -188,8 +230,9 @@
   }
 
   /* ---------- what was found ---------- */
-  function review() {
-    const got = state.found;
+  // picked: what several() found, with its heading. Otherwise it is about the folder.
+  function review(picked, title) {
+    const got = title ? picked : state.found;
     const own = [...store.data.workspaces.values()].filter((w) => w.id !== VB.SAMPLE.workspace.id);
     const last = store.kv.folderLast || {};
     let wsId = (own.find((w) => w.id === VB.app.ws().id) || own[0] || {}).id || '';
@@ -208,32 +251,38 @@
         const { g } = x;
         const sides = x.camera === 'side' ? [['left', 'left'], ['right', 'right']] : [['near', 'near side'], ['far', 'far side']];
         if (!sides.some(([s]) => s === x.side)) x.side = sides[0][0];
+        const first = items.find((y) => !y.link && y.on) === x && items.filter((y) => !y.link && y.on).length > 2;
         const why = g.why.length ? `Paired by ${g.why.length > 1 ? `${g.why.slice(0, -1).join(', ')} and ${g.why[g.why.length - 1]}` : g.why[0]}` : '';
         return h('section', { class: `folder-item${x.on ? '' : ' off'}` },
           h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.on, onchange: (e) => { x.on = e.target.checked; paint(); } }), h('strong', {}, x.link ? x.g.match.title : name(g))),
           h('p', { class: 'muted small' }, x.link ? 'Already here, without its film' : `${day(g)} · ${g.info.n} attacks in ${ui.count(g.info.sets, 'set')} · ${g.stats.map((s) => s.name).join(' and ')}`),
           x.link ? h('p', { class: 'small' }, `Film: ${g.films.map((f) => f.name).join(', ')}. ${why}.`)
-            : h('div', { class: 'folder-film' }, h('span', {}, 'Film'),
+            : title && !got.films.length ? null : h('div', { class: 'folder-film' }, h('span', {}, 'Film'),
               ui.select([...(g.sets ? [{ value: 'sets', label: `${g.films.length} films, one for each set` }] : []), ...got.films.map((f, i) => ({ value: String(i), label: f.path })), { value: '-1', label: 'No film yet' }], String(x.film), (v) => { x.film = v === 'sets' ? v : +v; }, { 'aria-label': `Film for ${name(g)}` }),
               h('small', { class: 'muted' }, why || 'No film here looks like this match')),
           x.link || !x.on ? null : h('div', { class: 'folder-cam' }, h('span', {}, 'Camera'), ui.segmented([{ value: 'end', label: 'End line' }, { value: 'side', label: 'Side' }], x.camera, (v) => { x.camera = v; paint(); }, 'Camera'),
-            h('span', {}, `${VB.views.trimName(g.info.a)} starts on the`), ui.segmented(sides.map(([value, label]) => ({ value, label })), x.side, (v) => { x.side = v; paint(); }, 'Side of the first team in set 1')),
-          x.link ? null : h('button', { type: 'button', class: 'linkbtn', onclick: async () => { await store.setKV('folderSkip', [...(store.kv.folderSkip || []), g.info.key]); got.news = got.news.filter((y) => y !== g); items.splice(items.indexOf(x), 1); tell(); paint(); } }, 'Do not offer this one again'));
+            h('span', {}, `${VB.views.trimName(g.info.a)} starts on the`), ui.segmented(sides.map(([value, label]) => ({ value, label })), x.side, (v) => { x.side = v; paint(); }, 'Side of the first team in set 1'),
+            first ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { for (const y of items) Object.assign(y, { camera: x.camera, side: x.side }); paint(); ui.toast('Every match has the same camera now.'); } }, 'Same for every match') : null),
+          x.link || title ? null : h('button', { type: 'button', class: 'linkbtn', onclick: async () => { await store.setKV('folderSkip', [...(store.kv.folderSkip || []), g.info.key]); got.news = got.news.filter((y) => y !== g); items.splice(items.indexOf(x), 1); tell(); paint(); } }, 'Do not offer this one again'));
       }));
       count();
     };
     paint();
     const err = h('p', { class: 'form-err', role: 'alert' });
-    const box = ui.modal(`In ${state.name}`, h('div', { class: 'form' }, list,
+    const box = ui.modal(title || `In ${state.name}`, h('div', { class: 'form' }, list,
       !got.news.length ? null : own.length > 1 ? h('label', { class: 'form-row' }, h('span', {}, 'Save under'), ui.select(own.map((w) => ({ value: w.id, label: w.name })), wsId, (v) => { wsId = v; })) : own.length ? null : h('label', { class: 'form-row' }, h('span', {}, 'Your team'), mine, h('small', {}, 'Keeps these apart from the sample data.')),
-      got.bad.length ? h('p', { class: 'muted small' }, `Could not read ${got.bad.join(', ')}.`) : null, err),
+      title && got.old.length ? h('p', { class: 'muted small' }, `Already in the app: ${got.old.map((g) => g.match.title).join(', ')}. ${AGAIN}`) : null,
+      got.news.length > 1 ? h('p', { class: 'muted small' }, 'Set codes and pass grades come in the way you last chose them. To go over them first, import one match on its own.') : null,
+      title && got.news.length && !got.films.length ? h('p', { class: 'muted small' }, 'Add the film to each match later, or drop film and stats files on the Matches page together.') : null,
+      unread(got), err),
     [{ label: 'Not now', run() {} }, { label: 'Add', kind: 'primary', run: async () => {
       if (got.news.length && !wsId && !mine.value.trim()) { err.textContent = 'Enter your team.'; return false; }
       go.disabled = true;
-      go.textContent = 'Adding…';
+      const doing = items.filter((y) => y.on);
       let [n, films, odd, match] = [0, 0, 0, null];
       const failed = [];
-      for (const x of items.filter((y) => y.on)) {
+      for (const [i, x] of doing.entries()) {
+        go.textContent = doing.length > 1 ? `Adding ${i + 1} of ${doing.length}…` : 'Adding…';
         try {
           if (x.link) { await link(x.g.match, x.g.films); films++; match = x.g.match; continue; }
           const m = importer.parse(await Promise.all(x.g.stats.map(async (f) => ({ name: f.name, text: importer.decode(await f.file.arrayBuffer()) }))));
@@ -248,7 +297,7 @@
       const done = [n ? `Added ${ui.count(n, 'match', 'matches')}` : '', films ? `film for ${ui.count(films, 'match', 'matches')}` : ''].filter(Boolean).join(' and ');
       if (match) VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
       const handle = await kept();
-      if (handle && state.on === 'ready') await read(handle); else state.found = null;
+      if (handle && state.on === 'ready') await read(handle); else if (!title) state.found = null;
       VB.app.go('#/film');
       if (failed.length) return void setTimeout(() => ui.modal('Some matches could not be added', h('ul', { class: 'notes' }, failed.map((t) => h('li', {}, t))), [{ label: 'Close', kind: 'primary', run() {} }]));
       ui.toast(`${done[0].toUpperCase()}${done.slice(1)}${odd ? `. ${ui.count(odd, 'touch', 'touches')} in the stats cannot be right` : ''}`, n === 1 ? (odd ? { label: 'Check them', run: () => VB.app.go(`#/statcheck/${match.id}`) } : { label: 'Open film', run: () => VB.app.go(`#/room/${match.id}`) }) : undefined);
@@ -267,5 +316,5 @@
     await store.put('matches', match);
   }
 
-  VB.folder = { items, banner, look, use, choose, review, state };
+  VB.folder = { items, banner, look, use, choose, review, several, state };
 })();

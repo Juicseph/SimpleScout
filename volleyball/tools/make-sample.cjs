@@ -128,6 +128,7 @@ const CALL = { 1: 'K1', 31: 'K7', Slide: 'KS' };
 const FAKES = { K1: RUNS[1], K7: RUNS[31], KS: RUNS.Slide, KB: [[4.2, -3.4], [5.4, -2.2], [6.6, -1.3], [7.1, -0.8]], K2: [[5.2, -3.9], [5.9, -2.2], [6.3, -0.7]], KM: [[4.2, -3.8], [4.5, -2.4], [4.5, -0.8]] };
 const callFor = (setterFront, q) => (q >= 2 ? pickOf(setterFront ? { KS: 5, KB: 3, K7: 2, none: q === 3 ? 0.4 : 2 } : { K1: 6, K7: 3, K2: 1, none: q === 3 ? 0.4 : 2 }) : q === 1 ? pickOf({ KM: 1, none: 6 }) : 'none');
 // How often a route holds the middle blocker, so that a pin hitter sees one blocker or a gap.
+const BEATS = 1.0; // seconds: a set to the pin this quick beats the block more often, in the first match
 const HOLDS = { K1: 0.5, K7: 0.42, K2: 0.35, KB: 0.3, KS: 0.25, KM: 0.15, none: 0.08 };
 /*
  * When a blocker is at the top of the jump, in seconds after the hitter's contact. Ridgeline's middles are late on quicks and
@@ -313,13 +314,14 @@ function simulate(cfg) {
         pts.slice(1).forEach((p, i) => { const w = world(T, p); tracks[k(T, mb)].push({ t: t0 + (top - t0) * Math.pow((i + 1) / 6, 0.8), x: w[0], y: w[1], run: true }); });
         jumps.push({ id: k(T, mb), t: top, arm: true });
       }
-      // Whether that held their middle back: one blocker, or two with a gap.
+      const early = type === 'Dump' ? 0 : wobble(0.03 + flight * 0.06);
+      // Whether that held their middle back: one blocker, or two with a gap. A quick ball to the pin gets there first more often.
       const pin = !['1', '31', 'Dump'].includes(type);
-      const hold = cfg.rich && pin && result !== 'blocked' ? HOLDS[call] * (result === 'kill' ? 1.35 : 0.75) : 0;
+      const hold = cfg.rich && pin && result !== 'blocked' ? HOLDS[call] * (result === 'kill' ? 1.35 : 0.75) * (flight - early < BEATS ? 2.2 : 0.2) : 0;
       const ups = !pin || (hold && benchRnd() < hold) ? (pin && benchRnd() < 0.4 ? 4 : 1) : 2;
 
       const tempo = { 4: 'H', Go: 'T', 1: 'Q', 31: 'Q', Slide: 'N', Pipe: 'T', D: 'T', 5: 'H', Dump: 'O', Other: 'H' }[type];
-      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp + wobble(0.03 + flight * 0.06), { at: r2(sp), ...(call && call !== 'none' ? { code: call } : {}) });
+      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp + early, { at: r2(sp), ...(call && call !== 'none' ? { code: call } : {}) });
       const stuffed = result === 'blocked';
       const tool = shot === 'tool';
       touch(T, numOf(T, role), 'A', tempo, { kill: '#', error: '=', blocked: '/', dug: '-' }[result], tc, { at: r2(c), mid: stuffed || tool ? r2([c[0], 0]) : null, to: stuffed ? r2([c[0], 1]) : r2(land), style: { tip: 'T', roll: 'P' }[shot] || 'H', blockers: cfg.rich ? ups : type === '1' || type === '31' ? 1 : 2 });
@@ -581,7 +583,7 @@ function slips(rallies, attacks) {
     if (c.hurried) slips(sim.rallies, sim.attacks);
     out.attacks.push(...sim.attacks);
     const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries([...Object.values(x.six), ...(c.rich ? [x.sub.p] : [])].map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
-    out.rallies[c.id] = { teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
+    out.rallies[c.id] = { ...(c.rich ? { v: 2 } : {}), teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
     console.log(c.id, 'attacks', sim.attacks.length, 'minutes', (sim.duration / 60).toFixed(1), 'sets', sim.bug.filter((b) => !b.serve).map((b) => `${b.a}-${b.b}`).join(' '));
     jobs.push([c, sim]);
   }

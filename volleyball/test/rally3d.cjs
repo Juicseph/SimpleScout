@@ -1,6 +1,6 @@
 /*
  * Checks the 3D view from the coach's side: opening it from a match, from the clips behind a stat, and from an imported file.
- *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|beside|reel|files]
+ *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|swap|beside|reel|files|photo]
  * Uses only the invented sample and fixture matches. Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -179,6 +179,72 @@ async function defense() {
   assert.match(await f.locator('#rec').textContent(), /placed by you. Not video/);
   assert.equal(await p.evaluate(() => JSON.stringify(VB.SAMPLE.matches.map((m) => VB.store.ralliesOf(m.id).rallies.filter((r) => r.fix).length))), '[0,0]');
   ok('dragging a defender makes a setup that can be saved, and the match itself is left alone');
+  await ctx.close();
+}
+
+// The same rally with the ball going to someone else.
+async function swap() {
+  const { ctx, p } = await start('swap');
+  p.setDefaultTimeout(20000);
+  // A first ball with a pass, so that there is a real play before the set.
+  const index = sample.findIndex((r) => r.hits[1] && r.hits[1].skill === 'R' && r.hits[2] && r.hits[2].skill === 'E' && r.hits[3] && r.hits[3].skill === 'A' && r.hits[3].num !== r.hits[2].num && r.hits.length > 5);
+  const before = await p.evaluate(() => JSON.stringify(VB.store.ralliesOf('sample-m1')));
+  await p.evaluate((i) => { VB.replay.open(VB.store.data.matches.get('sample-m1'), { start: i }); }, index);
+  const f = await viewer(p);
+  await f.evaluate(() => { document.querySelector('#play.on')?.click(); APP.draw(APP.D.ev[2].t); });
+  const real = await f.evaluate(() => ({ t: APP.D.ev.slice(0, 3).map((e) => e.t), n: APP.D.ev.length, rally: JSON.stringify(APP.D.rally.hits) }));
+  const idle = () => f.waitForFunction(() => document.querySelector('#busy').hidden && APP.swap.on && APP.D.rally.swap && APP.D.rally.swap.pick.num === APP.swap.state.num && Math.abs(APP.D.rally.swap.pick.secs - APP.swap.state.secs) < 0.001);
+  await f.locator('#oswap').click();
+  await idle();
+  const now = await f.evaluate(() => ({ t: APP.D.ev.slice(0, 3).map((e) => e.t), n: APP.D.ev.length, end: APP.D.T1 - APP.D.hitAt, who: APP.swap.state.list.map((o) => o.num), real: APP.swap.state.list.filter((o) => o.real).map((o) => o.num) }));
+  assert.ok(now.n === 4 && now.end < 0.1 && real.n > 4, JSON.stringify([real, now]));
+  assert.ok(now.t.every((t, i) => Math.abs(t - real.t[i]) < 0.03), JSON.stringify([real.t, now.t]));
+  assert.deepEqual(now.real, [sample[index].hits[3].num]);
+  assert.ok(now.who.length >= 3 && !now.who.includes(sample[index].hits[2].num));
+  assert.match(await f.locator('#rec').textContent(), /changed by you. Not video/);
+  ok('changing the set plays the real rally up to the setter and stops at the swing');
+
+  const other = f.locator('.who button[aria-pressed=false]').first();
+  const num = (await other.locator('b').textContent()).slice(1);
+  await other.click();
+  await idle();
+  const state = () => f.evaluate(() => {
+    const { D, swap: { state: s } } = APP;
+    const w = D.rally.swap.wall;
+    const O = s.team === 'A' ? 'B' : 'A';
+    return { hitter: D.ev[3].num, secs: +(D.ev[3].t - D.ev[2].t).toFixed(2), want: s.secs, off: Math.max(...w.list.map((b) => { const x = D.actors.find((a) => a.id === O + s.nums[b.job]).at(D.hitAt, 'pelvis').x + 4.5; return Math.abs((O === 'A' ? x : 9 - x) - b.at); })), there: w.there };
+  });
+  let q = await state();
+  assert.ok(q.hitter === num && Math.abs(q.secs - q.want) < 0.02 && q.off < 0.35, JSON.stringify(q));
+  await f.evaluate(() => { document.querySelector('#play.on')?.click(); APP.draw(APP.D.T1); });
+  await shot(p, '3d-swap');
+  ok(`someone else gets it after the time on the slider, and both blockers are where the estimate says (within ${q.off.toFixed(2)} m)`);
+
+  // Slower leaves nobody late, as fast as it goes leaves someone late.
+  const slider = f.locator('.slide input');
+  const drag = async (v) => { await slider.evaluate((e, x) => { e.value = x; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }, v); await idle(); return state(); };
+  q = await drag(2.2);
+  assert.ok(q.there === 2 && Math.abs(q.secs - 2.2) < 0.02, JSON.stringify(q));
+  assert.equal(await f.locator('.facts .big b').textContent(), 'The block gets there');
+  q = await drag(0.3);
+  assert.ok(q.there < 2, JSON.stringify(q));
+  assert.equal(await f.locator('.facts .late').count(), 2 - q.there);
+  const reach = await f.evaluate(() => VB.reach.swings(APP.rallies.map((r, i) => (i === APP.swap.state.i ? APP.swap.state.real : r))).length);
+  assert.ok(reach > 100);
+  ok('a slower set lets the block get there, a faster one does not');
+
+  await f.locator('.swap .back').click();
+  await f.waitForFunction(() => !APP.swap.on && document.querySelector('#busy').hidden && !APP.D.rally.swap);
+  assert.equal(await f.evaluate(() => JSON.stringify(APP.D.rally.hits)), real.rally);
+  assert.ok(await f.locator('#omove').isVisible() && !(await f.locator('#dt').count()));
+  assert.match(await f.locator('#rec').textContent(), /Reconstruction/);
+  await f.locator('#oswap').click();
+  await idle();
+  await f.locator('#next').click();
+  await f.waitForFunction((i) => !APP.swap.on && document.querySelector('#busy').hidden && APP.D.rally === APP.rallies[i], index + 1);
+  assert.equal(await f.evaluate((i) => JSON.stringify(APP.rallies[i].hits), index), real.rally);
+  assert.equal(await p.evaluate(() => JSON.stringify(VB.store.ralliesOf('sample-m1'))), before);
+  ok('going back, or on to the next rally, leaves the match as it was');
   await ctx.close();
 }
 
@@ -390,7 +456,7 @@ async function fromFiles() {
   const bring = async (files) => {
     await p.evaluate(() => { location.hash = '#/film'; });
     await p.locator('.btn', { hasText: 'Add match' }).click();
-    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.menu button', { hasText: 'Import a stats file' }).click()]);
+    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.menu button', { hasText: 'Import stats files' }).click()]);
     await c.setFiles(files);
     await p.waitForSelector('.dialog .btn.primary');
     if (/already/i.test(await p.locator('.dialog').textContent())) { await p.locator('.dialog-foot .primary').click(); await p.waitForSelector('.dialog .codes'); }
@@ -452,7 +518,7 @@ async function fromFiles() {
   await ctx.close();
 }
 
-const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, beside, reel, photo };
+const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, swap, beside, reel, photo };
 const only = process.argv[3]; // one part by name, to run them side by side
 Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);

@@ -40,6 +40,8 @@
       tip: (r) => [court.describe(r), `Set ${r.set}, ${r.own}–${r.opp}${r.setNo ? `, set by #${r.setNo}` : ''}`],
     }), court.resultLegend(rows.map((r) => ({ a: { path: [] } })))));
 
+    root.append(VB.views.beatTheBlock(rows, { subject, play, minN: cfg.minN }) || '');
+
     const compare = byType.filter((m) => m.n >= 4).map((m) => {
       const { mid, quick, slow } = T.halves(m.rows);
       const [q, w] = [S.summary(quick), S.summary(slow)];

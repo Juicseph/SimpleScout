@@ -21,14 +21,20 @@
     return (len / sec) * MPH;
   }
 
+  /* A serve and the pass of it, as the file has them: { sec, mph }. Null unless both are timed to a fraction of a second. The film's overlay says the same. */
+  function between(serve, pass) {
+    if (!serve || !pass || serve.skill !== 'S' || pass.skill !== 'R' || pass.team === serve.team || !serve.exact || !pass.exact) return null;
+    const sec = pass.t - serve.t;
+    return sec > 0.4 && sec < 2.2 ? { sec, mph: mph(serve.at, pass.to || serve.to, sec, serve.tempo === 'Q') } : null;
+  }
+
   /* The serves someone passed or was aced by, and that were timed to a fraction of a second: with `sec` and, where both spots are known, `mph`. */
   function timed(serves) {
     const out = [];
     for (const r of serves) {
-      if (r.err || !r.next || r.next.kind !== 'R' || !r.hit.exact || !r.next.hit.exact) continue;
-      const sec = r.next.hit.t - r.hit.t;
-      if (!(sec > 0.4 && sec < 2.2)) continue;
-      out.push({ ...r, sec, mph: mph(r.hit.at, r.next.hit.to || r.hit.to, sec, r.hit.tempo === 'Q') });
+      if (r.err || !r.next || r.next.kind !== 'R') continue;
+      const p = between(r.hit, r.next.hit);
+      if (p) out.push({ ...r, ...p });
     }
     return out;
   }
@@ -61,5 +67,5 @@
 
   const avg = (rows) => T().mean(rows.filter((r) => r.mph != null).map((r) => r.mph));
 
-  VB.pace = { mph, timed, bands, halves, avg };
+  VB.pace = { mph, between, timed, bands, halves, avg };
 })(typeof window !== 'undefined' ? window : globalThis);

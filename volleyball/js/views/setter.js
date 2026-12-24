@@ -5,9 +5,9 @@
   const S = VB.stats;
   let by = 'num';
 
-  /* One menu entry, six screens. Picking a setter on one keeps them on the others. */
+  /* One menu entry, seven screens. Picking a setter on one keeps them on the others. */
   VB.views.oneSetter = '';
-  const TABS = [['who', '#/setter', 'Who gets it'], ['best', '#/setter/best', 'Best option'], ['middle', '#/setter/middle', 'Middle’s route'], ['forecast', '#/setter/forecast', 'Forecast'], ['accuracy', '#/setter/accuracy', 'Accuracy'], ['tempo', '#/tempo', 'Speed']];
+  const TABS = [['who', '#/setter', 'Who gets it'], ['best', '#/setter/best', 'Best option'], ['middle', '#/setter/middle', 'Middle’s route'], ['spot', '#/setter/spot', 'Setting spot'], ['forecast', '#/setter/forecast', 'Forecast'], ['accuracy', '#/setter/accuracy', 'Accuracy'], ['tempo', '#/tempo', 'Speed']];
   VB.views.setterTabs = (on) => h('nav', { class: 'tabs', 'aria-label': 'Setter reports' }, TABS.map(([id, href, label]) => h('a', { href, class: id === on ? 'on' : '', 'aria-current': id === on ? 'page' : null }, label)));
 
   VB.views.setterRows = (rows) => [
@@ -81,7 +81,7 @@
   }
 
   VB.views.setter = function setter(root, [tab]) {
-    if (!['best', 'middle', 'forecast', 'accuracy'].includes(tab)) tab = 'who';
+    if (!TABS.some(([id]) => id === tab && id !== 'tempo')) tab = 'who';
     const cfg = store.settings();
     const all = VB.app.rows();
     const team = VB.app.team();
@@ -98,6 +98,7 @@
     if (tab === 'forecast') return void root.append(forecast(rows, subject, play));
     if (tab === 'best') return void root.append(VB.views.bestOption(rows, { subject, play, minN: cfg.minN, order: VB.app.scopeMatches().slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((m) => m.id) }));
     if (tab === 'middle') return void root.append(VB.views.middleRoute(rows, { subject, play, minN: cfg.minN }));
+    if (tab === 'spot') return void root.append(VB.views.settingSpot(rows, { subject, play, minN: cfg.minN }));
     if (tab === 'accuracy') {
       return void root.append(VB.views.setAccuracy(rows, play, cfg.minN) || h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets to judge yet'),
         h('p', {}, `This needs ${VB.placement.LEAST} sets of one kind by one setter, off 2 and 3 passes, with the contact point and the setter’s number tagged.`)));
@@ -152,25 +153,15 @@
         })))),
       h('p', { class: 'muted small' }, 'Kill % and efficiency are the hitters\' on that setter\'s sets.')) : '';
 
-    const back = S.goBack(rows);
-    const share = new Map(S.mix(rows, (r) => r.num || null).map((m) => [m.id, m.share]));
-    const repeat = [['kill', 'After a kill'], ['miss', 'After an error or block'], ['dug', 'After being dug']].filter(([k]) => back[k].length).map(([k, label]) => {
-      const list = back[k];
-      const same = list.filter((x) => x.same);
-      const usual = list.reduce((n, x) => n + (share.get(x.prev.num) || 0), 0) / list.length;
-      const el = h('div', { class: 'tell' }, h('b', {}, label), h('span', {}, ' same attacker next '), h('span', { class: 'tell-n' }, `${same.length} of ${list.length}`),
-        h('small', {}, `${S.pct(same.length / list.length)}, their usual share ${S.pct(usual)}`, list.length < cfg.minN ? h('em', { class: 'flag' }, 'small sample') : null));
-      return same.length ? ui.clickable(el, `${label}, same attacker next ${same.length} of ${list.length}. Watch.`, () => play(same.map((x) => x.cur), `${label.toLowerCase()}, back to the same attacker`)) : el;
-    });
     const tells = S.setterTells(rows, VB.app.who).filter((t) => t.z >= 1.3);
     const seen = new Set();
     const top6 = tells.filter((t) => !seen.has(t.condId) && seen.add(t.condId)).slice(0, 6);
 
     root.append(
       h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${ui.count(dumps, 'setter attack')} ${dumps > 1 ? 'are' : 'is'} left out.` : ''} Click anything to watch it.`),
-      h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', {}, h('h2', {}, 'Goes back to the same attacker?'), h('div', { class: 'tells one' }, repeat.length ? repeat : h('p', { class: 'muted' }, 'Needs a few attacks in a row from one set.')))),
+      h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', { class: 'one-tells' }, h('h2', {}, 'Strongest tells'), top6.length ? VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`)) : h('p', { class: 'blank-line' }, 'Nothing lopsided in this film.'),
+        h('p', { class: 'muted small' }, 'Whether the next set goes back to the same hitter is under ', h('a', { href: '#/tendencies/next' }, 'What comes next'), '.'))),
       compare,
-      top6.length ? h('section', {}, h('h2', {}, 'Strongest tells'), VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : '',
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),
         VB.views.laneKey(), h('p', { class: 'muted small' }, `Share of sets in each row. The color is where the player or set usually hits, and darker is more. Rows with fewer than ${cfg.minN} sets are faded and show counts.`)));
