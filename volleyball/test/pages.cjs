@@ -122,6 +122,14 @@ async function reels(b) {
   await p.locator('.reel-edit').getByRole('button', { name: '3D' }).click();
   await p.waitForFunction(() => /reconstruction/.test(document.querySelector('.reel-edit').innerText));
   eq(/null|undefined/.test(await p.locator('.reel-edit').innerText()), false, 'a clip can be shown in 3D instead');
+  const playIcon = () => p.locator('[aria-label="Play or pause"] svg').innerHTML();
+  const paused = await playIcon();
+  await p.locator('[aria-label="Play or pause"]').click();
+  await p.waitForFunction((x) => document.querySelector('[aria-label="Play or pause"] svg').innerHTML !== x, paused);
+  await p.evaluate(() => VB.views.recruiting());
+  await p.waitForFunction((x) => document.querySelector('[aria-label="Play or pause"] svg').innerHTML === x, paused, { timeout: 60000 });
+  eq(await playIcon(), paused, 'a reel stops when a dialog opens over it');
+  await p.keyboard.press('Escape');
   // Asking again opens the same one, trims and all.
   const id = await p.evaluate(() => location.hash);
   await p.evaluate(() => { const r = VB.reels.get(location.hash.split('/')[2]); location.hash = '#/film'; return VB.views.playerReel(r.who.num); });

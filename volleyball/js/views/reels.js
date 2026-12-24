@@ -157,6 +157,7 @@
       cancelAnimationFrame(raf);
       const tick = (ms) => {
         if (!playing || !ready || !root.isConnected) return;
+        if (document.querySelector('dialog[open]')) return stop(); // nobody watches a reel behind a dialog
         const x = cur();
         const step = Math.min(0.5, Math.max(0, ms - was) / 1000);
         if (!filmed()) d += step;
