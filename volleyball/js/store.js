@@ -135,6 +135,7 @@
       for (const k of KINDS) out[k] = pick(k);
       out.settings = kv.settings || null;
       out.defenses = kv.defenses || [];
+      out.reels = kv.reels || [];
     }
     out.rallies = Object.fromEntries(out.matches.filter((m) => ralliesOf(m.id)).map((m) => [m.id, ralliesOf(m.id)]));
     return out;
@@ -158,6 +159,10 @@
     if (Array.isArray(json.defenses) && json.defenses.length) {
       const mine = (kv.defenses || []).filter((d) => !json.defenses.some((x) => x && x.id === d.id));
       await setKV('defenses', [...mine, ...json.defenses.filter(VB.defense.valid)]);
+    }
+    if (Array.isArray(json.reels) && json.reels.length) {
+      const mine = (kv.reels || []).filter((r) => !json.reels.some((x) => x && x.id === r.id));
+      await setKV('reels', [...mine, ...json.reels.filter(VB.reels.valid)]);
     }
     return { matches: json.matches.length, attacks: json.attacks.length };
   }

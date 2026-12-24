@@ -74,5 +74,4 @@
   }
 
   VB.season = { METRICS, read, track, sets };
-  if (typeof module !== 'undefined') module.exports = VB.season;
 })(typeof window !== 'undefined' ? window : globalThis);

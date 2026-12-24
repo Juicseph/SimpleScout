@@ -48,8 +48,8 @@
 
   // -> { url } when playable now, or { need: 'permission' | 'file' }
   async function source(video) {
-    if (video.src) return { url: video.src };
     if (live.has(video.id)) return { url: live.get(video.id) };
+    if (video.src) return { url: video.src };
     const handle = await VB.store.getHandle(video.id).catch(() => null);
     if (!handle) return { need: 'file' };
     try {
@@ -88,5 +88,5 @@
     return hit;
   }
 
-  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, reopen, isLive: (v) => !!v.src || live.has(v.id) };
+  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, reopen, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
 })();

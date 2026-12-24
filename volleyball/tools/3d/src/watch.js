@@ -948,7 +948,7 @@ async function main() {
   const HEAD = (px) => `800 ${px}px "Fira Sans Extra Condensed","Arial Narrow",sans-serif`;
   const BODY = (px, w = 600) => `${w} ${px}px system-ui,-apple-system,"Segoe UI",sans-serif`;
   /* everything on screen that is not 3D, painted onto the frame at k times its usual size */
-  function dress(g, w, h, k, fr) {
+  function dress(g, w, h, k, fr, bare) {
     const css = getComputedStyle(document.documentElement);
     const v = (n) => css.getPropertyValue(n).trim();
     const box = (x, y, bw, bh, c, r = 7 * k) => {
@@ -1004,7 +1004,7 @@ async function main() {
     }
     // the touch
     const b = now.querySelector('b');
-    if (b) {
+    if (b && !bare) {
       g.font = HEAD(24 * k);
       const bw = Math.max(40 * k, g.measureText(b.textContent).width + 14 * k);
       const y = h - pad - 36 * k;
@@ -1035,7 +1035,7 @@ async function main() {
     }
     if (fr.stop) window.VB.ink.paint(g, fr.stop.note.src.marks, { x: 0, y: (h - h / squeeze()) / 2, w, h: h / squeeze() });
   }
-  async function makeFilm({ w, h, shots, on, view }) {
+  async function makeFilm({ w, h, shots, on, view, bare, into = film }) {
     const list = frames(shots);
     const cv = view || document.createElement('canvas');
     cv.width = w;
@@ -1051,7 +1051,7 @@ async function main() {
     pic.size(w, h, 0, 1);
     orbit.enabled = false;
     try {
-      return await film({
+      return await into({
         canvas: cv,
         list,
         on,
@@ -1063,7 +1063,7 @@ async function main() {
           hud();
           draw(t);
           g.drawImage(canvas, 0, 0, w, h);
-          dress(g, w, h, Math.min(w, h) / 720, fr);
+          dress(g, w, h, Math.min(w, h) / 720, fr, bare);
         },
       });
     } finally {
@@ -1487,8 +1487,12 @@ async function main() {
   });
   if (M.sync) {
     document.body.classList.add('sync');
+    document.body.classList.toggle('bare', !!M.bare);
     addEventListener('message', (e) => {
-      if (inside && e.source === window.parent && e.data && e.data.type === 'side-out-3d' && e.data.sync) follow = { ...e.data.sync };
+      if (!inside || e.source !== window.parent || !e.data || e.data.type !== 'side-out-3d') return;
+      if (e.data.sync) follow = { ...e.data.sync };
+      if (e.data.grab) grab(e.data.grab);
+      if (e.data.took !== undefined && took) took(e.data.took);
     });
     opt.speed = true;
   }
@@ -1593,6 +1597,30 @@ async function main() {
     return mix(a.t, b.t, (at - a.file) / Math.max(0.01, b.file - a.file));
   };
   let opening = false;
+  /* For a highlight reel: one clip of a rally, frame by frame, to the page that writes the video. It asks for the next when it has room. */
+  let took = null;
+  async function grab(q) {
+    follow = null;
+    if (ix !== q.index) await open(q.index);
+    const hit = D.ev.find((e) => e.i === q.hi) || D.ev[0];
+    const [from, to] = [clamp(hit.t + q.from, T0(), T1()), clamp(hit.t + q.to, T0(), T1())];
+    const send = async ({ canvas: cv, list, draw: paint }) => {
+      for (let i = 0; i < list.length; i++) {
+        paint(list[i]);
+        const pic_ = await createImageBitmap(cv);
+        const next = new Promise((ok) => (took = ok));
+        parent.postMessage({ type: 'side-out-3d', do: 'frame', id: q.id, i, n: list.length, pic: pic_ }, '*', [pic_]);
+        if ((await next) === false) return 0;
+      }
+      return list.length;
+    };
+    try {
+      const n = await makeFilm({ w: q.w, h: q.h, shots: [{ from, to, rate: q.rate, cam: SHOTS[q.cam] ? q.cam : 'tv' }], bare: true, into: send });
+      parent.postMessage({ type: 'side-out-3d', do: 'grabbed', id: q.id, n }, '*');
+    } catch (e) {
+      parent.postMessage({ type: 'side-out-3d', do: 'grabbed', id: q.id, error: e.message }, '*');
+    }
+  }
   const wall = () => performance.timeOrigin + performance.now();
   let onScreen = null; // which film time is on screen, and since when
   const keepUp = () => {
@@ -1610,7 +1638,10 @@ async function main() {
     if (opening) return;
     // The message is a frame old or more by now. If the film stalls, do not run off without it.
     const since = follow.playing ? clamp((wall() - follow.wall) / 1000, 0, 0.6) * follow.rate : 0;
-    const to = clamp(rallyTime(follow.at + since), T0(), T1());
+    // A reel says where it is from one touch; the film view, in the file's own seconds.
+    const hit = follow.hi === undefined ? null : D.ev.find((e) => e.i === follow.hi) || D.ev[0];
+    const to = clamp(hit ? hit.t + follow.at + since : rallyTime(follow.at + since), T0(), T1());
+    if (follow.cam && follow.cam !== shot && SHOTS[follow.cam]) setShot(follow.cam);
     playing = follow.playing && to < T1();
     rate = follow.rate;
     const off = to - t;

@@ -24,4 +24,8 @@ const parts = [
   `<script>${js}</script>`,
 ];
 fs.writeFileSync(out, read('src/watch.html').replace('<!--APP-->', () => parts.join('')));
+if (!process.argv[2]) {
+  // The highlight reels write their video in the app, with the same code.
+  await build({ entryPoints: [path.join(here, 'src/recorder.js')], outfile: path.join(here, '../../js/recorder.js'), bundle: true, minify: true, format: 'iife', legalComments: 'inline', logLevel: 'error', banner: { js: '/* Built from tools/3d/src/recorder.js by npm run build. Do not edit. */' } });
+}
 console.log(out, (fs.statSync(out).size / 1e6).toFixed(2), 'MB');

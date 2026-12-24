@@ -252,6 +252,15 @@
     });
     const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };
     const go3d = VB.replay.button(in3d, 'btn dark');
+    const intoReel = (rs) => async (id) => {
+      const at = await VB.reels.add(rs, id, rs[0].m.wsId);
+      ui.toast(`${rs.length > 1 ? `${rs.length} clips` : 'Clip'} added to ${VB.reels.get(at).name}`, { label: 'Open reel', run: () => { if (root.isConnected) close(); VB.app.go('#/reels/' + at); } });
+    };
+    const goReel = h('button', { type: 'button', class: 'btn dark', 'aria-haspopup': 'menu', onclick: (e) => {
+      const mine = VB.reels.all().filter((r) => r.wsId === rows[i].m.wsId).slice(-4).reverse();
+      const set = (heading, rs) => [{ heading }, ...mine.map((r) => ({ label: r.name, run: () => intoReel(rs)(r.id) })), { label: 'New reel', run: () => intoReel(rs)(null) }];
+      ui.menu(e.currentTarget, [...set('Add this clip to', [rows[i]]), ...(rows.length > 1 ? ['-', ...set(`Add all ${rows.length} clips to`, rows)] : [])]);
+    } }, 'Add to reel');
     const two = VB.beside(player);
     const goTwo = h('button', { type: 'button', class: 'btn dark', 'aria-pressed': 'false', onclick: (e) => { const on = two.toggle(); goTwo.setAttribute('aria-pressed', on); goTwo.textContent = on ? 'Film only' : 'Film and 3D'; root.classList.toggle('wide', on); if (e.detail) goTwo.blur(); } }, 'Film and 3D');
 
@@ -303,7 +312,7 @@
 
     const root = h('dialog', { class: 'watch', 'aria-label': title },
       h('div', { class: 'watch-head' }, h('h2', {}, title), h('span', { class: 'muted' }, `${rows.length} clip${rows.length === 1 ? '' : 's'}`),
-        h('span', { class: 'grow' }), goTwo, go3d,
+        h('span', { class: 'grow' }), goReel, goTwo, go3d,
         h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.app.go(`#/room/${r.m.id}/${r.touch ? r.a.attackId || '' : r.id}`); } }, 'Open in film room'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Close', onclick: () => close() }, ui.icon('x'))),
       h('div', { class: 'watch-body' }, player.el, h('div', { class: 'watch-side' }, info, list)));

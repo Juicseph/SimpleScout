@@ -78,13 +78,15 @@ export function frames(shots) {
   return out;
 }
 
-/* draw(frame) paints one frame on canvas. Resolves with { blob, kind }, or null if `on` says stop. */
-export async function film({ canvas, list, draw, on }) {
+/* Writes whatever is on the canvas into an MP4, one add() at a time, on a steady 30 a second. */
+export async function recorder(canvas) {
   const got = await pickCodec(canvas.width, canvas.height);
   if (!got) throw new Error('This browser cannot save video. Open Side Out in Chrome or Edge and try again.');
   const target = new ArrayBufferTarget();
   const mux = new Muxer({ target, video: { codec: got.kind, width: canvas.width, height: canvas.height, frameRate: FPS }, fastStart: 'in-memory' });
   let bad = null;
+  let last = -1;
+  let key = -Infinity;
   const enc = new VideoEncoder({
     output: (chunk, meta) => mux.addVideoChunk(chunk, meta),
     error: (e) => {
@@ -92,22 +94,53 @@ export async function film({ canvas, list, draw, on }) {
     },
   });
   enc.configure(got.config);
-  try {
-    for (let i = 0; i < list.length; i++) {
-      draw(list[i]);
-      const f = new VideoFrame(canvas, { timestamp: Math.round((i * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
-      enc.encode(f, { keyFrame: i % (FPS * 2) === 0 });
+  return {
+    kind: got.kind,
+    FPS,
+    /* t: seconds into the video. A second picture for the same thirtieth is dropped. */
+    add(t) {
+      if (bad) throw bad;
+      const n = Math.round(t * FPS);
+      if (n <= last) return;
+      last = n;
+      const f = new VideoFrame(canvas, { timestamp: Math.round((n * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+      enc.encode(f, { keyFrame: n - key >= FPS * 2 });
+      if (n - key >= FPS * 2) key = n;
       f.close();
+    },
+    get full() {
+      return enc.encodeQueueSize > 6;
+    },
+    /* wait until the encoder can take more */
+    async room() {
       do await pause();
       while (enc.encodeQueueSize > 6 && !bad);
       if (bad) throw bad;
+    },
+    async done() {
+      await enc.flush();
+      if (bad) throw bad;
+      mux.finalize();
+      return { blob: new Blob([target.buffer], { type: 'video/mp4' }), kind: got.kind };
+    },
+    close() {
+      if (enc.state !== 'closed') enc.close();
+    },
+  };
+}
+
+/* draw(frame) paints one frame on canvas. Resolves with { blob, kind }, or null if `on` says stop. */
+export async function film({ canvas, list, draw, on }) {
+  const rec = await recorder(canvas);
+  try {
+    for (let i = 0; i < list.length; i++) {
+      draw(list[i]);
+      rec.add(i / FPS);
+      await rec.room();
       if (on((i + 1) / list.length) === false) return null;
     }
-    await enc.flush();
-    if (bad) throw bad;
-    mux.finalize();
-    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), kind: got.kind };
+    return await rec.done();
   } finally {
-    if (enc.state !== 'closed') enc.close();
+    rec.close();
   }
 }

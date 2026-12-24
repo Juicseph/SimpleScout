@@ -99,9 +99,12 @@
   }
   const confirm = (title, text, label, run) => modal(title, h('p', {}, text), [{ label: 'Cancel', run() {} }, { label, kind: 'primary', run }]);
 
+  // An open dialog covers everything outside it, so menus and messages go inside the front one.
+  const front = () => [...document.querySelectorAll('dialog[open]')].pop() || document.body;
   let toastBox;
   function toast(text, action) {
-    if (!toastBox) document.body.append((toastBox = h('div', { class: 'toasts', role: 'status' })));
+    if (!toastBox) toastBox = h('div', { class: 'toasts', role: 'status' });
+    if (toastBox.parentNode !== front()) front().append(toastBox);
     const t = h('div', { class: 'toast' }, h('span', {}, text),
       action ? h('button', { type: 'button', onclick: () => { t.remove(); action.run(); } }, action.label) : null);
     toastBox.replaceChildren(t);
@@ -113,7 +116,7 @@
     const box = h('div', { class: 'menu', role: 'menu' }, items.filter(Boolean).map((it) => (it === '-' ? h('hr')
       : it.heading ? h('div', { class: 'menu-heading' }, it.heading)
       : h('button', { type: 'button', role: it.checked == null ? 'menuitem' : 'menuitemcheckbox', 'aria-checked': it.checked == null ? null : String(it.checked), class: it.checked ? 'on' : '', onclick: () => { if (!it.keep) close(); it.run(box); } }, it.label))));
-    document.body.append(box);
+    front().append(box);
     const r = anchor.getBoundingClientRect();
     const w = box.getBoundingClientRect();
     box.style.top = Math.min(r.bottom + 4, innerHeight - w.height - 8) + 'px';

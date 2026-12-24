@@ -1,6 +1,6 @@
 /*
  * Checks the 3D view from the coach's side: opening it from a match, from the clips behind a stat, and from an imported file.
- *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|beside|files]
+ *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|beside|reel|files]
  * Uses only the invented sample and fixture matches. Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -180,6 +180,69 @@ async function defense() {
   await ctx.close();
 }
 
+// A reel of a film clip and a 3D clip, written to one file.
+async function reel() {
+  const { ctx, p } = await start('reel');
+  p.setDefaultTimeout(45000);
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.watch(VB.stats.enrichAll(VB.store.attacksOf(m.id), m, VB.store.settings().setTypes).slice(0, 3), 'First three'); });
+  await p.locator('.watch-head button', { hasText: 'Add to reel' }).click();
+  await p.locator('.menu button', { hasText: 'New reel' }).last().click();
+  await p.locator('.toast button', { hasText: 'Open reel' }).click();
+  await p.waitForSelector('.reel');
+  assert.equal(await p.locator('.reel-list li').count(), 3);
+  await p.locator('.reel-list li').nth(0).getByRole('button', { name: /Move down/ }).click();
+  await p.locator('.reel-list li').nth(2).getByRole('button', { name: /Take out/ }).click();
+  await p.locator('.reel-go').nth(1).click();
+  await p.locator('.reel-edit .segmented button', { hasText: '3D' }).click();
+  await p.locator('.reel-edit input').first().fill('The first point');
+  await p.locator('.reel-edit input').first().press('Tab');
+  const f = await (await p.waitForSelector('.reel-src iframe')).contentFrame();
+  await f.waitForFunction('window.READY', null, { timeout: 60000 });
+  const [a, b] = VB.SAMPLE.attacks.filter((x) => x.matchId === 'sample-m1');
+  await f.waitForFunction((ri) => APP.D.rally === APP.rallies[ri], a.rally[0]);
+  assert.match(await f.locator('#rec').textContent(), /not video/);
+  const saved = await p.evaluate(() => VB.store.kv.reels[0]);
+  assert.deepEqual(saved.items.map((x) => [x.t, x.as, x.text]), [[b.t, 'film', saved.items[0].text], [a.t, '3d', 'The first point']]);
+  ok('clips go from the viewer into a reel, change places, come out, and turn 3D');
+
+  // Short and small, so it can be written here without a graphics card.
+  await p.evaluate(async () => {
+    VB.reels.SIZES.splice(0, 2, [320, 180]);
+    const r = VB.store.kv.reels[0];
+    const cut = (x, from, to) => ({ ...x, start: x.t + from, end: x.t + to });
+    await VB.reels.save({ ...r, items: [cut(r.items[0], -0.6, 0.4), cut(r.items[1], -0.3, 0.1)] });
+    VB.app.render();
+  });
+  await p.getByRole('button', { name: 'Save video' }).click();
+  const [pick] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.reel-save .btn.primary').click()]);
+  await pick.setFiles(path.join(__dirname, '../sample/ridgeline-copper-valley.webm'));
+  await p.waitForSelector('.reel-save video, .reel-save p:text("could not")', { timeout: 60000 });
+  const got = await p.evaluate(async () => {
+    const v = document.querySelector('.reel-save video');
+    if (!v) return document.querySelector('.reel-save').textContent;
+    if (v.readyState < 1) await new Promise((r) => (v.onloadedmetadata = r));
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [32, 18];
+    const g = c.getContext('2d');
+    const at = async (t) => { v.currentTime = t; await new Promise((r) => (v.onseeked = r)); g.drawImage(v, 0, 0, 32, 18); const d = g.getImageData(12, 5, 8, 6).data; return [0, 1, 2].map((q) => { let n = 0; for (let i = q; i < d.length; i += 4) n += d[i]; return Math.round(n / (d.length / 4)); }); };
+    return { secs: v.duration, w: v.videoWidth, title: await at(0.5), film: await at(2.8), three: await at(3.7) };
+  });
+  assert.equal(typeof got, 'object', String(got));
+  assert.ok(Math.abs(got.secs - 3.9) < 0.07 && got.w === 320, `${got.secs} s, ${got.w} wide`);
+  const far = (x, y) => Math.max(...x.map((n, i) => Math.abs(n - y[i])));
+  assert.ok(far(got.title, got.film) > 40 && far(got.film, got.three) > 25, JSON.stringify(got));
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('.reel-save a').click()]);
+  assert.equal(dl.suggestedFilename(), 'Highlights.mp4');
+  ok(`a reel saves as one video: title, film, then 3D, ${got.secs.toFixed(1)} s`);
+
+  // Backups carry reels.
+  await p.keyboard.press('Escape');
+  const back = await p.evaluate(async () => { const j = JSON.parse(JSON.stringify(VB.store.backup())); await VB.reels.remove(j.reels[0].id); const none = VB.reels.all().length; await VB.store.restore({ ...j, reels: [...j.reels, { id: 1, items: 'x' }] }); return [none, VB.reels.all().length, VB.reels.all()[0].items.length]; });
+  assert.deepEqual(back, [0, 1, 2]);
+  ok('a backup brings reels back, and leaves damaged ones out');
+  await ctx.close();
+}
+
 async function coachWork() {
   const { ctx, p } = await start('coach');
   p.setDefaultTimeout(45000);
@@ -327,7 +390,7 @@ async function fromFiles() {
   await ctx.close();
 }
 
-const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, beside };
+const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, beside, reel };
 const only = process.argv[3]; // one part by name, to run them side by side
 Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);

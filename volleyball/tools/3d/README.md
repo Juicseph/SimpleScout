@@ -34,3 +34,5 @@ npm run build
 - **Body:** built from MakeHuman's base mesh, which is CC0.
 - **Engine:** [three.js](https://threejs.org), MIT.
 - **Video files:** [mp4-muxer](https://github.com/Vanilagy/mp4-muxer), MIT.
+
+The build also writes `js/recorder.js`, the video writer the highlight reels use in the app. It is the same code as `src/film.js`.

@@ -66,7 +66,7 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 .topbar { display: flex; align-items: center; gap: 6px; height: 52px; padding: 0 24px; background: var(--black); color: #fff; }
 .brand { display: flex; align-items: center; gap: 9px; font: 800 23px/1 var(--head); text-decoration: none; margin-right: 22px; white-space: nowrap; }
 .topbar nav { display: flex; align-self: stretch; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.topbar nav a { display: flex; align-items: center; white-space: nowrap; padding: 3px 13px 0; text-decoration: none; font-weight: 600; font-size: 14px; color: #c9c3bd; border-bottom: 3px solid transparent; }
+.topbar nav a { display: flex; align-items: center; white-space: nowrap; padding: 3px clamp(8px, .76vw, 13px) 0; text-decoration: none; font-weight: 600; font-size: 14px; color: #c9c3bd; border-bottom: 3px solid transparent; }
 .topbar nav a:hover { color: #fff; }
 .topbar nav a.on { color: #fff; border-color: #e0481b; }
 .topbar .btn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
@@ -633,3 +633,45 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .season tr.on th { box-shadow: inset 3px 0 0 var(--accent); }
 .mhead { display: block; white-space: nowrap; }
 .mhead small { display: block; margin-left: auto; font-weight: 400; max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Highlight reels. */
+.reel { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 28px; align-items: start; }
+.reel-stage { position: relative; aspect-ratio: 16 / 9; background: #000; overflow: hidden; color: #f4f1ee; border-radius: 8px 8px 0 0; }
+.reel-src > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; }
+.reel-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.reel-stage .cover { z-index: 1; }
+.reel-stage .cover p { color: #c9c2bb; }
+.reel-busy { position: absolute; left: 0; right: 0; top: 45%; text-align: center; margin: 0; }
+.reel-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #1c1a19; color: #d8d3ca; border-radius: 0 0 8px 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.reel-bar .time { color: inherit; }
+.reel-track { flex: 1; display: flex; gap: 2px; min-width: 0; }
+.reel-track button { flex: 1 1 0; min-width: 3px; height: 30px; padding: 0; border: 0; cursor: pointer; background: linear-gradient(to right, #ff6a33 var(--p, 0%), #4a4340 var(--p, 0%)) center / 100% 8px no-repeat; }
+.reel-track button:hover, .reel-track button.on { background-size: 100% 14px; }
+.reel-edit { margin-top: 18px; }
+.reel-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; }
+.trim { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.trim span { margin-right: 3px; }
+.reel-side .sec-head { align-items: baseline; }
+.reel-list { list-style: none; margin: 0; padding: 0; }
+.reel-list li { display: flex; align-items: center; gap: 1px; border-bottom: 1px solid var(--line); }
+.reel-list li.on { box-shadow: inset 3px 0 0 var(--accent); }
+.reel-list li.over { border-bottom-color: var(--accent); background: var(--hover); }
+.reel-go { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 10px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.reel-go > span:nth-child(2) { flex: 1; min-width: 0; }
+.reel-go b, .reel-go small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reel-go small { color: var(--soft); font-size: 12px; }
+.reel-n { color: var(--soft); font-variant-numeric: tabular-nums; min-width: 16px; text-align: right; font-size: 13px; }
+.reel-list .icon-only { min-width: 28px; padding-inline: 5px; }
+.tag3d { font-size: 11.5px; font-weight: 700; border: 1px solid var(--soft); border-radius: 4px; padding: 0 5px; }
+.reel-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 14px; }
+.reel-save canvas, .reel-save video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 6px; }
+.reel-save .bar { height: 6px; background: var(--line); border-radius: 3px; margin: 12px 0 6px; overflow: hidden; }
+.reel-save .bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+.reel-save .row { display: flex; gap: 9px; margin-top: 14px; }
+@media (max-width: 960px) { .reel { grid-template-columns: minmax(0, 1fr); } }
+
+/* The menu gets a line of its own once it no longer fits beside the team's name. */
+@media (min-width: 701px) and (max-width: 1360px) {
+  .topbar { height: auto; flex-wrap: wrap; padding-top: 7px; }
+  .topbar nav { order: 5; width: 100%; height: 40px; margin-left: -10px; }
+}
