@@ -195,6 +195,7 @@
     const attacks = importer.build(m, { match, types: o.chosen, pass: o.pass, side: o.side, lanes: Object.fromEntries(list.map((t) => [t.id, t.lane])) });
     for (const a of attacks) {
       const was = mine.find((x) => x.id === a.id && x.num === a.num);
+      if (was && was.contactFix) a.contactFix = was.contactFix;
       if (was && was.path.length > 1) Object.assign(a, { path: was.path, contact: null, land: was.land });
     }
     await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));

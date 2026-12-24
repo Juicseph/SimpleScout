@@ -186,6 +186,7 @@
       setter: zone ? RL.setterRow(zone) : RL.setterFor(off, rot).row, setterNo: set ? set.num : null, setterSet: true, setNoSet: true,
       type: x.type || null, shot: x.shot || null, result, path: [], contact: x.at || null, touch: null, land: x.to || null, rally: [ri, hi],
     };
+    if (old && old.contactFix) a.contactFix = old.contactFix;
     if (old && old.path && old.path.length > 1) { // keep the approach, ending where the touch now says
       a.path = x.at ? [...old.path.slice(0, -1), x.at] : old.path;
       a.contact = null;
