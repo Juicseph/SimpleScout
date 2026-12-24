@@ -86,7 +86,7 @@ Do not use it to grade footwork, block timing or defensive position. It cannot k
 
 - **All rallies** lists every rally with its score and ending. Filter by set, player or ending. Opened from a stat, it plays only those clips.
 - **Cameras:** broadcast, end line, hitter, block, any player's eyes, and free. Drag to look around. Keys `1` to `6` switch, `Space` plays, the arrows step a frame, `N` and `P` change rally.
-- **Set speed** shows the time from the setter's hands to the hitter, and the average speed of the ball on that path. It is calculated from the times in the file. It is not radar. A `.dvw` alone has only whole seconds, so then you see the kind of set and no number.
+- **Set speed** shows the time from the setter's hands to the hitter, and the average speed of the ball on that path. It is calculated from the times in the file, so it is only as exact as they are. It is not radar. A `.dvw` alone has only whole seconds, so then you see the kind of set and no number.
 - **Colors:** change them under **Match details**.
 - It needs a computer that can run 3D graphics, and lowers its own quality when it cannot keep up.
 

@@ -230,13 +230,22 @@ function between(a, b) {
   if (b.team !== a.team) return [clamp(d / 6, 0.9, 1.9), 0.7, 2.4];
   return [clamp(1.15 + d * 0.09, 1.2, 1.75), 0.8, 2.4];
 }
+/* Seconds from the setter's hands to the hitter, when the file timed both. The set speed on screen is this number, so the ball must take exactly this long. */
+export const setTime = (a, b) => {
+  const T = a.exact && b.exact && a.file != null && b.file != null ? b.file - a.file : null;
+  return T > 0.2 && T < 2.6 ? T : null;
+};
+const exactSet = (a, b) => {
+  const T = a.skill === 'E' && b.skill === 'A' && a.team === b.team ? setTime(a, b) : null;
+  return T && [T, T - 0.005, T + 0.005];
+};
 /* Times: trust the file's clock where it is exact, and the ball's physics where it is not. */
 function clock(ev) {
   const n = ev.length;
   const t = new Float64Array(n);
   const base = ev[0].file;
   const B = [];
-  for (let i = 0; i + 1 < n; i++) B.push(between(ev[i], ev[i + 1]));
+  for (let i = 0; i + 1 < n; i++) B.push(exactSet(ev[i], ev[i + 1]) || between(ev[i], ev[i + 1]));
   const w = ev.map((e, i) => (i === 0 ? 1e6 : e.file == null || base == null ? 0 : e.exact ? 30 : 'BDF'.includes(e.skill) ? 0 : 5));
   const pri = ev.map((e) => (e.file == null || base == null ? 0 : e.file - base));
   t[0] = 0;

@@ -78,9 +78,10 @@ async function fromSample() {
   ok('the clips behind a stat open in 3D at that attack');
 
   // Set speed: from the file's own times, and only while the set is up.
-  const pace = await f.evaluate((hit) => { const D = APP.D; const e = D.ev.find((x) => x.i === hit); const s = D.sets.find((x) => Math.abs(x.t1 - e.t) < 0.01); APP.draw((s.t0 + s.t1) / 2, 'tv'); return { sec: s.sec, mph: s.mph, m: s.m, text: document.querySelector('#speed').textContent, up: !document.querySelector('#speed').hidden, off: (APP.draw(D.from, 'tv'), document.querySelector('#speed').hidden) }; }, row.rally[1]);
+  const pace = await f.evaluate((hit) => { const D = APP.D; const e = D.ev.find((x) => x.i === hit); const s = D.sets.find((x) => Math.abs(x.t1 - e.t) < 0.01); APP.draw((s.t0 + s.t1) / 2, 'tv'); return { shown: s.t1 - s.t0, sec: s.sec, mph: s.mph, m: s.m, text: document.querySelector('#speed').textContent, up: !document.querySelector('#speed').hidden, off: (APP.draw(D.from, 'tv'), document.querySelector('#speed').hidden) }; }, row.rally[1]);
   const [set, hit] = [r.hits[row.rally[1] - 1], r.hits[row.rally[1]]];
   assert.ok(Math.abs(pace.sec - (hit.t - set.t)) < 0.001, JSON.stringify(pace));
+  assert.ok(Math.abs(pace.shown - pace.sec) < 0.02, `the ball is in the air for ${pace.shown} s, the label says ${pace.sec}`);
   assert.ok(Math.abs(pace.mph - (pace.m / pace.sec) * 2.23694) < 0.01 && pace.up && pace.off);
   assert.match(pace.text, /^\d\.\d\d s · \d+ mphGo set, hands to hitter · calculated$/);
   await shot(p, '3d-speed');

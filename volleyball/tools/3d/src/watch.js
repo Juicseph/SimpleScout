@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { loadMotion } from './motion.js';
 import { loadBody, makePlayer } from './player.js';
-import { direct } from './director.js';
+import { direct, setTime } from './director.js';
 import { castOf } from './cast.js';
 import { kitsOf, COLORS } from './kits.js';
 import { buildArena, makeBall } from './arena.js';
@@ -60,12 +60,11 @@ const PACE = [
   [9, '#fff3dc', 'Over 1.35'],
 ];
 export function pace(e, n) {
-  const T = e.exact && n.exact && e.file != null && n.file != null ? n.file - e.file : null;
-  const good = T !== null && T > 0.15 && T < 3.2;
+  const T = setTime(e, n);
   const name = n.label || TEMPO[n.tempo] || 'Set';
   const sim = n.t - e.t;
-  const c = PACE.find((x) => (good ? T : sim) < x[0])[1];
-  if (!good) return { name, color: c, sec: null };
+  const c = PACE.find((x) => (T || sim) < x[0])[1];
+  if (!T) return { name, color: c, sec: null };
   const [dx, dy, dh] = [n.c[0] - e.c[0], n.c[1] - e.c[1], n.h - e.h];
   const vy = dh / T + 4.905 * T;
   let L = 0;
