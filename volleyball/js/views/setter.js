@@ -5,9 +5,9 @@
   const S = VB.stats;
   let by = 'num';
 
-  /* One menu entry, five screens. Picking a setter on one keeps them on the others. */
+  /* One menu entry, six screens. Picking a setter on one keeps them on the others. */
   VB.views.oneSetter = '';
-  const TABS = [['who', '#/setter', 'Who gets it'], ['best', '#/setter/best', 'Best option'], ['forecast', '#/setter/forecast', 'Forecast'], ['accuracy', '#/setter/accuracy', 'Accuracy'], ['tempo', '#/tempo', 'Speed']];
+  const TABS = [['who', '#/setter', 'Who gets it'], ['best', '#/setter/best', 'Best option'], ['middle', '#/setter/middle', 'Middle’s route'], ['forecast', '#/setter/forecast', 'Forecast'], ['accuracy', '#/setter/accuracy', 'Accuracy'], ['tempo', '#/tempo', 'Speed']];
   VB.views.setterTabs = (on) => h('nav', { class: 'tabs', 'aria-label': 'Setter reports' }, TABS.map(([id, href, label]) => h('a', { href, class: id === on ? 'on' : '', 'aria-current': id === on ? 'page' : null }, label)));
 
   VB.views.setterRows = (rows) => [
@@ -38,6 +38,7 @@
     });
     return strip;
   }
+  VB.views.laneStrip = laneStrip;
 
   /*
    * The forecast, or why there is none. It is tested on this very film each time the page opens, and only shown if its odds
@@ -80,7 +81,7 @@
   }
 
   VB.views.setter = function setter(root, [tab]) {
-    if (!['best', 'forecast', 'accuracy'].includes(tab)) tab = 'who';
+    if (!['best', 'middle', 'forecast', 'accuracy'].includes(tab)) tab = 'who';
     const cfg = store.settings();
     const all = VB.app.rows();
     const team = VB.app.team();
@@ -96,6 +97,7 @@
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
     if (tab === 'forecast') return void root.append(forecast(rows, subject, play));
     if (tab === 'best') return void root.append(VB.views.bestOption(rows, { subject, play, minN: cfg.minN, order: VB.app.scopeMatches().slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((m) => m.id) }));
+    if (tab === 'middle') return void root.append(VB.views.middleRoute(rows, { subject, play, minN: cfg.minN }));
     if (tab === 'accuracy') {
       return void root.append(VB.views.setAccuracy(rows, play, cfg.minN) || h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets to judge yet'),
         h('p', {}, `This needs ${VB.placement.LEAST} sets of one kind by one setter, off 2 and 3 passes, with the contact point and the setter’s number tagged.`)));

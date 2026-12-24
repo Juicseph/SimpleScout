@@ -9,12 +9,13 @@
   const named = (num) => (num == null || num === '' || Number(num) >= 900 ? '' : String(num));
   const by = (hit) => (named(hit.num) ? ` by #${named(hit.num)}` : '');
 
-  /* k: ace, kill, block or error, as the side that ended it did it. by: the touch that ended it. */
+  /* k: ace, kill, block or error, as the side that ended it did it. by: the touch that ended it. point: a quick rally, nobody said how it ended. */
   function ending(R) {
     const H = R.hits;
     const l = H[H.length - 1];
     const w = R.won;
     if (!w) return { k: 'open', t: 'Not finished', by: l }; // still being charted
+    if (R.quick) return { k: 'point', t: 'Not tagged how', by: { team: w, num: null } };
     const lastBy = (team, skill) => H.map((h) => h.team === team && h.skill === skill).lastIndexOf(true);
     if (l.skill === 'S') return l.team === w ? { k: 'ace', t: `Ace${by(l)}`, by: l } : { k: 'error', t: `Serve error${by(l)}`, by: l };
     if (l.skill === 'R' && l.team !== w) return { k: 'ace', t: `Ace${by(H[0])}`, by: H[0] };
@@ -34,6 +35,9 @@
     { id: 'lost-kill', label: 'Their kill', won: false }, { id: 'lost-block', label: 'Got blocked', won: false },
     { id: 'lost-ace', label: 'Got aced', won: false }, { id: 'lost-error', label: 'Own error', won: false },
   ];
+
+  const HOW = [...ENDS, { id: 'won-point', label: 'Not tagged how', won: true }, { id: 'lost-point', label: 'Not tagged how', won: false }];
+  const endOf = (id) => HOW.find((e) => e.id === id);
 
   /* The score of each set, from the last rally written down in it. over: it reached a finish. */
   function sets(pack, bestOf = 5) {
@@ -66,9 +70,9 @@
       const swing = R.hits.findIndex((h, i) => i > 0 && (h.skill === 'A' || h.team !== T));
       out.push({
         touch: true, point: true, id: `${m.id}:${s.ri}`, m, R, ri: s.ri, team: T, teamId, set: R.set, own, opp, margin: own - opp, stage: s.stage,
-        rot: T === 'A' ? R.rotA : R.rotB, serving, won, end: `${won ? 'won' : 'lost'}-${E.k}`, how: E.t, say: E.by.team === T ? E.t : E.t.replace(' by #', ' by their #'), num: E.by.num, result: won ? 'kill' : 'error',
-        first: won && !serving && E.k === 'kill' && R.hits[swing] === E.by, six: (R.six && R.six[T]) || [], server: R.hits[0].num,
-        span: [s.a.t, l.a.t], a: s.a,
+        rot: T === 'A' ? R.rotA : R.rotB, serving, won, end: `${won ? 'won' : 'lost'}-${E.k}`, how: R.quick ? (won ? 'Point won' : 'Point lost') : E.t, say: R.quick ? (won ? 'Point won' : 'Point lost') : E.by.team === T ? E.t : E.t.replace(' by #', ' by their #'), num: E.by.num, result: won ? 'kill' : 'error',
+        first: R.quick ? null : won && !serving && E.k === 'kill' && R.hits[swing] === E.by, six: (R.six && R.six[T]) || [], server: R.hits[0].num,
+        span: [s.a.t, R.quick ? Math.max(l.a.t, R.till || 0) : l.a.t], a: s.a, quick: !!R.quick,
       });
     };
     for (const r of touchRows) {
@@ -85,7 +89,7 @@
     const receive = points.filter((r) => !r.serving);
     const serve = points.filter((r) => r.serving);
     const won = points.filter((r) => r.won).length;
-    return { receive, serve, sideOut: rate(receive, (r) => r.won), first: rate(receive, (r) => r.first), scoring: rate(serve, (r) => r.won), won, lost: points.length - won, net: 2 * won - points.length };
+    return { receive, serve, sideOut: rate(receive, (r) => r.won), first: rate(receive.filter((r) => r.first != null), (r) => r.first), scoring: rate(serve, (r) => r.won), won, lost: points.length - won, net: 2 * won - points.length };
   }
 
   /* Points in a row for the other side, `least` or more, longest first. A team never rotates while it is losing points. */
@@ -110,5 +114,5 @@
     return top ? { six: top[0].split(','), n: top[1], of: points.length, count: n.size } : null;
   }
 
-  VB.points = { sets, named, ending, ENDS, list, summary, runs, lineup };
+  VB.points = { sets, named, ending, ENDS, HOW, endOf, list, summary, runs, lineup };
 })(typeof window !== 'undefined' ? window : globalThis);

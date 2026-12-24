@@ -55,6 +55,17 @@ For a match without a stats file. In the film room, choose **Every touch** inste
 
 The app turns the line-ups on side-outs and fills in the server and setter. A match tagged this way fills every report and can be watched in 3D, like one from a `.dvw`. Set speed is shown only for sets where the film was stopped at both contacts.
 
+## Quick tagging
+
+Two keys a rally. In the film room, choose **Quick**, then press `N` when the ball is served and `Q` or `W` for who won it, the left or the right team. The film never stops. The app keeps the score, the serve and the rotations.
+
+That is enough for rallies without the dead time, scoring runs, what decided the match, points in each rotation, and side-out and points on serve on the season page. Add both line-ups with `L` and you also get who served, the players in each rotation, and how the team does with each player on court. It says nothing about passes, sets or attacks, so those pages ask for more tagging.
+
+- `Z` takes back the last key and the film keeps going.
+- Missed the end of a rally? Press `N` at the next serve and the app asks who won the one before. Missed a serve? Press who won, and the start is put 8 seconds back and marked `?`.
+- Click any rally to fix it. Changing who won moves the score, the serve and the rotations of every rally after it. `T` and `E` move its start and end to where the film is.
+- To add the touches of a few rallies later, choose **Every touch** and open them. Rallies with no touches have no 3D.
+
 ## Import a match from a stats file
 
 The app reads DataVolley scout files (`.dvw`) and VolleyMetrics clip lists (`.xml`). On the **Matches** page press **Add match** and choose **Import a stats file**, or drop the files on the page, with the video if you have it. Pick both files for the same match when you have them: the `.dvw` has the detail and the `.xml` has the sharper clip times.
@@ -127,10 +138,13 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 
 - **Set speed:** the **Speed** tab of the **Setter** page. Seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
 - **Serve and pass:** where each server aims and what it earns, and who passes well from which spot.
+- **Serve speed:** under **Serve and pass**. How fast each server’s ball gets there, whether their faster half earned more than their slower half, and how each passer does as the time gets shorter. It is worked out from the times and spots in the files, not radar, and it is the average over the ball’s whole way, so it reads lower than a radar gun. It needs times to a fraction of a second, so a `.dvw` with its `.xml`.
+- **Middle’s route:** a tab of the **Setter** page. For each route the middle runs: where the sets go, how many of the other hitters saw one blocker, none or a gap, and how often they scored. Routes are compared with each other, and pass by pass. It takes a `.dvw` with the setter’s call in it, or a match where you tag the route on each set under **Every touch**.
 - **When they pass the serve themselves:** on each hitter's page under **Attackers**. A heatmap of their first-ball swings after they passed, next to their swings after a teammate passed, with line, cross and tips compared. **Whoever passed** in the filters does the same for the whole page.
 - **Test a defense in 3D:** on a hitter's page and on **Block and dig**. Every swing that was on target is drawn on the court against a perimeter, rotational or middle-up defense, or one you make by dragging your players. It shows how far each ball came down from your nearest defender, and any swing plays with your players standing there. It does not say who would have dug it: in one full match we checked, distance told digs from kills only a little on hard hits, and not at all on tips.
 - **Film and 3D side by side:** in the clip viewer and the film room. The film runs on the left and the same rally in 3D on the right, in step, at any speed and while paused. The two are tied by the touch times in the `.dvw` file, so if the scout's times run early or late, the 3D does too. The small − and + under it shift the 3D for that match.
 - **Reels:** press **Add to reel** in any clip viewer, then put the clips in order, trim them, slow them down, change the captions, and show any `.dvw` clip in 3D instead of film. **Save video** writes one MP4 on your computer, with no sound. Film plays through once while it is copied, so a five-minute reel takes a bit over five minutes, and the tab has to stay in front. 3D clips say on screen that they are a reconstruction. Drawings are left out.
+- **Player goals:** under **Season**. Pick a player, what to improve and a target, like hitting .250. Every match is marked as reached or not, with what the last one lacked, such as 2 more kills or 2 fewer errors. Goals are in your backups.
 - **Season:** side-out, points on serve, hitting, passing and serving, match by match, for the team and for each player. The gray bar behind each match is the range luck alone explains for that many swings or rallies, and only matches outside it are marked. We checked that on a sample and a real match: when nothing changes, about 1 match in 100 is still marked. It starts with the third match.
 - **Rotations:** side-out and points on serve in each of the six, net points, how rallies end, who swings at the first ball, who serves, and every run of three or more points given up. Click anything to watch those rallies from serve to last touch.
 - **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
@@ -139,6 +153,7 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Matchup:** pick two teams from your film. It ranks your six starting rotations by how often your best blockers end up in front of the hitter you want to stop, says who to serve in each rotation, and lists the plays they run most off the first ball. **Face it in 3D** plays one from a defender's eyes.
 - **What decided it:** a match's chance of being won, rally by rally, the rallies that moved it most, and what changed from set to set. The chance is worked out from the score and how often each side won on serve and receive in that match, so it describes the match and does not predict the next one.
 - **On court:** how the team does with a player on the floor and without them, and with pairs. It compares only rotations where they were both on and off, because no two rotations are equally strong.
+- **Substitutions:** under **On court**. Who goes in for whom, where in the rotation each coach makes the swap and how often they did when they could, and the points won and lost while they were in. It is read from the line-ups, so libero swaps are not in it. The points say how those rallies went, not that the swap caused it.
 - **Hitters against the block:** no blocker, one, a double with a gap, or a closed double, on each hitter's page and for everyone. It takes a `.dvw`, where the scout wrote down the block.
 - **Serve risk:** under **Serve and pass**. How many misses each server can afford for what their serve earns.
 - **Setter accuracy:** the **Accuracy** tab of the **Setter** page. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
@@ -164,6 +179,12 @@ Open a match, choose **Add a second angle** from the menu, and pick the other ca
 ## Approach timing
 
 On a hitter's page, press **Mark runs on film**. Go frame by frame and press `1` as the ball leaves the setter, `2` at the first step, `3` when both feet are down, and `4` at takeoff. After four runs on a set, it shows when they usually leave, which runs were early or late by a tenth of a second or more, and how steady they are. Marks are made by eye, so they are good to about one frame.
+
+## Block timing
+
+On **Block and dig**, press **Mark blocks on film**. Go frame by frame and press `1`, `2` or `3` as each front-row player leaves the floor, left to right, and `4` at the hitter’s contact. `Enter` goes to the next attack.
+
+A blocker is at the top of the jump about 0.3 seconds after leaving the floor, so 0.2 to 0.4 seconds before contact counts as on time. More is early, less is late. The page shows each blocker’s usual timing, who tends to go early or late, and how attacks ended each way. Contact marked for approach timing is used here too.
 
 ## Plan serve receive
 
@@ -246,9 +267,9 @@ node --test volleyball/test/*.test.mjs
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
 
-`test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
+`test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller and the wristband cards. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `backup`, `best`, `pad`, `pad3d` and `cards`.
+`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals` and `older`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 

@@ -28,15 +28,6 @@
         { text: S.pct(l.per), tone: VB.tone.grade(l.z) }, l.n < minN ? 'Too few serves' : SAY[l.say]],
     })), play, minN, 'risk-table'), VB.views.toneKey('their average server'),
     h('p', { class: 'muted small' }, 'Can afford: the share this server could miss and still earn what the average serve here does, if the ones that go in stay as tough. Going harder usually costs some of both, so try it in practice first.')));
-
-    const paces = lines.map((l) => ({ l, p: R.pace(l.rows, t.W) })).filter((x) => x.p);
-    if (paces.length) {
-      root.append(h('section', {}, h('h2', {}, 'Does a quicker serve earn more?'), VB.views.sheet('Server', ['Middle time to the pass', 'Earned, quicker half', 'Earned, slower half', 'Points apart'], paces.map(({ l, p }) => ({
-        label: VB.app.who(l.num), n: Math.min(p.quick.length, p.slow.length) * 2, rows: [...p.quick, ...p.slow],
-        cells: [VB.views.secs(p.mid), { text: S.pct(p.worth[0]), rows: p.quick, say: 'quicker serves' }, { text: S.pct(p.worth[1]), rows: p.slow, say: 'slower serves' },
-          { text: `${p.worth[0] >= p.worth[1] ? '+' : '−'}${Math.abs(Math.round((p.worth[0] - p.worth[1]) * 100))}`, tone: VB.tone.grade((p.worth[0] - p.worth[1]) / (t.sd * Math.sqrt(1 / p.quick.length + 1 / p.slow.length))) }],
-      })), play, minN), h('p', { class: 'muted small' }, 'Serves that went in, split at that server\'s middle time. The clock runs from the serve to the pass, so a short serve is quick too. Misses are not timed.')));
-    }
   };
 
   // Missed serves across, what the ones in play earn up, with the curve where the two cancel out.

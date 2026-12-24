@@ -43,6 +43,8 @@
     const sets = VB.points.sets(store.ralliesOf(m.id), m.bestOf);
     const done = sets.filter((x) => x.over);
     const odd = VB.views.toCheck(m).length;
+    const pack = store.ralliesOf(m.id);
+    const some = atts.length || (pack && pack.rallies.length); // anything tagged at all
     const bare = !m.videos.length || m.videos.every((v) => v.pending);
     const film = `#/room/${m.id}`;
     const addVideo = async () => {
@@ -54,22 +56,22 @@
       h('span', { class: 'match-logos', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
       h('a', { class: 'match-main', href: film }, h('h2', {}, m.title),
         h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
-          !atts.length ? 'Nothing tagged yet' : tagged.length === 1 ? `${ui.count(atts.length, `${tagged[0].name} attack`)}` : ui.count(atts.length, 'attack')].join(' · '))),
+          !some ? 'Nothing tagged yet' : !atts.length ? ui.count(pack.rallies.length, 'rally', 'rallies') : tagged.length === 1 ? `${ui.count(atts.length, `${tagged[0].name} attack`)}` : ui.count(atts.length, 'attack')].join(' · '))),
       sets.length ? h('div', { class: 'match-sets', 'aria-label': `Sets, ${A.name} first` },
         done.length ? h('strong', {}, `${done.filter((x) => x.a > x.b).length}–${done.filter((x) => x.b > x.a).length}`) : null,
         h('ol', {}, sets.map((x) => h('li', { class: x.over ? '' : 'open', title: x.over ? null : 'Not finished in this film' }, `${x.a}–${x.b}`)))) : null,
       h('div', { class: 'match-act' },
         VB.replay.has(m) ? VB.replay.button(() => VB.replay.open(m)) : null,
-        bare && atts.length ? h('button', { type: 'button', class: 'btn primary', onclick: addVideo }, 'Add video') : h('a', { class: 'btn primary', href: film }, atts.length ? 'Open film' : 'Start tagging'),
+        bare && some ? h('button', { type: 'button', class: 'btn primary', onclick: addVideo }, 'Add video') : h('a', { class: 'btn primary', href: film }, some ? 'Open film' : 'Start tagging'),
         h('button', { type: 'button', class: 'btn icon-only', 'aria-haspopup': 'menu', 'aria-label': `More for ${m.title}${odd ? `, ${ui.count(odd, 'touch', 'touches')} to check` : ''}`, title: odd ? `${ui.count(odd, 'touch', 'touches')} in the stats file to check` : null, onclick: (e) => ui.menu(e.currentTarget, [
           store.ralliesOf(m.id) ? { label: 'Rallies only', run: () => VB.views.ralliesOnly(m) } : null,
           VB.views.canCheck(m) ? { label: odd ? ['Check stats', h('b', { class: 'badge' }, String(odd))] : 'Check stats', run: () => VB.app.go(`#/statcheck/${m.id}`) } : null,
-          bare && atts.length ? { label: 'Open without film', run: () => VB.app.go(film) } : null,
+          bare && some ? { label: 'Open without film', run: () => VB.app.go(film) } : null,
           m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Import this match again with its .dvw. Runs you traced and attacks you tagged yourself are kept.'), [{ label: 'Import stats file', kind: 'primary', run: () => VB.views.pickStats() }]) } : null,
           { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
           { label: 'Export this match', run: () => ui.download(`${m.title}.sideout.json`, JSON.stringify(store.backup(m.id))) },
           '-',
-          { label: 'Delete match', run: () => ui.confirm(`Delete ${m.title}?`, `This removes ${atts.length} tagged attacks from the app. The video file on your computer is not touched. This cannot be undone.`, 'Delete match', async () => { await store.deleteMatch(m.id); VB.app.render(); }) },
+          { label: 'Delete match', run: () => ui.confirm(`Delete ${m.title}?`, `This removes ${atts.length || !pack ? `${atts.length} tagged attacks` : ui.count(pack.rallies.length, 'tagged rally', 'tagged rallies')} from the app. The video file on your computer is not touched. This cannot be undone.`, 'Delete match', async () => { await store.deleteMatch(m.id); VB.app.render(); }) },
         ]) }, ui.icon('more'), odd ? h('b', { class: 'badge', 'aria-hidden': 'true' }, String(odd)) : null)));
   }
 

@@ -42,13 +42,13 @@
     return h('div', { class: 'tablewrap' }, h('table', { class: 'plain ' + cls },
       h('thead', {}, h('tr', {}, h('th', {}, first), cols.map((c) => h('th', { scope: 'col' }, c)))),
       h('tbody', {}, lines.map((l) => {
-        const tr = h('tr', { class: l.n < minN ? 'small-n' : '' }, h('th', { scope: 'row' }, l.dot ? h('i', { class: 'sw', style: { background: l.dot } }) : null, VB.views.named(l.label, l.other), l.hint ? h('small', {}, l.hint) : null), l.cells.map((c) => cell(c, l)));
+        const tr = h('tr', { class: l.n < minN ? 'small-n' : '' }, h('th', { scope: 'row' }, l.dot ? h('i', { class: 'sw', style: { background: l.dot } }) : null, l.plain ? l.label : VB.views.named(l.label, l.other), l.hint ? h('small', {}, l.hint) : null), l.cells.map((c) => cell(c, l)));
         return l.rows && l.rows.length ? ui.clickable(tr, `${l.label}, ${l.rows.length}. Watch.`, () => play(l.rows, l.label)) : tr;
       }))));
   };
 
   // Says which matches the page could not read, when some only have attacks.
-  VB.views.leftOut = (n) => (n ? ` ${n} ${n > 1 ? 'matches' : 'match'} without every touch tagged ${n > 1 ? 'are' : 'is'} left out.` : '');
+  VB.views.leftOut = (n, what = 'every touch') => (n ? ` ${n} ${n > 1 ? 'matches' : 'match'} without ${what} tagged ${n > 1 ? 'are' : 'is'} left out.` : '');
   const one = (v) => (v == null ? '–' : v.toFixed(2));
   VB.views.avg = one;
   VB.views.secs = (v) => (v == null ? '–' : v.toFixed(2) + ' s');

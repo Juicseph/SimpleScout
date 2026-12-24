@@ -48,7 +48,8 @@
     const nowT = () => player.video.currentTime;
     // Every touch, or attacks only. A match with rallies from a stats file has every touch already.
     const canChart = () => { const p = store.ralliesOf(matchId); return !p || !!p.byHand; };
-    const charting = () => match.tagging === 'touches' && canChart();
+    const charting = () => ['touches', 'quick'].includes(match.tagging) && canChart();
+    const quick = () => match.tagging === 'quick';
 
     /* ---------- player ---------- */
     const player = VB.Player({
@@ -73,7 +74,7 @@
     const in3d = () => { player.video.pause(); VB.replay.open(match, sel && sel.rally ? { start: sel.rally[0], at: sel.rally[1] } : {}); };
     const two = VB.beside(player);
     const charter = VB.views.charter({
-      match, teams, player, offense, saveMatch, vid, nowT, videoIx: () => videoIx,
+      match, teams, player, offense, saveMatch, vid, nowT, quick, videoIx: () => videoIx,
       onRoster: (t, n, pos, quiet) => onRoster(t, n, pos, quiet),
       setCtx: (patch) => setCtx(patch), nextSet: () => nextSet(), scoreRow: () => scoreRow(),
       reload: () => { attacks = store.attacksOf(matchId); if (sel) sel = attacks.find((a) => a.id === sel.id) || null; },
@@ -526,7 +527,7 @@
           h('span', { class: 'grow' }),
           sidePick));
     }
-    const modePick = () => (canChart() ? h('div', { class: 'tagmode' }, h('span', { class: 'mini-label' }, 'Tag'), ui.segmented([{ value: 'attacks', label: 'Attacks only' }, { value: 'touches', label: 'Every touch' }], charting() ? 'touches' : 'attacks', setTagging, 'What to tag')) : null);
+    const modePick = () => (canChart() ? h('div', { class: 'tagmode' }, h('span', { class: 'mini-label' }, 'Tag'), ui.segmented([{ value: 'attacks', label: 'Attacks only' }, { value: 'touches', label: 'Every touch' }, { value: 'quick', label: 'Quick' }], charting() ? match.tagging : 'attacks', setTagging, 'What to tag')) : null);
 
     function setterChips(a) {
       const t = ctx().team;
@@ -719,8 +720,8 @@
       const list = (title, rows) => h('section', {}, h('h3', {}, title), h('dl', { class: 'keys' }, rows.flatMap(([k, v]) => [h('dt', {}, k.split(' ').map((x) => h('kbd', {}, x))), h('dd', {}, v)])));
       ui.modal('Shortcuts', h('div', { class: 'keycols' },
         h('div', {}, list('Video, any time', [['Space', 'Play or pause'], ['← →', 'One second'], ['⇧← ⇧→', 'Ten seconds'], [', .', 'One frame'], ['[ ]', 'Slower, faster'], ['↑ ↓', 'Previous or next attack'], ['PgUp PgDn', 'Previous or next file'], ['V', 'Next camera angle, between attacks']]),
-          charting() ? list('Between rallies', [['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['F', 'Switch side of the net'], ['S', 'Next set']]) : list('Between attacks', [['N', 'New attack at contact'], ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['A', 'Switch attacking team'], ['R', 'Rotate the attacking team'], ['F', 'Switch side of the net'], ['S', 'Next set'], ['Z', 'Undo last save or delete'], ['E', 'Retag selected attack'], ['Del', 'Delete selected attack']])),
-        charting() ? every() : h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass quality'], ['S', 'Then a number: who set it'], ['F B', 'Setter front or back row'], ['T', 'First ball or transition'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [{ label: 'Game controller', run: () => VB.pad.guide() }], { class: 'wide' });
+          charting() ? list('Between rallies', [quick() ? ['⇧Q ⇧W', `Take a point from ${teams.A.name}, ${teams.B.name}`] : ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['F', 'Switch side of the net'], ['S', 'Next set']]) : list('Between attacks', [['N', 'New attack at contact'], ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['A', 'Switch attacking team'], ['R', 'Rotate the attacking team'], ['F', 'Switch side of the net'], ['S', 'Next set'], ['Z', 'Undo last save or delete'], ['E', 'Retag selected attack'], ['Del', 'Delete selected attack']])),
+        quick() && charting() ? list('Quick: two keys a rally', [['N', 'The ball is served'], ['Q W', `Won by ${teams.A.name}, ${teams.B.name}`], ['Z', 'Undo'], ['T E', 'In an earlier rally: the serve is here, it ended here'], ['Esc', 'Close an earlier rally'], ['Del', 'Delete it'], ['L', 'Between rallies: line-ups']]) : charting() ? every() : h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass quality'], ['S', 'Then a number: who set it'], ['F B', 'Setter front or back row'], ['T', 'First ball or transition'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [{ label: 'Game controller', run: () => VB.pad.guide() }], { class: 'wide' });
     }
 
     /* ---------- mount ---------- */

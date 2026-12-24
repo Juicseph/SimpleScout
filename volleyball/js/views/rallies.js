@@ -98,14 +98,14 @@
       if (!got.length) return ui.swap(out, h('p', { class: 'blank-line' }, 'No rally in this film has all of that. Take something out.'));
       const b = (label, icon, run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, icon ? ui.icon(icon, 14) : null, label);
       const rows = got.map((r) => { const p = passOf(r); return h('tr', {}, h('th', { scope: 'row' }, `${r.own}–${r.opp}`, h('small', {}, `Set ${r.set}${many ? `, ${r.m.title}` : ''}`)), h('td', {}, String(r.rot || '–')),
-        h('td', {}, r.serving ? `Served by #${r.server}` : `Received #${r.server}`), h('td', {}, p == null || r.R.hits[0].grade === '=' ? '–' : String(p)), h('td', {}, String(r.R.hits.length)), h('td', { class: 'find-how' }, h('b', { class: r.won ? 'good2' : 'bad2' }, r.won ? 'Won' : 'Lost'), ` ${r.say}`)); });
+        h('td', {}, `${r.serving ? 'Served' : 'Received'}${r.server ? `${r.serving ? ' by' : ''} #${r.server}` : ''}`), h('td', {}, p == null || r.R.hits[0].grade === '=' ? '–' : String(p)), h('td', {}, r.quick ? '–' : String(r.R.hits.length)), h('td', { class: 'find-how' }, h('b', { class: r.won ? 'good2' : 'bad2' }, r.won ? 'Won' : 'Lost'), r.quick ? '' : ` ${r.say}`)); });
       rows.forEach((tr, n) => ui.clickable(tr, `Set ${got[n].set}, ${got[n].own}–${got[n].opp}, ${got[n].how}. Watch from here.`, () => play(got[n])));
       const more = rows.length > SHOW ? b(`Show all ${rows.length}`, null, () => { body.replaceChildren(...rows); more.remove(); }) : null;
       const body = h('tbody', {}, rows.slice(0, SHOW));
       ui.swap(out, h('div', { class: 'sec-head find-head' }, h('h2', {}, terms.length ? `${ui.count(got.length, 'rally', 'rallies')} of ${points.length}` : `All ${points.length} rallies`),
         b(terms.length ? 'Play them' : 'Play rallies only', 'play', () => play(), 'btn primary'), b('Save as video', null, () => VB.saveRallies(got, terms.length ? title : 'Rallies only')),
         b('Add to reel', null, async () => { const id = await VB.reels.add(got.slice().sort(S.order), null, got[0].m.wsId); ui.toast(`${ui.count(got.length, 'rally', 'rallies')} in a new reel`, { label: 'Open reel', run: () => VB.app.go('#/reels/' + id) }); })),
-      h('p', { class: 'muted' }, `Won ${won} (${S.pct(won / got.length)}${terms.length ? `, ${S.pct(usual)} of all rallies` : ''}). ${long(seconds(got))} of film with the time between rallies cut out.${VB.views.leftOut(without)}`),
+      h('p', { class: 'muted' }, `Won ${won} (${S.pct(won / got.length)}${terms.length ? `, ${S.pct(usual)} of all rallies` : ''}). ${long(seconds(got))} of film with the time between rallies cut out.${VB.views.leftOut(without, 'rallies')}`),
       h('div', { class: 'tablewrap' }, h('table', { class: 'plain found' }, h('thead', {}, h('tr', {}, ['Score', 'Rotation', 'Serve', 'Pass', 'Touches', 'How it ended'].map((x) => h('th', { scope: 'col' }, x)))), body)), more);
     }
     paint();

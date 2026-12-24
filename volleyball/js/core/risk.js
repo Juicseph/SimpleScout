@@ -50,13 +50,5 @@
     return { W, team, sd, lines: [...by].map(([num, rows]) => ({ num, ...line(rows, W, team, sd) })).sort((a, b) => b.n - a.n) };
   }
 
-  /* Quicker serves against slower ones, by the time from the serve to the pass. Only for files that time both to a fraction of a second. */
-  function pace(rows, W) {
-    const timed = rows.filter((r) => !r.err && r.next && r.next.kind === 'R' && r.hit.exact && r.next.hit.exact).map((r) => ({ ...r, sec: r.next.hit.t - r.hit.t })).filter((r) => r.sec > 0.4 && r.sec < 2.2);
-    if (timed.length < 12) return null;
-    const { mid, quick, slow } = VB.touches.halves(timed);
-    return { mid, quick, slow, worth: [quick, slow].map((rs) => mean(rs.map((r) => worth(r, W)))) };
-  }
-
-  VB.risk = { worths, worth, line, table, pace };
+  VB.risk = { worths, worth, line, table };
 })(typeof window !== 'undefined' ? window : globalThis);

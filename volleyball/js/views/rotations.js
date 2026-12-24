@@ -22,6 +22,7 @@
     const total = P.summary(all);
     const passes = VB.touches.passes(got.all.filter((r) => r.teamId === team.id));
     const rots = ORDER.map((n) => ({ n, rows: all.filter((r) => r.rot === n) })).filter((x) => x.rows.length).map((x) => ({ ...x, ...P.summary(x.rows), pass: VB.touches.passAvg(passes.filter((r) => r.rot === x.n)) }));
+    const known = (rs) => rs.filter((r) => !r.quick);
     const ranked = rots.slice().sort((a, b) => a.net - b.net || (a.sideOut || 0) - (b.sideOut || 0));
     const [worst, best] = [ranked[0], ranked[ranked.length - 1]];
     // Rotations that finished level share the tile. All level: the better side-out goes first.
@@ -39,7 +40,7 @@
     const lost = (rs) => rs.filter((r) => !r.won);
     const score = (r) => `${r.from.join('–')} to ${r.to.join('–')}`;
 
-    root.append(h('p', { class: 'lede' }, `${all.length} rallies, ${total.won} won and ${total.lost} lost.${VB.views.leftOut(got.without)} Click any number or bar to watch those rallies.`),
+    root.append(h('p', { class: 'lede' }, `${all.length} rallies, ${total.won} won and ${total.lost} lost.${VB.views.leftOut(got.without, 'rallies')} Click any number or bar to watch those rallies.`),
       VB.views.numbers([
         ['Side-out', S.pct(total.sideOut), `won ${won(total.receive).length} of ${total.receive.length} receiving`, won(total.receive), total.receive.length, VB.tone.versus(won(total.receive).length, total.receive.length, lost(total.serve).length, total.serve.length)],
         ['Points on serve', S.pct(total.scoring), `won ${won(total.serve).length} of ${total.serve.length} serving`, won(total.serve), total.serve.length, VB.tone.versus(won(total.serve).length, total.serve.length, lost(total.receive).length, total.receive.length)],
@@ -71,14 +72,14 @@
       h('tbody', {}, rots.map((x) => h('tr', { class: x.n === pick ? 'on' : '' },
         h('th', { scope: 'row' }, h('button', { type: 'button', class: 'linkbtn', 'aria-pressed': String(x.n === pick), onclick: () => { pick = x.n; VB.app.render(); } }, `Rotation ${x.n}`)),
         toned(VB.views.avg(x.pass), x.got.length, VB.tone.mean(x.got.map((r) => r.pass), graded.map((r) => r.pass))), bar(x.sideOut, x.receive, total.sideOut, `Rotation ${x.n} receiving`),
-        toned(x.receive.length ? S.pct(x.first) : '–', x.receive.length, VB.tone.rate(Math.round(x.first * x.receive.length), x.receive.length, total.first)), bar(x.scoring, x.serve, total.scoring, `Rotation ${x.n} serving`), netBar(x)))))),
-    h('p', { class: 'muted small' }, `The rotation is the position the setter is in, as the stats file marks it. The thin line on each bar is the average of all six. Pass is out of 3. Faded bars have fewer than ${cfg.minN} rallies.`)));
+        toned(known(x.receive).length ? S.pct(x.first) : '–', known(x.receive).length, VB.tone.rate(Math.round(x.first * known(x.receive).length), known(x.receive).length, total.first)), bar(x.scoring, x.serve, total.scoring, `Rotation ${x.n} serving`), netBar(x)))))),
+    h('p', { class: 'muted small' }, `The rotation is the position the setter is in, as the stats file or whoever tagged it has it. The thin line on each bar is the average of all six. Pass is out of 3. Faded bars have fewer than ${cfg.minN} rallies.`)));
 
     /* One rotation up close */
     const x = rots.find((r) => r.n === pick);
     const name = `rotation ${x.n}`;
     const attacks = VB.app.rows().filter((r) => r.rot === x.n && r.phase === 'first' && r.a.rally);
-    const ends = (rows, title) => h('div', {}, h('h3', {}, title), rows.length ? VB.views.sheet(`${won(rows).length} won, ${lost(rows).length} lost`, ['Rallies', 'Share'], P.ENDS.map((e) => ({ e, rows: rows.filter((r) => r.end === e.id) })).filter((l) => l.rows.length).map(({ e, rows: rs }) => ({
+    const ends = (rows, title) => h('div', {}, h('h3', {}, title), rows.length && !known(rows).length ? h('p', { class: 'muted small' }, `${won(rows).length} won, ${lost(rows).length} lost. How they ended is not tagged.`) : rows.length ? VB.views.sheet(`${won(rows).length} won, ${lost(rows).length} lost`, ['Rallies', 'Share'], P.HOW.map((e) => ({ e, rows: rows.filter((r) => r.end === e.id) })).filter((l) => l.rows.length).map(({ e, rows: rs }) => ({
       label: e.label, hint: e.won ? 'won' : 'lost', n: rs.length, rows: rs,
       cells: [String(rs.length), h('div', { class: 'sharebar ' + (e.won ? 'plus' : 'minus') }, h('i', { style: { width: (rs.length / rows.length) * 100 + '%' } }), h('span', {}, S.pct(rs.length / rows.length)))],
     })), (rs, t) => play(rs, `${name} ${title.toLowerCase()}, ${t.toLowerCase()}`), 0, 'ends') : h('p', { class: 'muted small' }, 'None in this film.'));
@@ -97,17 +98,17 @@
         const [set] = S.mix(m.rows, (r) => r.type || null);
         return { label: VB.app.who(m.id), n: q.ta, rows: m.rows, cells: [String(m.n), S.pct(m.n / attacks.length), { text: S.pct(q.killPct), tone: VB.views.hitTone.kill(m.rows, attacks) }, { text: S.eff(q.eff), tone: VB.views.hitTone.eff(m.rows, attacks) }, set ? { text: `${VB.setName(set.id)} (${set.n})`, rows: set.rows, say: VB.setName(set.id) } : '–'] };
       }), (rs, t) => play(rs, `${name} first ball, ${t}`), cfg.minN) : h('p', { class: 'muted small' }, 'No first-ball swings in this film.')),
-      h('section', {}, h('h3', {}, 'Who serves'), x.serve.length ? VB.views.sheet('Server', ['Serves', 'Points won', 'Aces', 'Errors'], S.mix(x.serve, (r) => r.server).map((m) => {
-        const [aces, errs] = [m.rows.filter((r) => r.end === 'won-ace'), m.rows.filter((r) => !r.won && r.R.hits.length === 1)];
-        return { label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [String(m.n), { text: `${S.pct(won(m.rows).length / m.n)} (${won(m.rows).length})`, rows: won(m.rows), say: 'points won', tone: VB.tone.rate(won(m.rows).length, m.n, total.scoring) }, { text: String(aces.length), rows: aces, say: 'aces' }, { text: String(errs.length), rows: errs, say: 'errors' }] };
-      }), (rs, t) => play(rs, `${name} serving, ${t}`), cfg.minN) : h('p', { class: 'muted small' }, 'None in this film.'))),
+      h('section', {}, h('h3', {}, 'Who serves'), x.serve.some((r) => r.server) ? VB.views.sheet('Server', ['Serves', 'Points won', 'Aces', 'Errors'], S.mix(x.serve, (r) => r.server).map((m) => {
+        const [aces, errs] = [m.rows.filter((r) => r.end === 'won-ace'), m.rows.filter((r) => !r.won && !r.quick && r.R.hits.length === 1)];
+        return { label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [String(m.n), { text: `${S.pct(won(m.rows).length / m.n)} (${won(m.rows).length})`, rows: won(m.rows), say: 'points won', tone: VB.tone.rate(won(m.rows).length, m.n, total.scoring) }, ...(known(m.rows).length ? [{ text: String(aces.length), rows: aces, say: 'aces' }, { text: String(errs.length), rows: errs, say: 'errors' }] : ['–', '–'])] };
+      }), (rs, t) => play(rs, `${name} serving, ${t}`), cfg.minN) : h('p', { class: 'muted small' }, x.serve.length ? 'Who served is not tagged. Set the line-ups and it fills in.' : 'None in this film.'))),
     h('p', { class: 'muted small' }, mine.length ? `Gave up 3 or more in a row ${mine.length === 1 ? 'once' : mine.length + ' times'} in this rotation.` : 'Never gave up 3 in a row in this rotation.')));
 
     const many = got.matches.length > 1;
     if (runs.length) {
       root.append(h('section', {}, h('h2', {}, 'Runs they gave up'), VB.views.sheet('Points in a row', ['Rotation', 'Set', 'Score', ...(many ? ['Match'] : []), 'How they went'], runs.slice(0, 10).map((r) => ({
         label: `${r.rows.length} in a row`, n: r.rows.length, rows: r.rows,
-        cells: [String(r.rot), String(r.set), score(r), ...(many ? [r.m.title] : []), S.mix(r.rows, (q) => q.end).map((m) => `${m.n} ${P.ENDS.find((e) => e.id === m.id).label.toLowerCase()}`).join(', ')],
+        cells: [String(r.rot), String(r.set), score(r), ...(many ? [r.m.title] : []), S.mix(r.rows, (q) => q.end).map((m) => `${m.n} ${P.endOf(m.id).label.toLowerCase()}`).join(', ')],
       })), play, 0, 'runs' + (many ? ' many' : '')), h('p', { class: 'muted small' }, `Three or more points in a row for the other side.${runs.length > 10 ? ` The 10 longest of ${runs.length}.` : ''}`)));
     }
   };

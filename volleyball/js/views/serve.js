@@ -14,17 +14,17 @@
   VB.views.serve = function serve(root) {
     const cfg = store.settings();
     const team = VB.app.team();
-    const got = VB.app.touches();
+    const got = VB.app.touches(true);
     const mine = (r) => r.teamId === team.id;
     const isServe = tab !== 'pass';
-    const risk = tab === 'risk';
+    const whole = tab === 'risk' || tab === 'speed'; // these show every player at once
     const every = isServe ? T.serves(got.all).filter(mine) : T.passes(got.all).filter(mine);
     const nums = S.mix(every, (r) => r.num).map((m) => m.id);
-    if (!nums.includes(who) || risk) who = '';
+    if (!nums.includes(who) || whole) who = '';
     root.append(VB.app.scopeHead('Serve and pass',
-      nums.length && !risk ? ui.select([{ value: '', label: isServe ? 'Every server' : 'Every passer' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': isServe ? 'Server' : 'Passer' }) : null));
+      nums.length && !whole ? ui.select([{ value: '', label: isServe ? 'Every server' : 'Every passer' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': isServe ? 'Server' : 'Passer' }) : null));
     if (!got.all.length) return root.append(VB.app.noTouches('serves or passes'));
-    root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'serve', label: 'Serving' }, { value: 'risk', label: 'Serve risk' }, { value: 'pass', label: 'Passing' }], tab, (v) => { tab = v; who = ''; VB.app.render(); }, 'Serving, serve risk or passing')));
+    root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'serve', label: 'Serving' }, { value: 'speed', label: 'Serve speed' }, { value: 'risk', label: 'Serve risk' }, { value: 'pass', label: 'Passing' }], tab, (v) => { tab = v; who = ''; VB.app.render(); }, 'Serving, serve speed, serve risk or passing')));
     const rows = who ? every.filter((r) => r.num === who) : every;
     // To compare with: the rest of the team for one player, the other side for a team.
     const base = who ? every.filter((r) => r.num !== who) : (isServe ? T.serves(got.all) : T.passes(got.all)).filter((r) => !mine(r));
@@ -32,12 +32,13 @@
     const vs = (f, low, a = rows, b = base) => VB.tone.versus(a.filter(f).length, a.length, b.filter(f).length, b.length, low);
     const graded = (rs) => rs.filter((r) => r.pass != null);
     const marks = (rs) => graded(rs).map((r) => r.pass);
+    if (tab === 'speed') return VB.views.servePace(root, { serves: every, faced: T.serves(got.all).filter((r) => !mine(r)), all: T.serves(got.all), team, play: (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN: cfg.minN });
     if (!rows.length) return root.append(h('p', { class: 'blank-line' }, isServe ? 'No serves by this team in this film.' : 'No passes by this team in this film.'));
     const subject = who ? VB.app.who(who) : team.name;
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
     const small = h('p', { class: 'muted small' }, `Passes are graded 0 to 3 from the file. Faded rows have fewer than ${cfg.minN}.`);
 
-    if (risk) return VB.views.serveRisk(root, { rows, all: T.serves(got.all), team, play, minN: cfg.minN });
+    if (tab === 'risk') return VB.views.serveRisk(root, { rows, all: T.serves(got.all), team, play, minN: cfg.minN });
     if (isServe) serving(); else passing();
     root.append(small);
 

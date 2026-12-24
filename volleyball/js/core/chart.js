@@ -8,6 +8,9 @@
  *   at,to where it was played and where it went, in the toucher's own frame, or null when nobody marked it
  *   exact the film was stopped on the touch, so its time is good to a frame
  * Grades, who won, and the attacks in the rest of the app are always worked out from these.
+ *
+ * A quick rally has only its serve, `till` (when it ended) and who won: { quick: true, till, won }. Touches can be added later, and
+ * once one of them ends the rally it is like any other.
  */
 (function (root) {
   const VB = (root.VB = root.VB || {});
@@ -118,7 +121,8 @@
     const H = R.hits;
     const l = H[H.length - 1];
     H.forEach((h) => { if (h !== l) delete h.end; });
-    R.won = l && l.end ? (l.end === 'win' ? l.team : other(l.team)) : null;
+    if (l && l.end) { delete R.quick; delete R.till; }
+    if (!R.quick) R.won = l && l.end ? (l.end === 'win' ? l.team : other(l.team)) : null;
     H.forEach((h, i) => {
       const n = H[i + 1];
       const rest = H.slice(i + 1);
@@ -205,7 +209,7 @@
     const have = new Map(attacks.filter((a) => a.charted).map((a) => [a.id, a]));
     const put = [];
     pack.rallies.forEach((R, ri) => R.hits.forEach((h, hi) => {
-      if (h.skill !== 'A' || !R.won) return; // a rally still being charted has no results yet
+      if (h.skill !== 'A' || !R.won || R.quick) return; // a rally still being charted has no results yet
       const old = have.get(idOf(match, h));
       have.delete(idOf(match, h));
       const a = attackOf(match, R, ri, hi, { teams, off: offOf(h.team), old });
@@ -234,6 +238,35 @@
     return true;
   }
 
+  /*
+   * The same for quick rallies, where who won also says who serves next and which side turns. was: who won before, or null for a
+   * rally that was not there. Every later quick rally of the set gets the difference, so a rotation set by hand in between stays.
+   */
+  function follow(pack, R, was, ctx, { turns = true, server = () => null } = {}) {
+    if (was === R.won) return;
+    const live = ripple(pack, R, was, ctx);
+    const by = { A: 0, B: 0 }; // turns more than before
+    const out = (serve, won) => (won && serve !== won && turns ? 1 : 0);
+    if (was) by[was] -= out(R.serve, was);
+    if (R.won) by[R.won] += out(R.serve, R.won);
+    let [old, now] = [was || R.serve, R.won || R.serve];
+    const move = (x) => { for (const t of ['A', 'B']) { const n = ((by[t] % 6) + 6) % 6; if (!n) continue; const k = t === 'A' ? 'rotA' : 'rotB'; x[k] = ((x[k] - 1 - n + 12) % 6) + 1; if (x.six && full(x.six[t])) x.six = { ...x.six, [t]: turn(x.six[t], n) }; } };
+    const later = pack.rallies.slice(pack.rallies.indexOf(R) + 1).filter((x) => x.set === R.set);
+    for (const x of later) {
+      if (!x.quick) return;
+      const s = x.serve;
+      if (s === old) x.serve = now;
+      move(x);
+      const h = x.hits[0];
+      if (h && (h.team !== x.serve || by[x.serve] % 6)) { h.team = x.serve; h.num = server(x) || null; }
+      by[x.won] += out(x.serve, x.won) - out(s, x.won);
+      old = now = x.won;
+    }
+    if (!live) return;
+    if (ctx.serve === old) ctx.serve = now;
+    move(ctx);
+  }
+
   const early = (a, b) => a.fileIx - b.fileIx || (a.hits[0] ? a.hits[0].t : 0) - (b.hits[0] ? b.hits[0].t : 0);
   const sort = (pack) => { pack.rallies.sort(early); return pack; };
 
@@ -250,6 +283,9 @@
     }
     return pack;
   }
+
+  // Rallies whose touches are tagged, by their place in the pack. The 3D and every report on touches leave the quick ones out.
+  const told = (pack) => ((pack && pack.rallies) || []).flatMap((R, i) => (R.quick ? [] : [i]));
 
   /* ---------- for the 3D view ---------- */
   const NOBODY = 900; // shirts from here up are blank: someone was there, but nobody wrote down who
@@ -299,5 +335,5 @@
     return at.find((n) => blank(n) && !(info.players[n] || {}).pos) || at[0];
   }
 
-  VB.chart = { SKILLS, SERVES, TEMPO, emptyPack, full, turn, zoneOf, open, guess, usual, choices, add, spotOf, setSpot, settle, endings, attackOf, idOf, sync, ripple, sort, people, fillSix, for3d, blank, NOBODY, flip };
+  VB.chart = { SKILLS, SERVES, TEMPO, emptyPack, full, turn, zoneOf, open, guess, usual, choices, add, spotOf, setSpot, settle, endings, attackOf, idOf, sync, ripple, follow, told, sort, people, fillSix, for3d, blank, NOBODY, flip };
 })(typeof window !== 'undefined' ? window : globalThis);

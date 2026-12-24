@@ -4,6 +4,7 @@
   const { h, ui, store } = VB;
   const S = VB.stats;
   let picked = [];
+  let tab = 'with';
   let of = null;
 
   const gapText = (d) => (d == null ? '–' : `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(Math.round(d * 100))}`);
@@ -15,6 +16,8 @@
     const got = VB.app.touches();
     const points = VB.points.list(got.all, team.id).filter((r) => r.six.length === 6);
     if (!points.length) return root.append(VB.app.noTouches('line-ups'));
+    root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'with', label: 'With and without' }, { value: 'subs', label: 'Substitutions' }], tab, (v) => { tab = v; VB.app.render(); }, 'With and without a player, or substitutions')));
+    if (tab === 'subs') return VB.views.subs(root, { points, team, play: (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN: cfg.minN });
     const file = (n) => got.matches.map((m) => ((store.ralliesOf(m.id).teams[m.teamA === team.id ? 'A' : 'B'].players || {})[n])).find(Boolean) || {};
     const posOf = (n) => (team.roster.find((p) => p.num === n) || {}).pos || file(n).pos || null;
     const libero = got.matches.some((m) => Object.values(store.ralliesOf(m.id).teams[m.teamA === team.id ? 'A' : 'B'].players || {}).some((p) => p.libero));

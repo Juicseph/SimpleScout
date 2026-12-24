@@ -53,6 +53,7 @@
   function clock(match, pack, attacks) {
     const out = [];
     for (const r of list(match, pack, attacks)) {
+      if (r.R.quick) continue; // only its serve is known, so there is nothing to show
       const now = out[out.length - 1];
       if (now && now.ri === r.ri) { now.to = r.a.t; if (now.shift == null && r.hit.t != null) now.shift = r.a.t - r.hit.t; }
       else out.push({ ri: r.ri, videoId: r.a.videoId, from: r.a.t, to: r.a.t, shift: r.hit.t == null ? null : r.a.t - r.hit.t });
@@ -67,7 +68,7 @@
 
   /* Serves. pass: what the receivers made of it, 0 to 3. An ace is a 0 and an error has none. */
   function serves(rows) {
-    return rows.filter((r) => r.kind === 'S').map((r) => {
+    return rows.filter((r) => r.kind === 'S' && !r.R.quick).map((r) => { // how a quick rally's serve went is not tagged
       const rec = r.next && r.next.kind === 'R' && r.next.team !== r.team ? r.next : null;
       const ace = r.grade === '#' || !!(rec && rec.grade === '=');
       const err = r.grade === '=';

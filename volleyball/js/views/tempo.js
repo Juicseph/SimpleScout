@@ -35,7 +35,10 @@
     root.append(h('p', { class: 'lede' }, `Seconds from the setter's hands to the hitter, for ${rows.length} of ${subject}'s sets.${untimed ? ` ${untimed} have no exact time.` : ''} Click anything to watch it.`),
       VB.views.numbers(byType.slice(0, 5).map((m) => [setName(m.id), secs(m.avg), ui.count(m.n, 'set'), m.rows, m.n, 'lane:' + laneOf(m)]), play, cfg.minN), VB.views.laneKey());
 
-    root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Every set')), strip(byType.slice().sort((a, b) => a.avg - b.avg), play), court.resultLegend(rows.map((r) => ({ a: { path: [] } })))));
+    root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Every set')), VB.views.strip(byType.slice().sort((a, b) => a.avg - b.avg).map((m) => ({ ...m, label: setName(m.id), name: setName(m.id) })), {
+      title: 'Every set by time', value: (r) => r.sec, step: 0.2, tick: (v) => v.toFixed(1), unit: ' s', text: (v) => `${v.toFixed(2)} s`, color: (t) => VB.laneColor(laneOf(t)), mark: (r) => r.result, play,
+      tip: (r) => [court.describe(r), `Set ${r.set}, ${r.own}–${r.opp}${r.setNo ? `, set by #${r.setNo}` : ''}`],
+    }), court.resultLegend(rows.map((r) => ({ a: { path: [] } })))));
 
     const compare = byType.filter((m) => m.n >= 4).map((m) => {
       const { mid, quick, slow } = T.halves(m.rows);
@@ -72,37 +75,46 @@
   };
 
 
-  // One line per kind of set, one mark per ball, on a shared scale of seconds.
-  function strip(types, play) {
+  /*
+   * One line per group, one mark per ball, on a shared scale. lines: { label, name, rows, avg }. zone: a stretch of the scale to shade. value: what a ball is worth on the
+   * scale. mark: how its result is drawn. tip: more lines for the tooltip.
+   */
+  VB.views.strip = function strip(lines, { title, value, step, tick, unit, text, color, mark, tip, play, zone, zoneName, short = text }) {
     const W = 1000;
-    const [L, R, ROW, TOP] = [104, 70, 50, 24];
-    const flat = types.flatMap((t) => t.rows.map((r) => r.sec));
-    const lo = Math.floor(Math.min(...flat) * 5) / 5;
-    const hi = Math.ceil(Math.max(...flat) * 5) / 5;
+    const [L, R, ROW, TOP] = [104, 82, 50, 24];
+    const flat = lines.flatMap((t) => t.rows.map(value));
+    const lo = Math.floor(Math.min(...flat) / step + 1e-9) * step;
+    const hi = Math.max(lo + step, Math.ceil(Math.max(...flat) / step - 1e-9) * step);
     const x = (v) => L + ((v - lo) / (hi - lo)) * (W - L - R);
-    const H = TOP + types.length * ROW + 6;
-    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, class: 'strip', role: 'group', 'aria-label': 'Every set by time' });
-    for (let v = lo; v <= hi + 1e-6; v += 0.2) {
-      svg.append(s('line', { x1: x(v), x2: x(v), y1: TOP - 4, y2: H - 6, class: 'st-grid' }), s('text', { x: x(v), y: 12, class: 'st-tick' }, v.toFixed(1) + (v === lo ? ' s' : '')));
+    const H = TOP + lines.length * ROW + 6;
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H + (zone ? 14 : 0)}`, class: 'strip', role: 'group', 'aria-label': title });
+    for (let v = lo; v <= hi + 1e-6; v += step) {
+      svg.append(s('line', { x1: x(v), x2: x(v), y1: TOP - 4, y2: H - 6, class: 'st-grid' }), s('text', { x: x(v), y: 12, class: 'st-tick' }, tick(v) + (v === lo ? unit : '')));
     }
-    types.forEach((t, i) => {
+    if (zone) {
+      const [a, b] = zone.map((v) => Math.max(lo, Math.min(hi, v)));
+      if (b > a) svg.append(s('rect', { x: x(a), y: TOP - 4, width: x(b) - x(a), height: H - TOP - 2, class: 'st-zone' }), s('text', { x: (x(a) + x(b)) / 2, y: H + 8, class: 'st-tick' }, zoneName));
+    }
+    lines.forEach((t, i) => {
       const y0 = TOP + i * ROW + ROW / 2;
-      const color = VB.laneColor(VB.views.laneOf(t.rows));
-      svg.append(s('rect', { x: 0, y: y0 - 15, width: 5, height: 30, rx: 2, fill: color }), s('rect', { x: x(Math.min(...t.rows.map((r) => r.sec))) - 9, y: y0 - 20, width: x(Math.max(...t.rows.map((r) => r.sec))) - x(Math.min(...t.rows.map((r) => r.sec))) + 18, height: 40, rx: 8, fill: color, class: 'st-band' }));
-      const label = s('text', { x: 13, y: y0 + 5, class: 'st-name' }, setName(t.id));
-      svg.append(s('line', { x1: 0, x2: W, y1: y0 + ROW / 2, y2: y0 + ROW / 2, class: 'st-rule' }), ui.clickable(label, `${setName(t.id)}, ${t.n} sets. Watch.`, () => play(t.rows, setName(t.id))));
-      svg.append(s('line', { x1: x(t.avg), x2: x(t.avg), y1: y0 - 19, y2: y0 + 19, class: 'st-avg' }), s('text', { x: W - R + 12, y: y0 + 5, class: 'st-val' }, t.avg.toFixed(2) + ' s'));
+      const fill = { style: `fill: ${color(t)}` };
+      const [a, b] = [Math.min(...t.rows.map(value)), Math.max(...t.rows.map(value))].map(x);
+      svg.append(s('rect', { x: 0, y: y0 - 15, width: 5, height: 30, rx: 2, ...fill }), s('rect', { x: a - 9, y: y0 - 20, width: b - a + 18, height: 40, rx: 8, ...fill, class: 'st-band' }));
+      const label = s('text', { x: 13, y: y0 + 5, class: 'st-name' }, t.label);
+      svg.append(s('line', { x1: 0, x2: W, y1: y0 + ROW / 2, y2: y0 + ROW / 2, class: 'st-rule' }), ui.clickable(label, `${t.name}, ${t.rows.length}. Watch.`, () => play(t.rows, t.name)));
+      svg.append(s('line', { x1: x(t.avg), x2: x(t.avg), y1: y0 - 19, y2: y0 + 19, class: 'st-avg' }), s('text', { x: W - R + 12, y: y0 + 5, class: 'st-val' }, short(t.avg)));
       const taken = [];
-      for (const r of t.rows.slice().sort((a, b) => a.sec - b.sec)) {
-        const cx = x(r.sec);
+      for (const r of t.rows.slice().sort((p, q) => value(p) - value(q))) {
+        const cx = x(value(r));
         const lanes = [0, -9, 9, -17, 17];
         const cy = y0 + (lanes.find((d) => !taken.some((p) => p[1] === d && Math.abs(p[0] - cx) < 9)) || 0);
         taken.push([cx, cy - y0]);
-        const g = s('g', { class: 'spot' }, s('circle', { cx, cy, r: 8, fill: 'transparent' }), court.landMark([cx, cy], r.result, 4.2));
-        ui.tip(g, () => [h('strong', {}, `${r.sec.toFixed(2)} s, ${setName(t.id)}`), h('div', {}, court.describe(r)), h('div', {}, `Set ${r.set}, ${r.own}–${r.opp}${r.setNo ? `, set by #${r.setNo}` : ''}`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
-        svg.append(ui.clickable(g, `${r.sec.toFixed(2)} seconds, ${court.describe(r)}. Watch.`, () => play([r], `${setName(t.id)}, ${r.sec.toFixed(2)} s`)));
+        const g = s('g', { class: 'spot' }, s('circle', { cx, cy, r: 8, fill: 'transparent' }), court.landMark([cx, cy], mark(r), 4.2));
+        const [head, ...more] = tip(r);
+        ui.tip(g, () => [h('strong', {}, `${text(value(r))}, ${t.name}`), h('div', {}, head), more.map((m) => h('div', {}, m)), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+        svg.append(ui.clickable(g, `${text(value(r))}, ${t.name}, ${head}. Watch.`, () => play([r], `${t.name}, ${text(value(r))}`)));
       }
     });
     return h('div', { class: 'tablewrap' }, svg);
-  }
+  };
 })();

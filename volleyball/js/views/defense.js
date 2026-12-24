@@ -19,7 +19,7 @@
   VB.views.defense = function defense(root) {
     const cfg = store.settings();
     const team = VB.app.team();
-    const got = VB.app.touches();
+    const got = VB.app.touches(true);
     root.append(VB.app.scopeHead('Block and dig'));
     if (!got.all.length) return root.append(VB.app.noTouches('blocks or digs'));
     const mine = got.all.filter((r) => r.teamId === team.id);
@@ -69,6 +69,9 @@
       h('section', {}, h('h2', {}, 'Diggers'), VB.views.sheet('Player', ['Chances', 'Digs', 'Kept up', 'Setter could use', 'Covers'], S.mix(digs, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [...digLine(m.rows), coverCell(m.id)] })), (rs, t) => play(rs, `digs, ${t}`), cfg.minN)),
       h('section', {}, h('h2', {}, 'Blockers'), VB.views.sheet('Player', ['Touches', 'Stuffs', 'Kept up', 'Covered', 'Beaten', ...(faults ? ['Net faults'] : [])], S.mix(blocks, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: blockLine(m.rows) })), (rs, t) => play(rs, `blocks, ${t}`), cfg.minN),
         h('p', { class: 'muted small' }, 'Kept up: their own side played the ball on. Covered: the hitters got it back. Beaten: the hitters scored off the block.'))));
+
+    const timing = VB.views.blockTiming({ faced, team, play, again: () => VB.app.render(), minN: cfg.minN });
+    if (timing) root.append(timing);
 
     const groups = {
       type: () => S.mix(faced, (r) => r.type || null).map((m) => [VB.setName(m.id), m.rows]),

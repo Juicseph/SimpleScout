@@ -4,12 +4,15 @@
   const { h, store } = VB;
   const COLORS = { A: { main: '#b8112b', second: '#13264f' }, B: { main: '#1f5c4a', second: '#c8a85a' } };
 
-  const has = (match) => !!store.ralliesOf(match.id);
+  // Quick rallies have no touches to show. kept: the place in the pack of each rally the viewer gets.
+  const kept = (match) => VB.chart.told(store.ralliesOf(match.id));
+  const at = (match, ri) => kept(match).indexOf(ri); // where the viewer has it
+  const has = (match) => { const p = store.ralliesOf(match.id); return !!p && (!p.byHand || kept(match).length > 0); };
   const teamOf = (match, t) => store.data.teams.get(t === 'A' ? match.teamA : match.teamB);
   const colorsOf = (match, t) => ({ ...COLORS[t], ...(teamOf(match, t).colors || {}) });
 
   // What the viewer needs. Positions a coach has fixed under Rosters win over the ones worked out from the file.
-  function pack(match) {
+  function pack(match, whole) { // whole: with the quick rallies, so places are the same as in the saved pack
     const saved = store.ralliesOf(match.id);
     const { teams, rallies } = saved.byHand ? VB.chart.for3d(saved, store.settings().setTypes) : saved;
     const out = { ...(saved.byHand ? { byHand: true } : {}), teams: {}, rallies: rallies.map((r) => ({ ...r, hits: r.hits.map((x) => ({ ...x })) })) };
@@ -25,20 +28,31 @@
       const hit = a.rally && out.rallies[a.rally[0]] && out.rallies[a.rally[0]].hits[a.rally[1]];
       if (hit && hit.skill === 'A' && a.type && a.type !== 'Other') hit.label = VB.setName(a.type);
     }
+    if (!whole) out.rallies = out.rallies.filter((r) => !r.quick); // last, since the attacks above look rallies up by place
     return out;
   }
 
   // Spots and drawings a coach added to a rally in the viewer. They live with the rally, so backups carry them.
   function keep(match, { index, fix, ink }) {
     const saved = store.ralliesOf(match.id);
-    const r = saved && saved.rallies[index];
+    const r = saved && saved.rallies[kept(match)[index]];
     if (!r) return;
     for (const [k, v] of [['fix', fix], ['ink', ink]]) { if (Array.isArray(v) && v.length) r[k] = v; else delete r[k]; }
     store.saveRallies(match.id, saved);
   }
 
   /* opts.start: rally to open. opts.at: touch in it to start from. opts.only: { title, list: [[rally, touch]] }, the clips behind a stat. */
-  const open = (match, opts = {}) => stage(match.title, () => ({ ...pack(match), ...opts }), (d) => keep(match, d));
+  function open(match, opts = {}) {
+    const all = kept(match);
+    const o = { ...opts };
+    if (all.length < store.ralliesOf(match.id).rallies.length) {
+      const there = (list) => list.filter(([ri]) => all.includes(ri)).map(([ri, hi]) => [all.indexOf(ri), hi]);
+      if (o.start != null) o.start = Math.max(0, all.indexOf(o.start));
+      if (o.only) o.only = { ...o.only, list: there(o.only.list) };
+      if (o.test) o.test = { ...o.test, swings: o.test.swings.map((s) => ({ ...s, rally: s.rally ? there([s.rally])[0] || null : null })) };
+    }
+    return stage(match.title, () => ({ ...pack(match), ...o }), (d) => keep(match, d));
+  }
 
   // A play from the playbook, once for each hitter. onkeep gets the spots and drawings added to one of them.
   function openDrawn(play, team, other, onkeep) {
@@ -122,7 +136,7 @@
     const way = (d) => turn(P.p.map((n, i) => n + d[i])).map((n, i) => n - p[i]);
     const still = h('canvas', { class: 'fly-film', width: v.videoWidth || 16, height: v.videoHeight || 9, 'aria-hidden': 'true' });
     still.getContext('2d').drawImage(v, 0, 0, still.width, still.height);
-    return stage(match.title, () => ({ ...pack(match), start: q.ri, view: { p, dir: way(P.dir), up: way(P.up), fov: P.fov, asp, at: q.file } }), (d) => keep(match, d), still);
+    return stage(match.title, () => ({ ...pack(match), start: at(match, q.ri), view: { p, dir: way(P.dir), up: way(P.up), fov: P.fov, asp, at: q.file } }), (d) => keep(match, d), still);
   }
 
   // The clips behind a stat, starting with the one on screen. The viewer shows one match at a time.
@@ -161,5 +175,5 @@
 
   const button = (run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, 'Watch in 3D');
 
-  VB.replay = { has, pack, open, fly, openClips, openPlay, openDrawn, openReceive, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
+  VB.replay = { has, pack, open, fly, openClips, openPlay, openDrawn, openReceive, button, testDefense, testButton, colorsOf, at, ready: (row) => !!(row && row.a.rally && has(row.m) && !store.ralliesOf(row.m.id).rallies[row.a.rally[0]].quick) };
 })();

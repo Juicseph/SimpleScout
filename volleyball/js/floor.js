@@ -127,7 +127,7 @@
       if (!data || data.match !== m) {
         const pack = store.ralliesOf(m.id);
         data = { match: m, flown: new Map(), attacks: pack ? store.attacksOf(m.id) : [], times: [] };
-        if (pack) { data.times = VB.touches.clock(m, pack, data.attacks); data.rallies = VB.replay.pack(m).rallies; }
+        if (pack) { data.times = VB.touches.clock(m, pack, data.attacks); data.rallies = VB.replay.pack(m, true).rallies; }
       }
       return data;
     }

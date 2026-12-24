@@ -25,7 +25,7 @@
     const post = (o) => frame && frame.contentWindow.postMessage({ type: 'side-out-3d', ...o }, '*');
     function hear(e) {
       if (!frame || e.source !== frame.contentWindow || !e.data || e.data.type !== 'side-out-3d') return;
-      if (e.data.do === 'ready') post({ match: { ...VB.replay.pack(match), sync: true, start: Math.max(0, now() ? now().ri : 0) } });
+      if (e.data.do === 'ready') post({ match: { ...VB.replay.pack(match), sync: true, start: Math.max(0, now() ? VB.replay.at(match, now().ri) : 0) } });
       if (e.data.do === 'synced') { ready = true; sent = ''; tick(); }
       // Keys pressed in the 3D pane work the film.
       if (e.data.do === 'key') document.dispatchEvent(new KeyboardEvent('keydown', { key: e.data.key, shiftKey: !!e.data.shift, bubbles: true, cancelable: true }));
@@ -58,7 +58,7 @@
       say('');
       if (!ready) return;
       const v = player.video;
-      const o = { index: r.ri, at: v.currentTime - r.shift + (match.nudge3d || 0), playing: !v.paused && !v.seeking, rate: v.playbackRate };
+      const o = { index: VB.replay.at(match, r.ri), at: v.currentTime - r.shift + (match.nudge3d || 0), playing: !v.paused && !v.seeking, rate: v.playbackRate };
       const key = `${o.index}|${o.at.toFixed(3)}|${o.playing}|${o.rate}`;
       if (key !== sent) { sent = key; post({ sync: { ...o, wall: performance.timeOrigin + performance.now() } }); }
     }

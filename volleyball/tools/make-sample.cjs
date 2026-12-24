@@ -6,7 +6,7 @@
  *   node tools/make-sample.cjs     (needs ffmpeg with libvpx-vp9)
  *   node tools/make-sample.cjs --data-only
  *   node tools/make-sample.cjs --side-only   (only the second camera's film)
- *   node tools/make-sample.cjs --first-only  (both films of the first match)
+ *   node tools/make-sample.cjs --main-only   (only the first match's main film; with --side-only at the same time, both take half as long)
  */
 const fs = require('fs');
 const path = require('path');
@@ -22,6 +22,11 @@ let runSeed = 77;
 const runRnd = () => { runSeed = (runSeed * 16807) % 2147483647; return runSeed / 2147483647; };
 const drift = (q) => (runRnd() + runRnd() + runRnd() - 1.5) * 0.17 + (q <= 1 ? 0.13 : 0);
 const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+// And a third for what the middles, the block and the bench do in the first match.
+let benchSeed = 4242;
+const benchRnd = () => { benchSeed = (benchSeed * 48271) % 2147483647; return benchSeed / 2147483647; };
+const about = (v, sd) => v + (benchRnd() + benchRnd() + benchRnd() - 1.5) * 2 * sd;
+const pickOf = (weights) => { const e = Object.entries(weights); let r = benchRnd() * e.reduce((s, [, w]) => s + w, 0); for (const [k, w] of e) if ((r -= w) <= 0) return k; return e[e.length - 1][0]; };
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const near = (v, sd) => v + gauss() * sd;
 // No two sets take exactly as long. This has its own random numbers, so the film and everything else stay as they are.
@@ -39,9 +44,9 @@ function choose(weights) {
 const P = (num, name, pos) => ({ num, name, pos });
 const TEAMS = {
   ridgeline: { id: 'sample-ridgeline', name: 'Ridgeline', color: '#2457a8', trim: '#101c33', libero: '#e9edf2', skill: 1.02,
-    six: { S: P('4', 'L. Hart', 'S'), OH1: P('11', 'D. Kim', 'OH'), MB1: P('9', 'R. Castell', 'MB'), OPP: P('14', 'B. Novak', 'OPP'), OH2: P('2', 'P. Ames', 'OH'), MB2: P('21', 'C. Dorsey', 'MB'), L: P('8', 'V. Shaw', 'DS') } },
+    six: { S: P('4', 'L. Hart', 'S'), OH1: P('11', 'D. Kim', 'OH'), MB1: P('9', 'R. Castell', 'MB'), OPP: P('14', 'B. Novak', 'OPP'), OH2: P('2', 'P. Ames', 'OH'), MB2: P('21', 'C. Dorsey', 'MB'), L: P('8', 'V. Shaw', 'DS') }, sub: { for: 'MB1', p: P('17', 'J. Reed', 'DS'), from: 12 } },
   copper: { id: 'sample-copper', name: 'Copper Valley', color: '#8f2435', trim: '#d9b36a', libero: '#f0d9a8', skill: 1.0,
-    six: { S: P('3', 'K. Boone', 'S'), OH1: P('7', 'M. Reyes', 'OH'), MB1: P('12', 'T. Lang', 'MB'), OPP: P('10', 'J. Okafor', 'OPP'), OH2: P('15', 'S. Whitt', 'OH'), MB2: P('5', 'A. Pruitt', 'MB'), L: P('1', 'F. Nolan', 'DS') } },
+    six: { S: P('3', 'K. Boone', 'S'), OH1: P('7', 'M. Reyes', 'OH'), MB1: P('12', 'T. Lang', 'MB'), OPP: P('10', 'J. Okafor', 'OPP'), OH2: P('15', 'S. Whitt', 'OH'), MB2: P('5', 'A. Pruitt', 'MB'), L: P('1', 'F. Nolan', 'DS') }, sub: { for: 'MB2', p: P('6', 'H. Doyle', 'DS'), from: 0 } },
   foothill: { id: 'sample-foothill', name: 'Foothill', color: '#23694b', trim: '#e0c25a', libero: '#f3efe2', skill: 0.95,
     six: { S: P('6', 'E. Varga', 'S'), OH1: P('13', 'N. Soto', 'OH'), MB1: P('17', 'G. Bell', 'MB'), OPP: P('22', 'H. Moss', 'OPP'), OH2: P('18', 'W. Tran', 'OH'), MB2: P('16', 'I. Crane', 'MB'), L: P('20', 'Q. Diaz', 'DS') } },
 };
@@ -118,6 +123,26 @@ const RUNS = {
   Slide: [[4.1, -3.3], [5.6, -2.2], [7.1, -1.4], [8.3, -0.8]], Pipe: [[4.4, -7.6], [4.6, -5], [4.7, -2.5]],
   D: [[8.3, -7.5], [8, -5], [7.7, -2.5]], 5: [[9.6, -4.3], [9.0, -2.5], [8.1, -0.8]],
 };
+// The setter's call for the middle, as a stats file writes it, and where that route goes.
+const CALL = { 1: 'K1', 31: 'K7', Slide: 'KS' };
+const FAKES = { K1: RUNS[1], K7: RUNS[31], KS: RUNS.Slide, KB: [[4.2, -3.4], [5.4, -2.2], [6.6, -1.3], [7.1, -0.8]], K2: [[5.2, -3.9], [5.9, -2.2], [6.3, -0.7]], KM: [[4.2, -3.8], [4.5, -2.4], [4.5, -0.8]] };
+const callFor = (setterFront, q) => (q >= 2 ? pickOf(setterFront ? { KS: 5, KB: 3, K7: 2, none: q === 3 ? 0.4 : 2 } : { K1: 6, K7: 3, K2: 1, none: q === 3 ? 0.4 : 2 }) : q === 1 ? pickOf({ KM: 1, none: 6 }) : 'none');
+// How often a route holds the middle blocker, so that a pin hitter sees one blocker or a gap.
+const HOLDS = { K1: 0.5, K7: 0.42, K2: 0.35, KB: 0.3, KS: 0.25, KM: 0.15, none: 0.08 };
+/*
+ * When a blocker is at the top of the jump, in seconds after the hitter's contact. Ridgeline's middles are late on quicks and
+ * early on high balls, and the right side goes early. A block that stuffs the ball was on time.
+ */
+function blockLag(key, role, type, result) {
+  const quick = type === '1' || type === '31' || type === 'Slide';
+  let lag = 0.03;
+  if (key === 'ridgeline') lag += role.startsWith('MB') ? (quick ? 0.13 : type === '4' || type === '5' ? -0.07 : 0.05) : role === 'OPP' ? -0.12 : 0;
+  lag = about(lag, 0.045);
+  return result === 'blocked' ? 0.02 + (lag - 0.02) * 0.25 : lag;
+}
+// Seconds a serve takes to the passer, by server, and who serves topspin. Only the moment of the serve moves, never the pass.
+const SERVE = { 14: 0.88, 11: 1.0, 7: 0.98, 10: 0.92, 4: 1.12, 3: 1.14, 17: 1.04, 6: 1.02 };
+const TOPSPIN = ['14', '10'];
 const HABIT = { 'copper|OH1': [-0.45, -0.2], 'copper|OH2': [0.7, 0.3], 'ridgeline|OH1': [0.2, -0.4], 'ridgeline|OPP': [0.3, 0] };
 function runFor(key, role, type, at) {
   if (type === 'Dump') return [[at[0] + 0.5, at[1] - 0.6], [at[0], Math.max(at[1], -0.9)]];
@@ -153,6 +178,7 @@ function simulate(cfg) {
   const attacks = [];
   const rallies = []; // every touch, in the shape js/core/importer.js reads from a .dvw
   const wins = { A: 0, B: 0 };
+  const subbed = { A: false, B: false };
   let ctx = rally.freshCtx(cfg.camera);
   let t = 1;
   const keyOf = { A: cfg.A, B: cfg.B };
@@ -172,7 +198,11 @@ function simulate(cfg) {
     if (t0 > prev.t) tracks[id].push({ t: t0, x: prev.x, y: prev.y });
     tracks[id].push({ t: t1, x: w[0], y: w[1] });
   }
-  const onCourt = (team) => ORDER.map((r) => (r.startsWith('MB') && !isFront(r, rotOf(team)) ? 'L' : r));
+  // The libero plays for a middle in the back row, but not while that middle's spot serves.
+  let servedBy = null;
+  const forMiddle = (team, r) => r.startsWith('MB') && !isFront(r, rotOf(team)) && !(cfg.rich && servedBy === team && zoneOf(r, rotOf(team)) === 1);
+  const onCourt = (team) => ORDER.map((r) => (forMiddle(team, r) ? 'L' : r));
+  const numOf = (team, role) => { const x = TEAMS[keyOf[team]]; return subbed[team] && x.sub.for === role ? x.sub.p.num : x.six[role].num; };
   const hidden = []; // who is off court, by time
   function base(team, t1, dur, serving) {
     const rot = rotOf(team);
@@ -182,7 +212,7 @@ function simulate(cfg) {
       if (role.startsWith('OH')) p = f ? [1.6, -2.2] : [4.6, -7.6];
       else if (role.startsWith('MB')) p = f ? [4.5, -1.6] : [1.8, -6.2];
       else p = f ? [7.4, -2] : [7.4, -6];
-      const who = role.startsWith('MB') && !f ? 'L' : role;
+      const who = forMiddle(team, role) ? 'L' : role;
       if (serving && zoneOf(role, rot) === 1) p = [7.6, -9.8];
       to(team, who, [near(p[0], 0.15), near(p[1], 0.15)], t1, dur);
     }
@@ -195,7 +225,14 @@ function simulate(cfg) {
     const S = ctx.serve;
     const R = rally.other(S);
     bug.push({ t: t - 0.4, a: ctx.a, b: ctx.b, set: ctx.set, serve: S, wins: { ...wins } });
-    hidden.push({ t: t - 0.4, A: onCourt('A'), B: onCourt('B') });
+    servedBy = S;
+    if (cfg.rich) for (const team of ['A', 'B']) {
+      const { sub } = TEAMS[keyOf[team]];
+      const z = zoneOf(sub.for, rotOf(team));
+      if (z >= 2 && z <= 4) subbed[team] = false; // the middle comes back for the front row
+      else if (z === 1 && S === team && ctx.a + ctx.b && (team === 'A' ? ctx.a : ctx.b) >= sub.from) subbed[team] = true;
+    }
+    hidden.push({ t: t - 0.4, A: onCourt('A').map((r) => [r, r === 'L' ? null : numOf('A', r)]), B: onCourt('B').map((r) => [r, r === 'L' ? null : numOf('B', r)]) });
     base(S, t + 0.8, 1.0, true); base(R, t + 0.8, 1.0, false);
     const ts = t + 1.3;
     const from = [7.6, -9.4];
@@ -203,7 +240,6 @@ function simulate(cfg) {
     let winner = null;
     const r2 = (p) => p && p.map((v) => Math.round(v * 100) / 100);
     const flip = (p) => [9 - p[0], -p[1]];
-    const numOf = (team, role) => TEAMS[keyOf[team]].six[role].num;
     const sixOf = (team) => [1, 2, 3, 4, 5, 6].map((z) => numOf(team, ORDER.find((r) => zoneOf(r, rotOf(team)) === z)));
     const now = { set: ctx.set, a: ctx.a, b: ctx.b, serve: S, rotA: ctx.rotA, rotB: ctx.rotB, six: { A: sixOf('A'), B: sixOf('B') }, won: null, hits: [] };
     const touch = (team, num, skill, tempo, grade, time, where) => now.hits.push({ team, num, skill, tempo, grade, t: Math.round(time * 100) / 100, exact: true, at: null, mid: null, to: null, ...where });
@@ -220,6 +256,16 @@ function simulate(cfg) {
       touch(S, sixOf(S)[0], 'S', 'M', roll < 0.13 ? '#' : '-', ts, { at: from, to: r2(flip(P)) });
       if (roll < 0.13) winner = S;
     }
+    const struck = ball.length - 1;
+    const struckAt = (pass) => {
+      if (!cfg.rich || now.hits[0].grade === '=') return;
+      const [hit] = now.hits;
+      if (TOPSPIN.includes(hit.num)) hit.tempo = 'Q';
+      const ago = clamp(about((SERVE[hit.num] || 1.07) + { 0: -0.07, 1: -0.04, 2: 0.01, 3: 0.03 }[pass], 0.035), 0.78, 1.32);
+      hit.t = Math.round((tb - ago) * 100) / 100;
+      ball[struck].t0 = hit.t; ball[struck - 1].t1 = hit.t;
+    };
+    if (winner === S) struckAt(0);
     // server joins the defence
     base(S, ts + 1.1, 1.0, false);
     let T = R;
@@ -232,9 +278,11 @@ function simulate(cfg) {
       const hi = Math.max(own, opp);
       const deciding = ctx.set === cfg.bestOf;
       const stage = hi >= (deciding ? 10 : 20) ? 'late' : hi >= (deciding ? 5 : 10) ? 'middle' : 'early';
+      const first = !transition;
       const q = +choose(transition ? { 3: 26, 2: 38, 1: 28, 0: 8 } : { 3: 42, 2: 33, 1: 19, 0: 6 });
+      if (first) struckAt(q);
       // nearest back-row player passes or digs
-      const digger = ['L', 'OH1', 'OH2', 'OPP', 'S'].filter((r) => (r === 'L' ? onCourt(T).includes('L') : !isFront(r, rot)) && !(r === 'S'))
+      const digger = ['L', 'OH1', 'OH2', 'OPP', 'S', 'MB1', 'MB2'].filter((r) => (r === 'L' || r.startsWith('MB') ? onCourt(T).includes(r) && (r === 'L' || !isFront(r, rot)) : !isFront(r, rot)) && !(r === 'S'))
         .map((r) => { const w = world(T, P); const c = last(k(T, r)) || { x: 0, y: 0 }; return [r, Math.hypot(c.x - w[0], c.y - w[1])]; }).sort((a, b) => a[1] - b[1])[0][0];
       to(T, digger, [P[0], P[1] - 0.2], tb, 0.55);
       touch(T, numOf(T, digger), transition ? 'D' : 'R', 'M', { 3: '#', 2: '+', 1: '-', 0: '/' }[q], tb, { to: r2(flip(P)) });
@@ -253,11 +301,28 @@ function simulate(cfg) {
       const land = landFor(c, shot, result);
       fly(tp, tc, at(T, sp, 2.1), at(T, c, 2.85), { 4: 2.3, Go: 0.9, 1: 0.15, 31: 0.2, Slide: 0.4, Pipe: 0.8, D: 0.8, 5: 1.9, Dump: 0, Other: 1.7 }[type]);
 
+      // The middle runs a route on most good passes, whoever gets the ball.
+      const mb = isFront('MB1', rot) ? 'MB1' : 'MB2';
+      const call = !cfg.rich ? null : CALL[type] || (role === mb ? 'none' : callFor(isFront('S', rot), q));
+      if (call && call !== 'none' && role !== mb) {
+        const top = tp + { K1: 0.35, K7: 0.42, K2: 0.4, KB: 0.55, KS: 0.62, KM: 0.45 }[call];
+        const off = [about(0, 0.2), about(0, 0.15)];
+        const pts = geo.resample(FAKES[call].map(([x, y]) => [x + off[0], Math.min(-0.4, y + off[1])]), 7);
+        to(T, mb, pts[0], top - 1.15, 0.9);
+        const t0 = Math.max(last(k(T, mb)).t, top - 1.15);
+        pts.slice(1).forEach((p, i) => { const w = world(T, p); tracks[k(T, mb)].push({ t: t0 + (top - t0) * Math.pow((i + 1) / 6, 0.8), x: w[0], y: w[1], run: true }); });
+        jumps.push({ id: k(T, mb), t: top, arm: true });
+      }
+      // Whether that held their middle back: one blocker, or two with a gap.
+      const pin = !['1', '31', 'Dump'].includes(type);
+      const hold = cfg.rich && pin && result !== 'blocked' ? HOLDS[call] * (result === 'kill' ? 1.35 : 0.75) : 0;
+      const ups = !pin || (hold && benchRnd() < hold) ? (pin && benchRnd() < 0.4 ? 4 : 1) : 2;
+
       const tempo = { 4: 'H', Go: 'T', 1: 'Q', 31: 'Q', Slide: 'N', Pipe: 'T', D: 'T', 5: 'H', Dump: 'O', Other: 'H' }[type];
-      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp + wobble(0.03 + flight * 0.06), { at: r2(sp) });
+      if (type !== 'Dump') touch(T, numOf(T, 'S'), 'E', tempo, '#', tp + wobble(0.03 + flight * 0.06), { at: r2(sp), ...(call && call !== 'none' ? { code: call } : {}) });
       const stuffed = result === 'blocked';
       const tool = shot === 'tool';
-      touch(T, numOf(T, role), 'A', tempo, { kill: '#', error: '=', blocked: '/', dug: '-' }[result], tc, { at: r2(c), mid: stuffed || tool ? r2([c[0], 0]) : null, to: stuffed ? r2([c[0], 1]) : r2(land), style: { tip: 'T', roll: 'P' }[shot] || 'H', blockers: type === '1' || type === '31' ? 1 : 2 });
+      touch(T, numOf(T, role), 'A', tempo, { kill: '#', error: '=', blocked: '/', dug: '-' }[result], tc, { at: r2(c), mid: stuffed || tool ? r2([c[0], 0]) : null, to: stuffed ? r2([c[0], 1]) : r2(land), style: { tip: 'T', roll: 'P' }[shot] || 'H', blockers: cfg.rich ? ups : type === '1' || type === '31' ? 1 : 2 });
       const hitIx = now.hits.length - 1;
       // the attacker runs the traced route
       if (type !== 'Dump') {
@@ -281,7 +346,15 @@ function simulate(cfg) {
       const D = rally.other(T);
       const mirror = 9 - c[0];
       const fr = ORDER.filter((r) => isFront(r, rotOf(D))).map((r) => { const w = last(k(D, r)); return [r, farSide(D) ? 9 - w.x : w.x]; }).sort((a, b) => Math.abs(a[1] - mirror) - Math.abs(b[1] - mirror));
-      fr.slice(0, type === '1' || type === '31' ? 1 : 2).forEach(([r], i) => { to(D, r, [clamp(mirror + (i ? (mirror < 4.5 ? 0.75 : -0.75) : 0), 0.3, 8.7), -0.45], tc - 0.1, 0.8); jumps.push({ id: k(D, r), t: tc + 0.05, arm: true }); });
+      const wall = [];
+      fr.slice(0, type === '1' || type === '31' ? 1 : 2).forEach(([r], i) => {
+        const late = i && cfg.rich && ups !== 2; // beaten to the pin
+        to(D, r, [clamp(mirror + (i ? (mirror < 4.5 ? 0.75 : -0.75) * (!late ? 1 : ups === 4 ? 1.9 : 3) : 0), 0.3, 8.7), -0.45], tc - 0.1, 0.8);
+        if (late && ups === 1) return;
+        const lag = cfg.rich ? Math.round(blockLag(keyOf[D], r, type, result) * FPS) / FPS : 0.05;
+        jumps.push({ id: k(D, r), t: tc + lag, arm: true });
+        wall.push([numOf(D, r), Math.round((tc + lag - 0.34) * FPS) / FPS]);
+      });
 
       if (stuffed || tool) touch(D, numOf(D, fr[0][0]), 'B', tempo, stuffed ? '#' : '=', tc + 0.08, { at: r2([9 - c[0], -0.1]) });
       const noisy = (p) => [Math.round(near(p[0], 0.06) * 100) / 100, Math.round(near(p[1], 0.06) * 100) / 100];
@@ -294,6 +367,7 @@ function simulate(cfg) {
         };
         // Two sets marked frame by frame, and the third left to try.
         if (run.steps && ctx.set < 3) a.steps = run.steps;
+        if (cfg.rich && D === 'A' && wall.length && ctx.set < 3) a.blockAt = { hit: Math.round(tc * FPS) / FPS, by: Object.fromEntries(wall) };
         attacks.push(a);
       }
       const soft = shot === 'tip' ? [0.85, 0.7] : shot === 'roll' ? [0.85, 0.9] : [0.45, 0];
@@ -451,7 +525,7 @@ async function render(cfg, sim, file, from = 0, to = Infinity) {
     const t = from + i / FPS;
     g.drawImage(bg, 0, 0);
     const on = at(sim.hidden, t, 'hidden');
-    const people = ['A', 'B'].flatMap((T) => on[T].map((role) => { const team = TEAMS[cfg[T]]; const lib = role === 'L'; return { id: T + '|' + role, num: team.six[role].num, color: lib ? team.libero : team.color, ink: lib ? '#1b1d20' : '#fff' }; }))
+    const people = ['A', 'B'].flatMap((T) => on[T].map((role) => { const [part, num] = role; const team = TEAMS[cfg[T]]; const lib = part === 'L'; return { id: T + '|' + part, num: num || team.six.L.num, color: lib ? team.libero : team.color, ink: lib ? '#1b1d20' : '#fff' }; }))
       .filter((o) => sim.tracks[o.id]).map((o) => { const [x, y] = posAt(o.id, t); return { ...o, d: proj(x, y)[3], y }; }).sort((a, b) => b.d - a.d);
     const b = ballAt(t);
     if (cfg.camera === 'side') { net(); people.forEach((o) => person(o, t)); if (b) drawBall(b); }
@@ -461,9 +535,9 @@ async function render(cfg, sim, file, from = 0, to = Infinity) {
       people.filter((o) => o.y < 0).forEach((o) => person(o, t)); if (b && b[1] < 0) drawBall(b);
     }
     scorebug(t);
-    const px = g.getImageData(0, 0, W, H).data;
-    if (!ff.stdin.write(Buffer.from(px.buffer, px.byteOffset, px.byteLength))) await new Promise((ok) => ff.stdin.once('drain', ok));
-    if (i % 5000 === 0) console.log(path.basename(file), `${i}/${frames}`);
+    // data() and not getImageData(), which never gives its memory back: a long film would take all there is.
+    if (!ff.stdin.write(Buffer.from(cv.data()))) await new Promise((ok) => ff.stdin.once('drain', ok));
+    if (i % 2000 === 0) console.log(path.basename(file), `${i}/${frames}`);
   }
   ff.stdin.end();
   await done;
@@ -492,11 +566,12 @@ function slips(rallies, attacks) {
 
 (async () => {
   const cfgs = [
-    { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm', second: { file: 'ridgeline-copper-valley-sideline.webm', from: 2 }, marked: '11' },
+    { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm', second: { file: 'ridgeline-copper-valley-sideline.webm', from: 2 }, marked: '11', rich: true },
     { id: 'sample-m2', A: 'foothill', B: 'copper', camera: 'side', focus: 'B', bestOf: 3, sets: 2, start: [4, 1], date: '2026-10-24', file: 'foothill-copper-valley.webm', hurried: true },
   ];
   const ws = 'sample-ws';
-  const out = { workspace: { id: ws, name: 'Ridgeline (sample)' }, teams: Object.values(TEAMS).map((t) => ({ id: t.id, wsId: ws, name: t.name, colors: { main: t.color, second: t.trim }, roster: Object.values(t.six).sort((a, b) => a.num - b.num) })), matches: [], attacks: [], rallies: {} };
+  const out = { workspace: { id: ws, name: 'Ridgeline (sample)' }, teams: Object.values(TEAMS).map((t) => ({ id: t.id, wsId: ws, name: t.name, colors: { main: t.color, second: t.trim }, roster: [...Object.values(t.six), ...(t.sub ? [t.sub.p] : [])].sort((a, b) => a.num - b.num) })), matches: [], attacks: [], rallies: {},
+    goals: { 'sample-ridgeline': { 11: { hit: 0.25, first: 0.4 }, 14: { hit: 0.3, miss: 0.1 }, 8: { pass: 2.2 } } } };
   const jobs = [];
   for (const c of cfgs) {
     const sim = simulate(c);
@@ -505,7 +580,7 @@ function slips(rallies, attacks) {
       ...(c.second ? { angles: [{ id: c.id + '-v2', of: c.id + '-v1', name: c.second.file, src: 'sample/' + c.second.file, label: 'Sideline', pairs: [[30, 30 - c.second.from]] }] } : {}) });
     if (c.hurried) slips(sim.rallies, sim.attacks);
     out.attacks.push(...sim.attacks);
-    const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries(Object.values(x.six).map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
+    const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries([...Object.values(x.six), ...(c.rich ? [x.sub.p] : [])].map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
     out.rallies[c.id] = { teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
     console.log(c.id, 'attacks', sim.attacks.length, 'minutes', (sim.duration / 60).toFixed(1), 'sets', sim.bug.filter((b) => !b.serve).map((b) => `${b.a}-${b.b}`).join(' '));
     jobs.push([c, sim]);
@@ -514,8 +589,8 @@ function slips(rallies, attacks) {
   fs.writeFileSync(path.join(OUT, 'sample-data.js'), '/* Generated by tools/make-sample.cjs. Invented teams, players and results. */\nVB.SAMPLE = ' + JSON.stringify(out) + ';\n');
   if (process.argv.includes('--data-only')) return;
   const films = jobs.flatMap(([c, sim]) => [
-    process.argv.includes('--side-only') || (process.argv.includes('--first-only') && !c.second) ? null : [c, sim, path.join(OUT, c.file)],
-    c.second && [{ ...c, camera: 'side' }, sim, path.join(OUT, c.second.file), c.second.from, setOne(sim)],
+    process.argv.includes('--side-only') || (process.argv.includes('--main-only') && !c.second) ? null : [c, sim, path.join(OUT, c.file)],
+    c.second && !process.argv.includes('--main-only') && [{ ...c, camera: 'side' }, sim, path.join(OUT, c.second.file), c.second.from, setOne(sim)],
   ].filter(Boolean));
   await Promise.all(films.map((x) => render(...x)));
 })();

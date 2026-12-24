@@ -34,7 +34,7 @@
     const pack = x.rally && store.ralliesOf(m.id);
     const r = pack && pack.rallies[x.rally[0]];
     if (!r || !(r.ink || []).length) return [];
-    const { ev } = VB.flight.rally(VB.replay.pack(m).rallies[x.rally[0]]);
+    const { ev } = VB.flight.rally(VB.replay.pack(m, true).rallies[x.rally[0]]);
     const when = (i) => (ev.find((e) => e.i === i) || [...ev].reverse().find((e) => e.i <= i) || ev[0]).t;
     return r.ink.map((n) => ({ id: n.id, marks: n.marks, t: x.t + when(n.i) + n.dt - when(x.rally[1]) })).filter(inside).sort((a, b) => a.t - b.t);
   }
@@ -170,7 +170,7 @@
       if (!view || view.match !== match) {
         if (view) view.frame.remove();
         const frame = h('iframe', { src: 'rally3d.html', title: 'The clip in 3D', tabindex: '-1' });
-        view = { match, frame, start: item.rally[0] };
+        view = { match, frame, start: VB.replay.at(match, item.rally[0]) };
         view.ready = new Promise((ok) => { view.up = ok; });
         box.append(frame);
       }
@@ -423,7 +423,7 @@
             src.tell({ took: true });
           } catch (e) { off(); src.tell({ took: false }); no(e); }
         });
-        src.tell({ grab: { id, index: x.rally[0], hi: x.rally[1], from: x.start - x.t, to: x.end - x.t, rate: rate(x), cam: x.cam, ink: x.ink === false ? 0 : VB.ink.HOLD, w, h: hh } });
+        src.tell({ grab: { id, index: VB.replay.at(store.data.matches.get(x.matchId), x.rally[0]), hi: x.rally[1], from: x.start - x.t, to: x.end - x.t, rate: rate(x), cam: x.cam, ink: x.ink === false ? 0 : VB.ink.HOLD, w, h: hh } });
       });
     }
   }

@@ -1262,3 +1262,30 @@ b.good1, b.good2 { color: var(--good); } b.bad1, b.bad2 { color: var(--bad); }
 .bests td.none { font-size: 13px; }
 .best-ask { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 10px 0 4px; } .best-ask .fc-ask > span { width: auto; }
 .best-list td:nth-child(2), .best-list th:nth-child(2) { text-align: left; } .best-list td .sw { display: inline-block; margin-right: 8px; vertical-align: -1px; }
+
+/* ---------- the middle's route ---------- */
+.route-mark rect, .route-mark path { fill: var(--ink); } .route-mark text { fill: #fff; font-size: 12px; font-weight: 600; text-anchor: middle; }
+.routes { min-width: 820px; } .routes th:nth-child(1) { width: 24%; } .routes th:nth-child(3) { width: 37%; } .routes th small { white-space: nowrap; }
+
+/* ---------- substitutions ---------- */
+.subs-map { width: 100%; min-width: 760px; display: block; }
+.sub-set { font: 800 17px var(--head); fill: var(--ink); } .sub-name { font: 600 13px var(--body); fill: var(--ink); } .sub-after { text-anchor: start; }
+.sub-axis { stroke: var(--ink); stroke-width: 1.5; }
+.sub-bar text { font: 600 12px var(--body); text-anchor: middle; }
+.sub-bar.up rect, i.sub-up { fill: var(--good); background: var(--good); } .sub-bar.down rect, i.sub-down { fill: var(--bad); background: var(--bad); } .sub-bar.even rect, i.sub-even { fill: #cfc7c0; background: #cfc7c0; }
+.sub-bar.up text, .sub-bar.down text { fill: #fff; } .sub-bar.even text { fill: var(--ink); } .sub-bar:hover rect { filter: brightness(1.12); }
+.subs-once { margin: 18px 0 4px; } .subs-list { list-style: none; margin: 0 0 12px; padding: 0; columns: 2; column-gap: 28px; font-size: 14px; } .subs-list li { padding: 5px 0; break-inside: avoid; }
+@media (max-width: 760px) { .subs-list { columns: 1; } }
+
+/* ---------- block timing ---------- */
+.st-zone { fill: var(--good); opacity: .1; } .blocktime .tells { margin: 8px 0 14px; } .blocktime .strip { margin-bottom: 4px; }
+
+/* ---------- player goals ---------- */
+.goal-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 2px; } .goal-box { display: inline-flex; align-items: center; gap: 7px; } .goal-box input { width: 78px; }
+.goal-player { margin-top: 24px; } .goal-player .trends { gap: 16px; margin-top: 8px; } .goal-player .trends > .trend-box { margin: 0; } .goal-player h2 { display: flex; align-items: center; gap: 8px; } .goal .trend-head { align-items: center; } .goal-to { color: var(--team-deep); white-space: nowrap; }
+.goal-now { margin: 2px 0 4px; } .goal-now b { font: 800 26px var(--head); margin-right: 3px; } .goal-now b.met { color: var(--good); } .goal-now b.not { color: var(--bad); }
+.tr-goal { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 5 4; } .tr-goal-t { fill: var(--ink); font-weight: 600; } .page.team .tr-dot.met circle { fill: var(--good); stroke: var(--card); }
+.goal-note { margin-top: 16px; }
+/* ---------- quick tagging ---------- */
+.quick-won { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 2px 0 10px; } .quick-won .btn { justify-content: center; min-height: 46px; font: 700 17px var(--head); background: #2a2d33; border-color: #3c4048; color: #fff; } .quick-won .btn:hover { background: #343841; }
+.quick-won .btn.on { border-color: #f5c542; } .quick-won .servedot { display: none; } .quick-won .btn.team-A { box-shadow: inset 4px 0 #8ab4f0; } .quick-won .btn.team-B { box-shadow: inset 4px 0 #f2b39b; } .quick-fix { padding-bottom: 8px; }

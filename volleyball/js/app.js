@@ -30,6 +30,8 @@
     for (const m of store.matchesOf(scope.wsId)) {
       for (const t of [m.teamA, m.teamB]) if (!n.has(t)) n.set(t, 0);
       for (const a of store.attacksOf(m.id)) { const t = a.team === 'A' ? m.teamA : m.teamB; n.set(t, n.get(t) + 1); }
+      const quick = ((store.ralliesOf(m.id) || {}).rallies || []).filter((r) => r.quick).length; // rallies tagged by who won say something about both
+      for (const t of [m.teamA, m.teamB]) n.set(t, n.get(t) + quick);
     }
     const list = [...n].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ team: store.data.teams.get(id), count }));
     const film = list.some((x) => x.count) ? list.filter((x) => x.count) : list;
@@ -60,10 +62,11 @@
   const rowsOf = (teamId) => matchesWith(teamId).flatMap((m) => VB.stats.enrichAll(store.attacksOf(m.id), m, store.settings().setTypes)).filter((r) => r.teamId === teamId);
   const touchesOf = (teamId) => matchesWith(teamId).filter((m) => store.ralliesOf(m.id)).flatMap((m) => VB.touches.list(m, store.ralliesOf(m.id), store.attacksOf(m.id)));
   // Every touch in the chosen film, both teams. `without` counts matches that were tagged by hand or came as .xml only.
-  function touches() {
+  // full: only rallies with their touches, without the ones tagged by who won.
+  function touches(full) {
     const ms = scopeMatches();
-    const packs = ms.filter((m) => store.ralliesOf(m.id));
-    return { all: packs.flatMap((m) => VB.touches.list(m, store.ralliesOf(m.id), store.attacksOf(m.id))), matches: packs, without: ms.length - packs.length };
+    const packs = ms.filter((m) => store.ralliesOf(m.id) && (!full || VB.chart.told(store.ralliesOf(m.id)).length));
+    return { all: packs.flatMap((m) => VB.touches.list(m, store.ralliesOf(m.id), store.attacksOf(m.id))).filter((r) => !full || !r.R.quick), matches: packs, without: ms.length - packs.length };
   }
   function who(num) {
     const p = team().roster.find((x) => x.num === num);
@@ -104,7 +107,7 @@
   const noData = () => (without() ? noFilm() : h('div', { class: 'blank-state' }, h('h2', {}, 'No attacks tagged yet'), h('p', {}, team() ? `Open a match and tag ${team().name}'s attacks to fill this page.` : 'Add a match, tag some attacks, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
 
   // For reports that need more than attacks.
-  const noTouches = (what) => (without() ? noFilm() : h('div', { class: 'blank-state' }, h('h2', {}, `No ${what} in this film`), h('p', {}, `This page reads every touch. Import the match’s .dvw file to fill it in, or tag every touch yourself in the film room.`), h('button', { type: 'button', class: 'btn primary', onclick: importFile }, 'Import a stats file')));
+  const noTouches = (what) => (without() ? noFilm() : h('div', { class: 'blank-state' }, h('h2', {}, `No ${what} in this film`), h('p', {}, what === 'rallies' ? 'This page reads rallies. Import the match’s .dvw file to fill it in, or mark who won each one in the film room, under Quick.' : 'This page reads every touch. Import the match’s .dvw file to fill it in, or tag every touch yourself in the film room.'), h('button', { type: 'button', class: 'btn primary', onclick: importFile }, 'Import a stats file')));
 
   function wsMenu(anchor) {
     const all = [...store.data.workspaces.values()];

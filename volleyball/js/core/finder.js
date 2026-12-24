@@ -32,8 +32,8 @@
     pass: (r, v) => { const p = passIn(r); return !!p && !r.serving && v.includes(p.p); },
     allowed: (r, v) => { const p = passIn(r); return !!p && r.serving && v.includes(p.p); },
     passer: (r, v) => { const p = passIn(r); return !!p && !r.serving && p.h.num === v; },
-    long: (r, v) => r.R.hits.length >= v,
-    short: (r, v) => r.R.hits.length <= v,
+    long: (r, v) => !r.R.quick && r.R.hits.length >= v,
+    short: (r, v) => !r.R.quick && r.R.hits.length <= v,
     type: (r, v, c) => (c.swings.get(r.id) || []).some((a) => a.teamId === r.teamId && a.type === v),
     hit: (r, v, c) => (c.swings.get(r.id) || []).some((a) => a.teamId === r.teamId && a.num === v.num && (!v.type || a.type === v.type) && (!v.lane || a.lane === v.lane) && (!v.shot || a.shotGroup === v.shot) && (!v.result || a.result === v.result)),
     lane: (r, v, c) => (c.swings.get(r.id) || []).some((a) => a.teamId === r.teamId && a.lane === v),
@@ -164,7 +164,7 @@
     const add = (k, v, text) => out.push({ k, v, text });
     const p = point && passIn(point);
     if (row.point) {
-      add('how', row.end, `${VB.points.ENDS.find((e) => e.id === row.end)?.label || 'Same ending'}`);
+      if (row.quick) add('won', row.won, row.won ? 'Won' : 'Lost'); else add('how', row.end, `${VB.points.ENDS.find((e) => e.id === row.end)?.label || 'Same ending'}`);
       if (p && !row.serving && p.p != null) add('pass', p.p >= 2 ? [2, 3] : [0, 1], p.p >= 2 ? 'In system' : 'Out of system');
       add('rot', row.rot, `Rotation ${row.rot}`);
       add('side', row.serving ? 'serve' : 'receive', row.serving ? 'Serving' : 'Receiving');

@@ -63,7 +63,7 @@
   }
 
   function describe(r) {
-    if (r.point) return `${r.won ? 'Won' : 'Lost'} · ${r.how}`;
+    if (r.point) return r.quick ? (r.won ? 'Won' : 'Lost') : `${r.won ? 'Won' : 'Lost'} · ${r.how}`;
     if (r.touch) return VB.touches.say(r);
     const a = r.a;
     const bits = [a.num ? '#' + a.num : 'Unknown attacker', a.type && VB.setName(a.type), VB.label(VB.SHOTS, a.shot).toLowerCase(), VB.label(VB.RESULTS, a.result).toLowerCase()].filter(Boolean);

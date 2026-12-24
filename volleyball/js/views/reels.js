@@ -112,7 +112,7 @@
       }
       R.caption(g, 1280, 720, x);
     }
-    const tell3d = () => { const x = cur(); src.tell({ sync: { index: x.rally[0], hi: x.rally[1], at: clock(part()) - x.t, note: part().note ? part().note.id : null, playing: playing && ready && !!part().roll, rate: R.rate(x), cam: x.cam, wall: performance.timeOrigin + performance.now() } }); };
+    const tell3d = () => { const x = cur(); src.tell({ sync: { index: VB.replay.at(store.data.matches.get(x.matchId), x.rally[0]), hi: x.rally[1], at: clock(part()) - x.t, note: part().note ? part().note.id : null, playing: playing && ready && !!part().roll, rate: R.rate(x), cam: x.cam, wall: performance.timeOrigin + performance.now() } }); };
     async function at(n, from = 0, go = playing) {
       const me = ++turn;
       const same = n === i && ready;
@@ -269,7 +269,7 @@
         return;
       }
       const m = store.data.matches.get(x.matchId);
-      const can3d = !!(x.rally && m && VB.replay.has(m));
+      const can3d = !!(x.rally && m && VB.replay.ready({ m, a: x }));
       const trim = (label, key, sign) => h('div', { class: 'trim' }, h('span', {}, label), ...[[-0.5, '−'], [0.5, '+']].map(([by, s]) => h('button', { type: 'button', class: 'btn icon-only', 'aria-label': `${label} half a second ${by < 0 === (sign > 0) ? 'earlier' : 'later'}`, onclick: () => { nudge(key, by * sign); } }, s)));
       const nudge = (key, by) => {
         const v = Math.max(0, x[key] + by);

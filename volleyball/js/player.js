@@ -198,7 +198,7 @@
     // Put a file in the player. Resolves true once it can be seeked.
     async function load(match, v) {
       current = { match, video: v };
-      threeBtn.hidden = !VB.replay.has(match);
+      threeBtn.hidden = !VB.replay.has(match) || (!!opts.has3d && !opts.has3d());
       if (loaded === v.id) { cover.hidden = true; return true; }
       const mine = ++token;
       const src = await VB.media.source(v);
@@ -292,6 +292,7 @@
       onview: (v) => root.classList.toggle('wide', v === 'both'), // two pictures need the room
       floor: { spots: () => { const a = rows[i]; return a.touch ? [] : rows.filter((r) => !r.touch && r.m === a.m); }, from: () => rows[i].a.from, now: () => rows[i].a.id },
       instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
+      has3d: () => two.on || VB.replay.ready(rows[i]),
       three: () => (VB.replay.ready(rows[i]) ? [{ label: 'Watch in 3D', run: in3d }, player.ready ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: beside } : null] : two.on ? [{ label: 'Film only', run: beside }] : []),
     });
     const in3d = () => { player.video.pause(); VB.replay.openClips(rows, i, title); };
@@ -337,7 +338,7 @@
     }
     // A whole rally.
     function showPoint(r) {
-      info.replaceChildren(h('dl', {}, ...[['Point', r.won ? 'Won' : 'Lost'], ['How', r.say], ['Rally', r.serving ? `Served by #${r.server}` : `Receiving #${r.server}`], ['Score', `Set ${r.set}, ${r.own}–${r.opp}`], ['Rotation', r.rot || '–'], ['Touches', r.R.hits.length]]
+      info.replaceChildren(h('dl', {}, ...[['Point', r.won ? 'Won' : 'Lost'], ['How', r.say], ['Rally', `${r.serving ? 'Serving' : 'Receiving'}${r.server ? (r.serving ? `, #${r.server}` : ` #${r.server}`) : ''}`], ['Score', `Set ${r.set}, ${r.own}–${r.opp}`], ['Rotation', r.rot || '–'], ['Touches', r.quick ? 'Not tagged' : r.R.hits.length]]
         .flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])));
       player.cue(clipOf(r)).then(() => player.paintTicks([{ t: r.span[0] }, { t: r.span[1] }]));
     }

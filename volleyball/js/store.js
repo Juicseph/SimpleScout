@@ -7,7 +7,7 @@
   const data = { workspaces: new Map(), teams: new Map(), matches: new Map(), attacks: new Map() };
   const kv = {};
   // What a coach made, besides the four kinds above. The rest (the page that is open, what was offered) is not worth a backup.
-  const MADE = /^(settings|defenses|reels|plays|receive|cards|matchup|importTypes|importPass|notes:.+|rallies:.+)$/;
+  const MADE = /^(settings|defenses|reels|plays|receive|cards|goals|matchup|importTypes|importPass|notes:.+|rallies:.+)$/;
   let heard = null;
   const told = (x) => { if (heard) heard(); return x; };
 
@@ -103,6 +103,7 @@
     await del('teams', ...gone);
     if (kv.plays) await setKV('plays', kv.plays.filter((p) => !gone.includes(p.teamId)));
     if (kv.receive) await setKV('receive', Object.fromEntries(Object.entries(kv.receive).filter(([t]) => !gone.includes(t))));
+    if (kv.goals && gone.some((t) => kv.goals[t])) await setKV('goals', Object.fromEntries(Object.entries(kv.goals).filter(([t]) => !gone.includes(t))));
     if (kv.cards && kv.cards.pairs) await setKV('cards', { ...kv.cards, pairs: Object.fromEntries(Object.entries(kv.cards.pairs).filter(([k]) => !k.split('|').some((t) => gone.includes(t)))) });
   }
 
@@ -112,7 +113,7 @@
     for (const m of s.matches) if (data.matches.has(m.id)) await deleteMatch(m.id);
     const left = matchesOf(s.workspace.id);
     if (!left.length) return deleteWorkspace(s.workspace.id);
-    await del('teams', ...s.teams.map((t) => t.id).filter((id) => !left.some((m) => m.teamA === id || m.teamB === id)));
+    await forgetTeams(...s.teams.map((t) => t.id).filter((id) => !left.some((m) => m.teamA === id || m.teamB === id)));
   }
 
   async function addSample() {
@@ -124,6 +125,36 @@
     await put('matches', ...copy.matches);
     await put('attacks', ...copy.attacks);
     for (const [id, pack] of Object.entries(copy.rallies || {})) await saveRallies(id, pack);
+    await sampleGoals();
+  }
+
+  // A few goals for the sample team, unless there are some already.
+  async function sampleGoals() {
+    const mine = Object.entries(VB.SAMPLE.goals || {}).filter(([t]) => data.teams.has(t) && !(kv.goals && kv.goals[t]));
+    if (mine.length) await setKV('goals', { ...(kv.goals || {}), ...JSON.parse(JSON.stringify(Object.fromEntries(mine))) });
+  }
+  /*
+   * An older sample without the middles' routes, substitutions and serve times gets them. Only touches that are still the ones
+   * it came with are filled in, so a correction made on film stays.
+   */
+  async function newerSample(id) {
+    const [mine, fresh] = [ralliesOf(id), VB.SAMPLE.rallies[id]];
+    if (!mine || !data.matches.has(id) || mine.rallies.length !== fresh.rallies.length || mine.rallies.some((r) => r.hits.some((x) => x.code)) || !fresh.rallies.some((r) => r.hits.some((x) => x.code))) return;
+    const now = JSON.parse(JSON.stringify(fresh));
+    mine.rallies.forEach((r, i) => {
+      const f = now.rallies[i];
+      if (r.first) return; // corrected in the stats file check
+      if (r.hits.length !== f.hits.length || r.hits.some((x, j) => x.skill !== f.hits[j].skill || x.team !== f.hits[j].team || x.grade !== f.hits[j].grade)) return;
+      r.six = f.six;
+      r.hits = f.hits;
+    });
+    for (const t of ['A', 'B']) mine.teams[t].players = { ...now.teams[t].players, ...mine.teams[t].players };
+    await saveRallies(id, mine);
+    const marks = VB.SAMPLE.attacks.filter((a) => a.blockAt && data.attacks.has(a.id) && !data.attacks.get(a.id).blockAt).map((a) => ({ ...data.attacks.get(a.id), blockAt: JSON.parse(JSON.stringify(a.blockAt)) }));
+    if (marks.length) await put('attacks', ...marks);
+    const teams = VB.SAMPLE.teams.filter((t) => data.teams.has(t.id)).map((t) => { const have = data.teams.get(t.id); return { ...have, roster: [...have.roster, ...t.roster.filter((p) => !have.roster.some((x) => x.num === p.num))] }; });
+    if (teams.length) await put('teams', ...teams);
+    await sampleGoals();
   }
 
   // A sample added by an earlier version of the app has no rallies yet.
@@ -142,6 +173,7 @@
       if (add.length || angle) await put('matches', mine);
     }
     for (const [id, pack] of Object.entries((s && s.rallies) || {})) {
+      if (ralliesOf(id)) await newerSample(id);
       if (!data.matches.has(id) || ralliesOf(id)) continue;
       await put('attacks', ...s.attacks.filter((a) => a.matchId === id && a.rally && data.attacks.has(a.id)).map((a) => ({ ...data.attacks.get(a.id), rally: a.rally })));
       await saveRallies(id, pack);
@@ -177,6 +209,7 @@
       out.plays = kv.plays || [];
       out.receive = kv.receive || {};
       out.cards = kv.cards || {};
+      out.goals = kv.goals || {};
       out.matchup = kv.matchup || {};
       out.notes = Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith('notes:')).map(([k, v]) => [k.slice(6), v]));
       out.importTypes = kv.importTypes || {};
@@ -236,6 +269,7 @@
       const mine = kv.cards || {};
       await setKV('cards', { ...mine, pairs: both(mine.pairs || {}, Object.fromEntries(Object.entries(json.cards.pairs).filter(([, d]) => VB.cards.valid(d)))) });
     }
+    if (plain(json.goals)) await setKV('goals', keep ? VB.goals.join(json.goals, kv.goals) : VB.goals.join(kv.goals, json.goals));
     if (plain(json.matchup)) {
       const mine = kv.matchup || {};
       const six = (x) => plain(x) && x.rot >= 1 && x.rot <= 6 && Array.isArray(x.six) && x.six.length === 6 && x.six.every((n) => typeof n === 'string');

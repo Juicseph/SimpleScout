@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d or cards
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d, cards, routes, blocks, goals or older
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -861,9 +861,152 @@ async function pad3d(b) {
   await p.close();
 }
 
+// The middle's route, serve speed and substitutions: the page's numbers are the rallies its clips play.
+async function routes(b) {
+  const p = await open(b, '#/setter/middle');
+  await p.waitForSelector('.routes tbody tr');
+  const n = await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const got = VB.middle.routes(VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id)); return VB.app.rows().filter((r) => got.has(r.id) && got.get(r.id) !== VB.middle.NONE && r.type !== 'Dump').length; });
+  const cells = await p.locator('.routes tbody tr').evaluateAll((trs) => trs.map((tr) => [tr.querySelector('th').innerText.split('\n')[0].trim(), +tr.querySelector('td').innerText]));
+  eq(cells[0][1], n, 'every set with a route is in the first line');
+  eq(cells.slice(1).filter(([t]) => !/^No route/.test(t)).reduce((k, x) => k + x[1], 0), n, 'and once among the routes');
+  await p.locator('.routes tbody tr').first().locator('th').click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), n, 'its clips are those sets');
+  await p.keyboard.press('Escape');
+  await p.locator('main .segmented button', { hasText: /^3$/ }).click();
+  ok(await p.evaluate((k) => +document.querySelector('.routes tbody td').innerText < k, n), 'the pass filter leaves fewer');
+  await p.evaluate(() => { VB.app.setScope({ matchIds: ['sample-m2'], teamId: VB.store.data.matches.get('sample-m2').teamB }); VB.app.render(); });
+  ok(/No middle routes in this film/.test(await p.locator('main').innerText()), 'a match without routes says so');
+
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.app.setScope({ teamId: m.teamA, matchIds: [m.id] }); location.hash = '#/serve'; });
+  await button(p, 'Serve speed').click();
+  await p.waitForSelector('main .set-strip, main .strip, main svg');
+  const t = await p.locator('main').innerText();
+  const timed = await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); return VB.pace.timed(VB.touches.serves(VB.app.touches(true).all).filter((r) => r.teamId === m.teamA)).length; });
+  ok(new RegExp(`\\b${timed} of `).test(t) && /not from radar/.test(t), 'serve speed says how many serves are timed and that it is not radar', t.slice(0, 500));
+  ok(!/undefined|NaN|null/.test(t), 'and has no holes');
+
+  await p.evaluate(() => { location.hash = '#/oncourt'; });
+  await button(p, 'Substitutions').click();
+  await p.waitForSelector('.subs-map .sub-bar');
+  const x = await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const g = VB.subs.patterns(VB.points.list(VB.app.touches().all, m.teamA)); return { bars: g.swaps.reduce((k, s) => k + s.stints.length, 0), first: g.swaps[0].stints[0].rows.length }; });
+  eq(await p.locator('.subs-map .sub-bar').count(), x.bars, 'a bar for every time someone came in');
+  await p.locator('.subs-map .sub-bar').first().click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), x.first, 'which plays the rallies they were in for');
+  await p.close();
+}
+
+async function blocks(b) {
+  const p = await open(b, '#/defense');
+  await p.waitForSelector('.blocktime .st-zone');
+  const marks = () => p.evaluate(() => VB.store.attacksOf('sample-m1').filter((a) => a.type !== 'Dump').reduce((n, a) => n + Object.keys((a.blockAt || { by: {} }).by).length, 0));
+  const n = await marks();
+  const jumps = () => p.locator('.blocktime-table tbody tr td:nth-child(2)').allInnerTexts().then((x) => x.reduce((a, c) => a + +c, 0));
+  eq(await jumps(), n, 'every marked jump is in the table');
+  await button(p, 'Mark more blocks').click();
+  await p.waitForFunction(() => { const v = document.querySelector('.marking video'); return v && v.readyState > 1 && !v.seeking; });
+  await p.waitForTimeout(400);
+  // The first attack nobody marked, found by the number of the hitter's contact on this film.
+  const now = await p.evaluate(() => { const v = document.querySelector('.marking video').currentTime; const a = VB.store.attacksOf('sample-m1').filter((x) => x.team === 'B' && !x.blockAt).sort((x, y) => Math.abs(x.t - 0.5 - v) - Math.abs(y.t - 0.5 - v))[0]; return { id: a.id, t: a.t, v, six: VB.store.ralliesOf('sample-m1').rallies[a.rally[0]].six.A }; });
+  ok(Math.abs(now.t - 0.5 - now.v) < 0.1, 'the film opens half a second before contact', now);
+  const labels = await p.locator('.mark-set b').allInnerTexts();
+  eq(labels, [now.six[3], now.six[2], now.six[1]].map((x) => `#${x} jumps`).concat('Contact'), 'the front row, left to right, and the contact');
+  const go = (t) => p.evaluate(async (x) => { const q = document.querySelector('.marking video'); q.currentTime = x; await new Promise((r) => q.addEventListener('seeked', r, { once: true })); }, t);
+  await go(now.t - 0.3); await p.keyboard.press('1'); await p.waitForTimeout(200);
+  await go(now.t - 0.1); await p.keyboard.press('2'); await p.waitForTimeout(200);
+  const said = await p.locator('.marks-say').innerText();
+  ok(said.includes(`#${now.six[3]} on time, #${now.six[2]} late`), 'it says who was on time and who was late', said);
+  await go(now.t - 1.35); await p.keyboard.press('3'); await p.waitForTimeout(200);
+  ok(/more than a second/.test(await p.locator('.toast').last().innerText()), 'a jump far from contact is refused');
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(500);
+  ok(await p.evaluate((id) => Object.keys(VB.store.data.attacks.get(id).blockAt.by).length === 2, now.id), 'both marks are saved, and Enter goes on');
+  await p.locator('.marking').getByRole('button', { name: 'Close' }).click();
+  await p.waitForFunction((k) => [...document.querySelectorAll('.blocktime-table tbody tr td:nth-child(2)')].reduce((a, c) => a + +c.innerText, 0) === k, n + 2);
+  await p.reload();
+  await p.waitForSelector('.blocktime .st-zone');
+  eq(await jumps(), n + 2, 'and they are still there after a reload');
+  await p.close();
+}
+
+async function goals(b) {
+  const p = await open(b, '#/season');
+  await button(p, 'Player goals').click();
+  await p.waitForSelector('.goal-form');
+  eq(await p.locator('.trend-box.goal').count(), 5, 'the sample has five goals');
+  await p.selectOption('.goal-form select[aria-label="Player"]', '2');
+  await p.selectOption('.goal-form select[aria-label="What to improve"]', 'kill');
+  await p.fill('.goal-in', 'lots');
+  await p.keyboard.press('Enter');
+  ok(/percentage, like 35/.test(await p.locator('.form-err').innerText()), 'a target that is not a number is refused');
+  await p.fill('.goal-in', '45');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.querySelectorAll('.trend-box.goal').length === 6);
+  const box = p.locator('.goal-player').filter({ hasText: 'Ames' });
+  const want = await p.evaluate(() => { const rs = VB.app.rows().filter((r) => r.num === '2'); const k = rs.filter((r) => r.result === 'kill').length; return { pct: Math.round((k / rs.length) * 100) + '%', n: rs.length, lacks: Math.ceil(0.45 * rs.length - k - 1e-6) }; });
+  const text = await box.innerText();
+  ok(text.includes(want.pct) && text.includes(`on ${want.n} swings`), 'the card has their number so far', text);
+  ok(want.lacks > 0 ? text.includes(`${want.lacks} more kill`) : /Reached in the last match/.test(text), 'and what the last match lacked', [want, text]);
+  await box.locator('.goal-now b').click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), want.n, 'their number plays those swings');
+  await p.keyboard.press('Escape');
+  await box.locator('[aria-haspopup="menu"]').click();
+  await p.locator('.menu button', { hasText: 'Change goal' }).click();
+  await p.fill('.goal-in', '10'); await p.keyboard.press('Enter');
+  await p.waitForFunction(() => /There\./.test([...document.querySelectorAll('.goal-player')].find((x) => /Ames/.test(x.innerText)).innerText));
+  console.log('ok  a changed target counts at once');
+  await button(p, 'Match by match').click();
+  await p.locator('main select[aria-label="Whole team or one player"]').selectOption('2');
+  await p.evaluate(() => { VB.app.setScope({ matchIds: null }); VB.app.render(); });
+  const saved = await p.evaluate(() => JSON.parse(JSON.stringify(VB.store.backup())).goals['sample-ridgeline']['2']);
+  eq(saved, { kill: 0.1 }, 'goals are in a backup');
+  await p.evaluate(async () => { const file = JSON.parse(JSON.stringify(VB.store.backup())); await VB.store.setKV('goals', {}); await VB.store.restore(file); });
+  eq(await p.evaluate(() => VB.store.kv.goals['sample-ridgeline']['2']), { kill: 0.1 }, 'and come back from one');
+  await p.evaluate(() => VB.app.render());
+  await button(p, 'Player goals').click();
+  await p.locator('.goal-player').filter({ hasText: 'Ames' }).locator('[aria-haspopup="menu"]').click();
+  await p.locator('.menu button', { hasText: 'Remove goal' }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.trend-box.goal').length === 5);
+  await p.locator('.toast button', { hasText: 'Undo' }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.trend-box.goal').length === 6);
+  console.log('ok  a removed goal comes back with undo');
+  await p.close();
+}
+
+// Someone who has had the app for a while: their sample gets the routes, subs, times and marks, and keeps what they corrected.
+async function older(b) {
+  const p = await open(b, '#/setter');
+  const was = await p.evaluate(async () => {
+    const s = VB.store;
+    const pack = JSON.parse(JSON.stringify(s.ralliesOf('sample-m1')));
+    pack.rallies.forEach((r) => r.hits.forEach((x) => { delete x.code; if (x.skill === 'S') x.t = Math.round((x.t + 0.2) * 100) / 100; }));
+    const own = pack.rallies.findIndex((r) => r.hits.length > 4);
+    pack.rallies[own].first = 'corrected';
+    pack.rallies[own].hits[0].num = '99';
+    await s.saveRallies('sample-m1', pack);
+    await s.put('attacks', ...s.attacksOf('sample-m1').map((a) => { const c = { ...a }; delete c.blockAt; return c; }));
+    const t = s.data.teams.get('sample-ridgeline');
+    await s.put('teams', { ...t, roster: t.roster.filter((x) => x.num !== '17').map((x) => (x.num === '11' ? { ...x, name: 'My name for them' } : x)) });
+    await s.setKV('goals', { 'sample-ridgeline': { 11: { hit: 0.4 } } });
+    return own;
+  });
+  await p.reload();
+  await p.waitForSelector('main h1');
+  const now = await p.evaluate((own) => {
+    const s = VB.store;
+    const [a, f] = [s.ralliesOf('sample-m1'), VB.SAMPLE.rallies['sample-m1']];
+    const t = s.data.teams.get('sample-ridgeline').roster;
+    return { same: a.rallies.filter((r, i) => i !== own && JSON.stringify([r.hits, r.six]) === JSON.stringify([f.rallies[i].hits, f.rallies[i].six])).length === f.rallies.length - 1, kept: a.rallies[own].hits[0].num, marks: s.attacksOf('sample-m1').filter((x) => x.blockAt).length === VB.SAMPLE.attacks.filter((x) => x.blockAt).length, sub: t.some((x) => x.num === '17'), name: t.find((x) => x.num === '11').name, goals: s.kv.goals['sample-ridgeline'] };
+  }, was);
+  eq(now, { same: true, kept: '99', marks: true, sub: true, name: 'My name for them', goals: { 11: { hit: 0.4 } } }, 'an older sample is brought up to date, and corrections, names and goals stay');
+  await p.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d, cards };
+  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

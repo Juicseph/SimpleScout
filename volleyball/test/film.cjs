@@ -2,7 +2,7 @@
  * Drives the film room in Chromium: charting every touch by hand, court lines, two swings side by side,
  * the matchup page, and the playbook.
  *   node volleyball/test/film.cjs            everything
- *   node volleyball/test/film.cjs matchup    one part: chart, lines, floor, fly, compare, matchup, playbook or playbook3d
+ *   node volleyball/test/film.cjs matchup    one part: chart, quick, lines, floor, fly, compare, matchup, playbook or playbook3d
  * Needs Playwright. Uses the sample match's own film.
  */
 const { chromium } = require('playwright');
@@ -120,6 +120,128 @@ async function charting(b) {
   await p.reload();
   await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
   eq((await R()).length, 4, 'still there after a reload');
+  await p.close();
+}
+
+/* Two keys a rally on a film nobody has tagged, then what the rest of the app makes of it. */
+async function quick(b) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  await p.evaluate(async () => {
+    const s = VB.store;
+    const c = JSON.parse(JSON.stringify(s.data.matches.get('sample-m2')));
+    Object.assign(c, { id: 'q', title: 'Tagged quickly', tagging: 'attacks', liberos: {}, lineup: [], ctx: { ...VB.rally.freshCtx('side') } });
+    await s.put('matches', c);
+    location.hash = '#/room/q';
+  });
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  await p.locator('.tagmode button', { hasText: 'Quick' }).click();
+  const seek = async (t) => { await p.evaluate((x) => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = x; }, t); await p.waitForFunction((x) => { const v = document.querySelector('.room video'); return !v.seeking && Math.abs(v.currentTime - x) < 0.05; }, t); await p.waitForTimeout(60); };
+  const press = async (...k) => { for (const x of k) { await p.keyboard.press(x); await p.waitForTimeout(40); } };
+  const R = () => p.evaluate(() => (VB.store.ralliesOf('q') || { rallies: [] }).rallies.map((r) => `${r.set}:${r.a}-${r.b}${r.serve}${r.rotA}${r.rotB}>${r.won}${r.quick ? 'q' : ''} ${r.hits.map((x) => x.skill + x.team).join('')}`));
+  const ctx = () => p.evaluate(() => { const c = VB.store.data.matches.get('q').ctx; return `${c.a}-${c.b}${c.serve}${c.rotA}${c.rotB}`; });
+  const status = () => p.locator('.room .status strong').first().innerText();
+  const one = async (from, to, who) => { await seek(from); await press('n'); await seek(to); await press(who); };
+  eq(await status(), 'Who serves first?', 'it asks who serves first');
+  await press('w');
+  await seek(4); await press('n');
+  eq(await status(), 'Who won it?', 'one key at the serve');
+  await seek(9); await press('q');
+  await one(20, 26, 'q'); await one(36, 41, 'w'); await one(50, 58, 'q');
+  eq(await R(), ['1:0-0B11>Aq SB', '1:1-0A61>Aq SA', '1:2-0A61>Bq SA', '1:2-1B66>Aq SB'], 'one key for who won: the score, serve and rotations follow');
+  eq(await ctx(), '3-1A56', 'and the live score');
+  await press('z');
+  eq([(await R()).length, await status(), await ctx()], [4, 'Who won it?', '2-1B66'], 'undo goes back to an open rally');
+  await press('q');
+  // the end of a rally missed: the next serve is marked, then who won the one before
+  await seek(70); await press('n');
+  await seek(84); await press('n');
+  eq(await status(), 'Who won the rally before that serve?', 'a second serve asks who won the one before');
+  await press('w');
+  eq([await status(), await p.evaluate(() => VB.store.ralliesOf('q').rallies[4].till)], ['Who won it?', 82], 'then the new rally is open already');
+  await seek(90); await press('w');
+  // the serve missed
+  await seek(92); await press('q');
+  eq((await R()).length, 6, 'a second press right after a point does nothing');
+  await seek(110); await press('q');
+  eq(await p.evaluate(() => { const r = VB.store.ralliesOf('q').rallies[6]; return [r.hits[0].t, r.hits[0].guess, r.till, r.won]; }), [102, true, 110, 'A'], 'a missed serve is guessed and marked as a guess');
+  eq(await ctx(), '4-3A45', 'seven rallies in');
+  eq(await p.locator('.room-table .check').count(), 0, 'no server is out of line');
+  // correct an early one: everything after it follows
+  await p.locator('tr[data-rally]').nth(1).click();
+  await p.waitForTimeout(500);
+  await press('w');
+  eq(await R(), ['1:0-0B11>Aq SB', '1:1-0A61>Bq SA', '1:1-1B66>Bq SB', '1:1-2B66>Aq SB', '1:2-2A56>Bq SA', '1:2-3B55>Bq SB', '1:2-4B55>Aq SB'], 'a corrected winner moves the score, serve and rotations after it');
+  eq(await ctx(), '3-4A45', 'and the live score');
+  await press('q');
+  eq((await R())[4], '1:3-1A56>Bq SA', 'and back');
+  await press('w', 'Escape');
+  await p.waitForFunction(() => Math.abs(document.querySelector('.room video').currentTime - 110) < 0.1);
+  console.log('ok  closing it takes the film back to where the tagging was');
+  await p.locator('tr[data-rally]').nth(6).click();
+  await p.waitForTimeout(500);
+  await seek(104.5); await press('t');
+  eq(await p.evaluate(() => { const x = VB.store.ralliesOf('q').rallies[6].hits[0]; return [x.t, x.guess]; }), [104.5, undefined], 'a guessed serve is put right');
+  await press('Escape');
+  // the film goes on by itself
+  await seek(120);
+  await p.evaluate(() => document.querySelector('.room video').play());
+  await p.waitForTimeout(250); await press('n'); await p.waitForTimeout(900); await press('q'); await p.waitForTimeout(150);
+  eq([await p.evaluate(() => [document.querySelector('.room video').paused, VB.store.ralliesOf('q').rallies[7].hits[0].t > 120])], [[false, true]], 'the film never stops for a question');
+  await p.evaluate(() => document.querySelector('.room video').pause());
+  // one of them in full
+  await p.locator('.tagmode button', { hasText: 'Every touch' }).click();
+  await p.locator('tr[data-rally]').nth(2).click();
+  await p.waitForTimeout(500);
+  await p.evaluate(() => VB.store.saveSettings({ chartSpots: false }));
+  await seek(37.2); await press('n', 'Enter', 'Enter', 'Enter');
+  await seek(38.4); await press('n', 'Enter');
+  await seek(39.2); await press('n', 'Enter', 'Enter', 'Enter');
+  eq([(await R())[2], await p.evaluate(() => VB.store.attacksOf('q').length)], ['1:1-1B66>Bq SBRAEAAA', 0], 'touches can be added to a quick rally, and it still counts as won');
+  await press('e');
+  await p.waitForTimeout(100);
+  await press('Escape', 'Escape');
+  eq([(await R())[2], await p.evaluate(() => VB.store.attacksOf('q').map((a) => a.result))], ['1:1-1B66>B SBRAEAAA', ['error']], 'once it ends like any other, its attack is in the reports');
+  // the pages
+  const page = async (hash, sel) => { await p.evaluate((x) => { const m = VB.store.data.matches.get('q'); VB.app.setScope({ teamId: m.teamA, matchIds: ['q'] }); location.hash = x; VB.app.render(); }, hash); await p.waitForSelector(sel); await p.waitForTimeout(120); return p.locator('main').innerText(); };
+  const film = await page('#/film', '.match');
+  assert.match(film, /Tagged quickly[\s\S]*1 .*attack/);
+  const rot = await page('#/rotations', '.rots');
+  assert.match(rot, /8 rallies, 4 won and 4 lost/);
+  assert.match(rot, /How they ended is not tagged|Not tagged how/);
+  assert.ok(!/#null|undefined|NaN/.test(rot), rot.match(/.{0,40}(#null|undefined|NaN).{0,40}/)?.[0]);
+  console.log('ok  points by rotation');
+  const found = await page('#/rallies', '.found');
+  eq([await p.locator('.found tbody tr').count(), /#null|undefined|NaN/.test(found)], [8, false], 'every rally is in the finder');
+  await p.locator('.found tbody tr').first().click();
+  await p.waitForSelector('dialog.watch');
+  await p.waitForTimeout(300);
+  const clip = await p.locator('dialog.watch').innerText();
+  assert.ok(!/#null|undefined|NaN/.test(clip), clip);
+  eq(await p.locator('dialog.watch').getByRole('button', { name: /3D/ }).count(), 0, 'a rally without touches offers no 3D');
+  await p.keyboard.press('Escape');
+  for (const [hash, sel] of [['#/story', '.wp'], ['#/season', '.season, .trends'], ['#/serve', 'main h1'], ['#/defense', 'main h1'], ['#/oncourt', 'main h1'], ['#/matchup', 'main h1'], ['#/attackers', 'main h1']]) { const t = await page(hash, sel); assert.ok(!/#null|undefined|NaN/.test(t), hash + ' ' + t.match(/.{0,40}(#null|undefined|NaN).{0,40}/)?.[0]); }
+  console.log('ok  the other pages read what there is');
+  eq(await p.evaluate(() => { const m = VB.store.data.matches.get('q'); const k = VB.replay.pack(m); return [VB.replay.has(m), k.rallies.length, k.rallies[0].hits.length, VB.replay.at(m, 2)]; }), [true, 1, 4, 0], 'the 3D gets only the rally with its touches');
+  // A match with nothing but quick rallies.
+  await p.evaluate(async () => {
+    const s = VB.store;
+    const m = s.data.matches.get('q');
+    const pack = JSON.parse(JSON.stringify(s.ralliesOf('q')));
+    pack.rallies = pack.rallies.filter((r) => r.quick);
+    await s.put('matches', { ...m, id: 'only' });
+    await s.saveRallies('only', pack);
+    VB.app.setScope({ teamId: m.teamA, matchIds: ['only'] });
+    location.hash = '#/season';
+    VB.app.render();
+  });
+  await p.waitForSelector('table.season');
+  const year = await p.locator('main').innerText();
+  assert.match(year, /side-out and points on serve only/);
+  assert.ok(!/Every player|Whole team|undefined|NaN/.test(year), year);
+  console.log('ok  the season page has side-out and points on serve, and says that is all');
+  if (process.env.SHOTS) { for (const [n, hash, sel] of [['q-rot', '#/rotations', '.rots'], ['q-story', '#/story', '.wp'], ['q-found', '#/rallies', '.found'], ['q-film', '#/film', '.match']]) { await page(hash, sel); await p.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); } await p.evaluate(() => { location.hash = '#/room/q'; }); await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1); await p.locator('.tagmode button', { hasText: 'Quick' }).click(); await p.locator('tr[data-rally]').nth(1).click(); await p.waitForTimeout(700); await p.screenshot({ path: `${process.env.SHOTS}/q-fix.png` }); await p.keyboard.press('Escape'); await p.waitForTimeout(200); await p.screenshot({ path: `${process.env.SHOTS}/q-room.png` }); }
   await p.close();
 }
 
@@ -421,7 +543,7 @@ async function fly(b, id, t) {
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   const only = process.argv[2];
-  const parts = { chart: [charting], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], floor: [floor], fly: [(x) => fly(x, 'sample-m1', 20), (x) => fly(x, 'sample-m2', 30)], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
+  const parts = { chart: [charting], quick: [quick], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], floor: [floor], fly: [(x) => fly(x, 'sample-m1', 20), (x) => fly(x, 'sample-m2', 30)], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
   for (const [name, list] of Object.entries(parts)) if (!only || only === name) await Promise.all(list.map((f) => f(b)));
   await b.close();
   assert.deepEqual(errors, []);
