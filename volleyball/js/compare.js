@@ -39,8 +39,6 @@
 
     function pane(first, name) {
       let r = first;
-      let zoom = { k: 1, x: 0, y: 0 };
-      let mirror = false;
       const player = VB.Player({ scope: 'file', bare: true, modes: [{ value: 'on', label: 'On' }], onprev() {}, onnext() {} });
       player.video.muted = true;
       const at = () => r.a.t + (r.a.contactFix || 0);
@@ -54,25 +52,11 @@
         if (!r.touch && store.data.attacks.get(r.a.id) === r.a) store.put('attacks', r.a);
         paintFacts(); hold();
       };
-      const place = () => {
-        const [w, hh] = [view.clientWidth, view.clientHeight];
-        const lim = (v, size) => Math.max(-((zoom.k - 1) * size) / 2, Math.min(((zoom.k - 1) * size) / 2, v));
-        zoom.x = lim(zoom.x, w); zoom.y = lim(zoom.y, hh);
-        player.screens.style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.k * (mirror ? -1 : 1)}, ${zoom.k})`;
-        view.classList.toggle('mirrored', mirror);
-        out.disabled = zoom.k <= 1;
-      };
-      // Zoom about a point of the pane, measured from its middle.
-      const zoomTo = (k, px = 0, py = 0) => { const n = Math.max(1, Math.min(6, k)); zoom = { k: n, x: px - ((px - zoom.x) * n) / zoom.k, y: py - ((py - zoom.y) * n) / zoom.k }; place(); };
-      view.addEventListener('wheel', (e) => { e.preventDefault(); const b = view.getBoundingClientRect(); zoomTo(zoom.k * Math.exp(-e.deltaY * 0.0016), e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2); }, { passive: false });
-      let drag = null;
-      view.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('.cover')) return; drag = { x: e.clientX, y: e.clientY, far: 0 }; view.setPointerCapture(e.pointerId); });
-      view.addEventListener('pointermove', (e) => { if (!drag) return; zoom.x += e.clientX - drag.x; zoom.y += e.clientY - drag.y; drag.far += Math.hypot(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; place(); });
-      view.addEventListener('pointerup', () => { const was = drag; drag = null; if (was && was.far < 4) toggle(); });
-      view.addEventListener('click', (e) => { if (!e.target.closest('.cover')) e.stopPropagation(); }, true);
+      const zoom = VB.zoomer(view, player.screens, { tap: () => toggle(), changed: (k) => { out.disabled = k <= 1; } });
+      const { place, to: zoomTo } = zoom;
       const btn = (label, text, fn, cls = '') => h('button', { type: 'button', class: `btn dark small ${cls}`, 'aria-label': `${name}: ${label}`, title: label, onclick: (e) => { fn(e); if (e.detail) e.currentTarget.blur(); } }, text);
       const out = btn('zoom out', '−', () => zoomTo(zoom.k / 1.4));
-      const flip = btn('mirror', 'Mirror', () => { mirror = !mirror; flip.setAttribute('aria-pressed', mirror); place(); });
+      const flip = btn('mirror', 'Mirror', () => flip.setAttribute('aria-pressed', zoom.mirror()));
       flip.setAttribute('aria-pressed', 'false');
       const early = h('span', { class: 'cmp-fix' });
       function paintFacts() {

@@ -2,7 +2,7 @@
 @page { size: auto; margin: .4in; }
 html, body { background: #fff !important; }
 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.topbar, .page-head, .toasts, .tip, .menu, .warnbar, .filters, .sidelist { display: none !important; }
+.topbar, .subbar, .page-head, .toasts, .tip, .menu, .warnbar, .filters, .sidelist { display: none !important; }
 .page { max-width: none; padding: 0; }
 .split { display: block; }
 .sheet-wrap { overflow: visible; }

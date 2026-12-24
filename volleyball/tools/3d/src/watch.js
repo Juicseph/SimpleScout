@@ -656,7 +656,7 @@ async function main() {
     const E = test ? { k: '', t: test.say(R), by: R.hits[R.test.hi] } : ending(R);
     D.end = E;
     people.officials(D);
-    arena.say(M.drawn ? 'PLAYBOOK' : `SET ${R.set}  •  ${R.a}–${R.b}`);
+    arena.say(M.drawn ? (M.drawn.serves ? 'SERVE RECEIVE' : 'PLAYBOOK') : `SET ${R.set}  •  ${R.a}–${R.b}`);
     $('#title').textContent = M.drawn ? `${M.drawn.name}: ${R.plan.title.toLowerCase()}` : `Set ${R.set}, ${R.a}–${R.b}`;
     $('#sub').textContent = M.drawn ? R.plan.say : test ? `Swing ${i + 1} of ${M.rallies.length} · ${E.t}` : `${nameOf(R.serve)} serving · ${E.t}${F.end === 'only' ? ` · ${M.only.title}` : ''}`;
     if (test) test.shown(R);
@@ -697,7 +697,7 @@ async function main() {
   };
   const label = () => {
     if (test) return void ($('#rec').textContent = 'What if: defenders placed by you. Not video');
-    if (M.drawn) return void ($('#rec').textContent = 'A play drawn up by the coach, not video');
+    if (M.drawn) return void ($('#rec').textContent = M.drawn.serves ? 'Real serves at a planned formation, not video' : 'A play drawn up by the coach, not video');
     const n = yours ? (M.rallies[ix].fix || []).length : 0;
     $('#rec').textContent = `Reconstruction from match stats, not video${n ? ` · ${n} ${n === 1 ? 'spot' : 'spots'} set by coach` : ''}`;
   };
@@ -1081,7 +1081,7 @@ async function main() {
     const c = await pickCodec(...SIZES[shape]);
     $('#fgo').disabled = !c;
     $('#fnote').textContent = c
-      ? `About ${Math.round(secs)} seconds, from the ${SHOTS[view()].name.toLowerCase()} camera${view() !== shot ? ', which fits a tall picture better' : ''}. It says on the video that it is a ${M.drawn ? 'play drawn up, not film' : 'reconstruction'}.${c.kind === 'avc' ? '' : ' This browser can only write a kind of MP4 that iPhones may not play. Chrome or Edge on a Mac or Windows computer writes the usual kind.'}`
+      ? `About ${Math.round(secs)} seconds, from the ${SHOTS[view()].name.toLowerCase()} camera${view() !== shot ? ', which fits a tall picture better' : ''}. It says on the video that it is a ${M.drawn ? (M.drawn.serves ? 'planned formation, not film' : 'play drawn up, not film') : 'reconstruction'}.${c.kind === 'avc' ? '' : ' This browser can only write a kind of MP4 that iPhones may not play. Chrome or Edge on a Mac or Windows computer writes the usual kind.'}`
       : 'This browser cannot save video. Open Side Out in Chrome or Edge and try again.';
   };
   const picks = (attr, set) =>
@@ -1167,7 +1167,7 @@ async function main() {
       ? e.skill === 'A' && D.end.k === 'kill' && e.team === D.win
         ? M.drawn ? 'Swing' : 'Kill'
         : e.skill === 'S' && D.end.k === 'ace'
-          ? 'Ace'
+          ? M.drawn ? 'Serve, nobody close' : 'Ace'
           : KIND[e.skill]
       : KIND[e.skill];
   const marks = () => {
@@ -1300,6 +1300,7 @@ async function main() {
   });
   tog('#oon', 'on');
   if (M.only) $('#oon').click();
+  if (M.drawn && M.drawn.serves) $('#ospeed').click(); // there are no real sets here
   const go = async (d) => {
     const list = shown();
     const p = list.indexOf(ix);
@@ -1329,6 +1330,14 @@ async function main() {
     for (const q of document.querySelectorAll('#about p')) if (/^Yours/.test(q.textContent)) q.innerHTML = '<b>Yours too:</b> any spot you set with Move players, and anything you draw. They are kept with the play.';
     $('#clockp').after(el('p', {}, el('b', {}, 'Worked out: '), 'how the ball flies on your set times, jump heights, footwork, and where everyone without a run goes.'));
     $('#clockp').innerHTML = '<b>Made up:</b> the serve, the other side and how they block and dig. They follow the ball and do not fall for fakes, so this shows what the play looks like, not whether it would work.';
+    if (M.drawn.serves) {
+      $('#open').textContent = 'Each serve';
+      $('#list h2').textContent = 'Hardest first';
+      $('#filmh').textContent = 'Save this serve as a video';
+      $('#filep').innerHTML = '<b>From your film:</b> who served, where from, where the ball came down, and how long it took when the file has exact times. <b>Planned by you:</b> where your six stand and who passes.';
+      $('#clockp').innerHTML = '<b>Made up:</b> everything after the serve. The passer closest to the ball takes it and every pass is a good one, so this shows how far they have to go, not how well they would pass. A ball more than 2.3 m from any passer drops.';
+      for (const q of document.querySelectorAll('#about p')) if (/^(Yours too|Worked out)/.test(q.textContent)) q.innerHTML = /^Yours/.test(q.textContent) ? '<b>Not kept:</b> anything you move or draw in this view. Change the formation on the planner.' : '<b>Worked out:</b> how the ball flies, footwork, and serve times the file does not have.';
+    }
   } else if (M.byHand)
     $('#filep').innerHTML = '<b>From your charting:</b> who touched the ball, what kind of touch it was, where on the court, and how good it was. The score and line-ups come from it too. A touch without a spot is put where that kind of ball is usually played, and a player nobody named wears a shirt without a number.';
   if (!M.drawn) $('#clockp').innerHTML = M.byHand
@@ -1501,7 +1510,7 @@ async function main() {
     if (inside && e.source === window.parent && e.data && e.data.type === 'side-out-3d' && e.data.go !== undefined) open(e.data.go, e.data.at).then(() => play(true));
   });
 
-  setShot(SHOTS[HASH.cam] ? HASH.cam : 'tv');
+  setShot(SHOTS[HASH.cam] ? HASH.cam : M.drawn && M.drawn.serves ? 'end' : 'tv');
   if (M.test) {
     test = makeDefend({
       M,

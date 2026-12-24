@@ -80,16 +80,18 @@
   async function deleteMatch(id) {
     const m = data.matches.get(id);
     await del('attacks', ...attacksOf(id).map((a) => a.id));
-    for (const v of m.videos) await delHandle(v.id);
+    for (const v of [...m.videos, ...(m.angles || [])]) await delHandle(v.id);
     if (ralliesOf(id)) await saveRallies(id, null);
     await del('matches', id);
   }
 
   async function deleteWorkspace(id) {
     for (const m of matchesOf(id)) await deleteMatch(m.id);
-    await del('teams', ...teamsOf(id).map((t) => t.id));
+    const gone = teamsOf(id).map((t) => t.id);
+    await del('teams', ...gone);
     await del('workspaces', id);
     if (kv.plays) await setKV('plays', kv.plays.filter((p) => p.wsId !== id));
+    if (kv.receive) await setKV('receive', Object.fromEntries(Object.entries(kv.receive).filter(([t]) => !gone.includes(t))));
   }
 
   // Takes away only what the sample brought, so film a coach added beside it stays.
@@ -115,11 +117,13 @@
   // A sample added by an earlier version of the app has no rallies yet.
   async function topUpSample() {
     const s = VB.SAMPLE;
-    for (const m of (s && s.matches) || []) { // or no court lines on its film
+    for (const m of (s && s.matches) || []) { // or no court lines on its film, or no second angle
       const mine = data.matches.get(m.id);
       const add = mine ? mine.videos.filter((v) => !v.court && v.src && (m.videos.find((x) => x.id === v.id) || {}).court) : [];
       add.forEach((v) => { v.court = m.videos.find((x) => x.id === v.id).court; });
-      if (add.length) await put('matches', mine);
+      const angle = mine && m.angles && !mine.angles && mine.videos.some((v) => v.id === m.angles[0].of && v.src);
+      if (angle) mine.angles = JSON.parse(JSON.stringify(m.angles));
+      if (add.length || angle) await put('matches', mine);
     }
     for (const [id, pack] of Object.entries((s && s.rallies) || {})) {
       if (!data.matches.has(id) || ralliesOf(id)) continue;
@@ -144,6 +148,7 @@
       out.defenses = kv.defenses || [];
       out.reels = kv.reels || [];
       out.plays = kv.plays || [];
+      out.receive = kv.receive || {};
     }
     out.rallies = Object.fromEntries(out.matches.filter((m) => ralliesOf(m.id)).map((m) => [m.id, ralliesOf(m.id)]));
     return out;
@@ -176,12 +181,17 @@
       const mine = (kv.plays || []).filter((p) => !json.plays.some((x) => x && x.id === p.id));
       await setKV('plays', [...mine, ...json.plays.filter(VB.plays.valid)]);
     }
+    if (json.receive && typeof json.receive === 'object') {
+      const mine = { ...(kv.receive || {}) };
+      for (const [team, byRot] of Object.entries(json.receive)) mine[team] = { ...(mine[team] || {}), ...Object.fromEntries(Object.entries(byRot || {}).filter(([rot, f]) => /^[1-6]$/.test(rot) && VB.receive.valid(f))) };
+      await setKV('receive', mine);
+    }
     return { matches: json.matches.length, attacks: json.attacks.length };
   }
 
   VB.store = {
     open, data, kv, put, del, setKV, putHandle, getHandle, settings, saveSettings, uid,
-    attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, addSample, removeSample, backup, restore,
+    delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, addSample, removeSample, backup, restore,
     get saving() { return !!db; },
   };
 })();

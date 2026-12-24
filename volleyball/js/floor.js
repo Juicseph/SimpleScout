@@ -268,7 +268,7 @@
       g.fillStyle = '#111'; g.fillRect(0, 0, 150, 150);
       try { g.drawImage(video, q[0] * video.videoWidth - sw / 2, q[1] * video.videoHeight - sh / 2, sw, sh, 0, 0, 150, 150); } catch (e) { return; }
       g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(75, 55); g.lineTo(75, 95); g.moveTo(55, 75); g.lineTo(95, 75); g.stroke();
-      const [x, y] = px(q);
+      const [x] = px(q);
       loupe.hidden = false;
       Object.assign(loupe.style, { left: box.x + (x > box.w / 2 ? 12 : box.w - 162) + 'px', top: box.y + 12 + 'px' });
     };
@@ -339,7 +339,7 @@
 
     /* ---------- the switches ---------- */
     let panel = null;
-    const button = h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'Draw on the film: court lines, set speed, ball arc', title: 'Lines, speed and arc on the film', 'aria-expanded': 'false', onclick: (e) => { if (e.detail) button.blur(); if (panel) closePanel(); else openPanel(); } }, ui.icon('layers'));
+    const button = h('button', { type: 'button', class: 'btn dark icon-only floor-btn', 'aria-label': 'Draw on the film: court lines, set speed, ball arc', title: 'Lines, speed and arc on the film', 'aria-expanded': 'false', onclick: (e) => { if (e.detail) button.blur(); if (panel) closePanel(); else openPanel(); } }, ui.icon('layers'));
     let shown = '';
     function why(id) {
       if (!player.ready) return 'Open the film first.';

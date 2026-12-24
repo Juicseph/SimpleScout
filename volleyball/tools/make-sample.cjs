@@ -5,6 +5,8 @@
  *   npm install @napi-rs/canvas    (anywhere; point NODE_PATH at its node_modules)
  *   node tools/make-sample.cjs     (needs ffmpeg with libvpx-vp9)
  *   node tools/make-sample.cjs --data-only
+ *   node tools/make-sample.cjs --side-only   (only the second camera's film)
+ *   node tools/make-sample.cjs --first-only  (both films of the first match)
  */
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +15,12 @@ require('../js/core/const.js'); require('../js/core/geometry.js'); require('../j
 const { geo, rally } = globalThis.VB;
 const OUT = path.join(__dirname, '../sample');
 
+const FPS = 25;
 let seed = Number(process.env.SAMPLE_SEED) || 155;
+// A second row of random numbers for run-ups, so that they change nothing else in the matches.
+let runSeed = 77;
+const runRnd = () => { runSeed = (runSeed * 16807) % 2147483647; return runSeed / 2147483647; };
+const drift = (q) => (runRnd() + runRnd() + runRnd() - 1.5) * 0.17 + (q <= 1 ? 0.13 : 0);
 const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const near = (v, sd) => v + gauss() * sd;
@@ -254,10 +261,20 @@ function simulate(cfg) {
       const hitIx = now.hits.length - 1;
       // the attacker runs the traced route
       if (type !== 'Dump') {
-        to(T, role, run[0], tc - 1.15, 0.9);
+        // One hitter does not always leave at the same time, and is later when the pass is poor.
+        const marked = cfg.marked && key === cfg.A && TEAMS[key].six[role].num === cfg.marked;
+        const leave = tc - 1.15 + (marked ? drift(q) : 0);
+        to(T, role, run[0], leave, 0.9);
         const pts = geo.resample(run, 7);
-        const t0 = Math.max(last(k(T, role)).t, tc - 1.15);
-        pts.slice(1).forEach((p, i) => { const u = (i + 1) / 6; const w = world(T, p); tracks[k(T, role)].push({ t: t0 + (tc - t0) * Math.pow(u, 0.8), x: w[0], y: w[1], run: true }); });
+        const t0 = Math.max(last(k(T, role)).t, leave);
+        if (marked) {
+          const feet = (t, p) => { const w = world(T, p); tracks[k(T, role)].push({ t, x: w[0], y: w[1], run: true }); };
+          const plant = tc - 0.34 - 0.2 - 0.02 * Math.round(2 * runRnd());
+          pts.slice(1, 6).forEach((p, i) => feet(t0 + (plant - t0) * Math.pow((i + 1) / 5, 0.8), p));
+          feet(tc - 0.34, pts[5]);
+          feet(tc, pts[6]);
+          run.steps = Object.fromEntries(Object.entries({ set: tp, start: t0, plant, jump: tc - 0.34, hit: tc }).map(([m, t]) => [m, Math.round(t * FPS) / FPS]));
+        } else pts.slice(1).forEach((p, i) => { const u = (i + 1) / 6; const w = world(T, p); tracks[k(T, role)].push({ t: t0 + (tc - t0) * Math.pow(u, 0.8), x: w[0], y: w[1], run: true }); });
       }
       jumps.push({ id: k(T, role), t: tc, arm: true });
       // a middle not getting the ball still fakes in system
@@ -275,6 +292,8 @@ function simulate(cfg) {
           team: T, set: ctx.set, scoreA: ctx.a, scoreB: ctx.b, rotA: ctx.rotA, rotB: ctx.rotB, rot, serve: S, from: rally.sideOf(ctx, T),
           num: player.num, pos: player.pos, pass: q, setter: rally.setterRow(rot), setterNo: TEAMS[key].six.S.num, type, shot, result, path: run.map(noisy), land: noisy(land), rally: [rallies.length - 1, hitIx],
         };
+        // Two sets marked frame by frame, and the third left to try.
+        if (run.steps && ctx.set < 3) a.steps = run.steps;
         attacks.push(a);
       }
       const soft = shot === 'tip' ? [0.85, 0.7] : shot === 'roll' ? [0.85, 0.9] : [0.45, 0];
@@ -312,7 +331,7 @@ function simulate(cfg) {
 }
 
 /* ---------- renderer ---------- */
-const [W, H, FPS] = [768, 432, 25];
+const [W, H] = [768, 432];
 // Where a point of the court lands in the picture: [x, y, scale, depth].
 function camera(kind) {
   const cam = kind === 'side' ? { p: [-8.6, 0.5, 9], l: [4.3, 0, 0.5], f: 0.98 } : { p: [4.5, -17.4, 9.4], l: [4.5, -0.7, 0.4], f: 1.5 };
@@ -334,7 +353,8 @@ function courtOf(kind) {
   const all = [...SPOTS[kind].map((x) => [x.id, at(x.at, 0)]), ...NET[kind].map((x) => [x.id, at(x.at, 2.24)])];
   return [{ from: 0, netH: 2.24, marks: Object.fromEntries(all.filter(([, q]) => q[0] > 0 && q[0] < 1 && q[1] < 0.93)) }];
 }
-async function render(cfg, sim, file) {
+// from: this camera was switched on that many seconds into the first film. to: and off again.
+async function render(cfg, sim, file, from = 0, to = Infinity) {
   const { createCanvas, GlobalFonts } = require('@napi-rs/canvas');
   GlobalFonts.registerFromPath(path.join(__dirname, '../fonts/fira-sans-extra-condensed-latin-800-normal.woff2'), 'Fira');
   const cv = createCanvas(W, H);
@@ -426,9 +446,9 @@ async function render(cfg, sim, file) {
     '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p', '-crf', '46', '-b:v', '0', '-g', '125', '-row-mt', '1', '-tile-columns', '1', '-cpu-used', '3', '-deadline', 'good', '-cues_to_front', '1', file], { stdio: ['pipe', 'inherit', 'inherit'] });
   const done = new Promise((ok, no) => ff.on('close', (c) => (c ? no(new Error('ffmpeg ' + c)) : ok())));
   // SAMPLE_SECONDS renders only the start, for checking the picture.
-  const frames = Math.ceil(Math.min(sim.duration, Number(process.env.SAMPLE_SECONDS) || Infinity) * FPS);
+  const frames = Math.ceil((Math.min(sim.duration, to, Number(process.env.SAMPLE_SECONDS) || Infinity) - from) * FPS);
   for (let i = 0; i < frames; i++) {
-    const t = i / FPS;
+    const t = from + i / FPS;
     g.drawImage(bg, 0, 0);
     const on = at(sim.hidden, t, 'hidden');
     const people = ['A', 'B'].flatMap((T) => on[T].map((role) => { const team = TEAMS[cfg[T]]; const lib = role === 'L'; return { id: T + '|' + role, num: team.six[role].num, color: lib ? team.libero : team.color, ink: lib ? '#1b1d20' : '#fff' }; }))
@@ -449,9 +469,12 @@ async function render(cfg, sim, file) {
   await done;
 }
 
+// When the first set ends, for the second camera: it films that set only.
+const setOne = (sim) => sim.bug.find((b) => b.set === 1 && !b.serve && b.wins).t + 6;
+
 (async () => {
   const cfgs = [
-    { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm' },
+    { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm', second: { file: 'ridgeline-copper-valley-sideline.webm', from: 2 }, marked: '11' },
     { id: 'sample-m2', A: 'foothill', B: 'copper', camera: 'side', focus: 'B', bestOf: 3, sets: 2, start: [4, 1], date: '2026-10-24', file: 'foothill-copper-valley.webm' },
   ];
   const ws = 'sample-ws';
@@ -460,7 +483,8 @@ async function render(cfg, sim, file) {
   for (const c of cfgs) {
     const sim = simulate(c);
     const [A, B] = [TEAMS[c.A], TEAMS[c.B]];
-    out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file, court: courtOf(c.camera) }] });
+    out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file, court: courtOf(c.camera) }],
+      ...(c.second ? { angles: [{ id: c.id + '-v2', of: c.id + '-v1', name: c.second.file, src: 'sample/' + c.second.file, label: 'Sideline', pairs: [[30, 30 - c.second.from]] }] } : {}) });
     out.attacks.push(...sim.attacks);
     const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries(Object.values(x.six).map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
     out.rallies[c.id] = { teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
@@ -469,5 +493,10 @@ async function render(cfg, sim, file) {
   }
   if (process.env.SAMPLE_CHECK) return console.log('CHECK' + JSON.stringify(out));
   fs.writeFileSync(path.join(OUT, 'sample-data.js'), '/* Generated by tools/make-sample.cjs. Invented teams, players and results. */\nVB.SAMPLE = ' + JSON.stringify(out) + ';\n');
-  if (!process.argv.includes('--data-only')) await Promise.all(jobs.map(([c, sim]) => render(c, sim, path.join(OUT, c.file))));
+  if (process.argv.includes('--data-only')) return;
+  const films = jobs.flatMap(([c, sim]) => [
+    process.argv.includes('--side-only') || (process.argv.includes('--first-only') && !c.second) ? null : [c, sim, path.join(OUT, c.file)],
+    c.second && [{ ...c, camera: 'side' }, sim, path.join(OUT, c.second.file), c.second.from, setOne(sim)],
+  ].filter(Boolean));
+  await Promise.all(films.map((x) => render(...x)));
 })();

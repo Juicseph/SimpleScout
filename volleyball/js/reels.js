@@ -1,6 +1,8 @@
 /*
  * Highlight reels: clips in an order, each shown as film or in 3D, written out as one video.
  * A clip remembers where it is on film and which touch it is, so film and 3D cover the same seconds.
+ * An item with `card` is a card with words instead of a clip. A film clip with `hold` starts on a still for that many seconds, with
+ * `ring` { x, y, r } around a player: where a coach clicked, as shares of the picture.
  * Everything happens on this computer.
  */
 (function () {
@@ -8,18 +10,23 @@
   const { h, store } = VB;
   const CAMS = [['tv', 'Broadcast'], ['end', 'End line'], ['hit', 'Hitter'], ['blk', 'Block'], ['top', 'From above']];
   const TITLE = 2.5; // seconds
+  const PROFILE = 5;
   const SLOW = 0.5;
+  const RING = 0.13; // a circle's radius, as a share of the picture's height
 
   const all = () => store.kv.reels || [];
   const get = (id) => all().find((r) => r.id === id) || null;
   const write = (list) => store.setKV('reels', list);
   const save = (reel) => write(get(reel.id) ? all().map((r) => (r.id === reel.id ? reel : r)) : [...all(), reel]);
   const remove = (id) => write(all().filter((r) => r.id !== id));
-  const valid = (r) => !!(r && typeof r.id === 'string' && typeof r.name === 'string' && Array.isArray(r.items) && r.items.every((x) => x && typeof x.matchId === 'string' && [x.t, x.start, x.end].every(Number.isFinite)));
+  const valid = (r) => !!(r && typeof r.id === 'string' && typeof r.name === 'string' && Array.isArray(r.items) && r.items.every((x) => x && (x.card ? typeof x.card.title === 'string' && Number.isFinite(x.secs) : typeof x.matchId === 'string' && [x.t, x.start, x.end].every(Number.isFinite))));
 
   const rate = (x) => (x.slow ? SLOW : 1);
-  const secs = (x) => Math.max(0, x.end - x.start) / rate(x);
-  const length = (reel) => (reel.title ? TITLE : 0) + reel.items.reduce((n, x) => n + secs(x), 0);
+  const holdOf = (x) => (x.as === 'film' && x.ring && x.hold) || 0; // no circle yet, no still
+  const wantsRing = (x) => !x.card && x.as === 'film' && !!x.hold;
+  const secs = (x) => (x.card ? x.secs : holdOf(x) + Math.max(0, x.end - x.start) / rate(x));
+  const opening = (reel) => (!reel.title ? 0 : profile(reel) ? PROFILE : TITLE);
+  const length = (reel) => opening(reel) + reel.items.reduce((n, x) => n + secs(x), 0);
 
   function itemOf(r) {
     const c = VB.clipOf(r);
@@ -41,6 +48,51 @@
     await save({ ...reel, items: [...reel.items, ...rows.map(itemOf)] });
     return reel.id;
   }
+
+  /* ---- players ---- */
+  // What a recruiting video says about the player. It lives with the roster, so it is typed once.
+  const BIO = [['height', 'Height', '6′1″'], ['approach', 'Approach touch', '10′2″'], ['block', 'Block touch', '9′8″'], ['year', 'Graduates', '2028'], ['club', 'Team', ''], ['contact', 'Contact', '']];
+  function profile(reel) {
+    if (reel.kind !== 'recruit' || !reel.who) return null;
+    const team = store.data.teams.get(reel.who.teamId);
+    const p = team && team.roster.find((x) => x.num === reel.who.num);
+    const bio = (p && p.bio) || {};
+    const pos = p && VB.byId(VB.POSITIONS, p.pos);
+    return { name: bio.name || (p && p.name) || `#${reel.who.num}`, num: reel.who.num, pos: bio.position || (pos ? VB.reels.ROLE[pos.id] : ''), team: bio.club || (team ? team.name : ''), colors: VB.tone.team(team && team.colors), lines: BIO.slice(0, 4).filter(([k]) => bio[k]).map(([k, label]) => [label, bio[k]]), contact: bio.contact || '' };
+  }
+  const card = (title, sub, s = 2) => ({ id: store.uid(), card: { title, sub: sub || '' }, secs: s });
+  /*
+   * A reel for one player from `VB.spotlight.pick`: best plays, mistakes, one thing to work on, with a card before each part.
+   * Resolves to null when there is nothing to show.
+   */
+  async function forPlayer({ team, num, picks, line, wsId, film }) {
+    const items = [];
+    // It is all one player, so the caption says what they did.
+    const said = (r) => { const x = itemOf(r); const [how, ...rest] = x.sub.split(', '); const more = rest.join(', '); return { ...x, text: how, sub: more[0].toUpperCase() + more.slice(1) }; };
+    const part = (title, sub, rows) => { if (rows.length) items.push(card(title, sub), ...rows.map(said)); };
+    part('Best plays', '', picks.best);
+    part('Errors', '', picks.errors);
+    if (picks.work) part(`Work on: ${picks.work.label.toLowerCase()}`, picks.work.say, picks.work.rows);
+    if (!items.length) return null;
+    const p = team.roster.find((x) => x.num === num);
+    const reel = { id: store.uid(), wsId, kind: 'player', who: { teamId: team.id, num }, film, name: `#${num}${p && p.name ? ' ' + p.name : ''}`, line, title: true, items };
+    await save(reel);
+    return reel.id;
+  }
+  /* A recruiting video: the opening card, then the best plays, each from a still with room for a circle. */
+  async function recruit({ team, num, rows, wsId }) {
+    const items = rows.map((r) => {
+      const x = itemOf(r);
+      const how = r.touch ? { S: 'Ace', B: 'Block', D: 'Dig', R: 'Pass' }[r.kind] : 'Kill';
+      const them = store.data.teams.get(r.m.teamA === team.id ? r.m.teamB : r.m.teamA);
+      return { ...x, as: 'film', hold: 1.5, ring: null, text: how, sub: them ? `Against ${them.name}` : '' };
+    });
+    const p = team.roster.find((x) => x.num === num);
+    const reel = { id: store.uid(), wsId, kind: 'recruit', who: { teamId: team.id, num }, name: `${p && p.name ? p.name : '#' + num}, recruiting`, title: true, items };
+    await save(reel);
+    return reel.id;
+  }
+  const uncircled = (reel) => reel.items.filter((x) => wantsRing(x) && !x.ring);
 
   /*
    * Where the pictures come from: one film player and one 3D viewer, whichever match is needed. The preview and
@@ -99,7 +151,7 @@
   async function missing(reel) {
     const need = new Map();
     for (const x of reel.items) {
-      if (x.as !== 'film' || need.has(x.videoId)) continue;
+      if (x.card || x.as !== 'film' || need.has(x.videoId)) continue;
       const match = store.data.matches.get(x.matchId);
       const video = match && match.videos.find((v) => v.id === x.videoId);
       if (!video) continue;
@@ -139,6 +191,56 @@
     if (x.sub) g.fillText(x.sub, pad + 30 * k, y + high - 22 * k);
     g.restore();
   }
+  // Where a film of vw by vh sits in a picture of w by hh.
+  function place(vw, vh, w, hh) { const s = Math.min(w / vw, hh / vh); return { x: (w - vw * s) / 2, y: (hh - vh * s) / 2, w: vw * s, h: vh * s }; }
+  /* The circle on a still: everything else goes a little darker. at: where the film sits in the picture. */
+  function spotlight(g, w, hh, ring, at) {
+    const [x, y, r] = [at.x + ring.x * at.w, at.y + ring.y * at.h, (ring.r || RING) * at.h];
+    g.save();
+    g.beginPath(); g.rect(0, 0, w, hh); g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(10,9,8,.45)'; g.fill('evenodd');
+    g.beginPath(); g.arc(x, y, r, 0, 7);
+    g.lineWidth = 11 * (hh / 1080); g.strokeStyle = 'rgba(14,13,12,.7)'; g.stroke();
+    g.lineWidth = 6 * (hh / 1080); g.strokeStyle = '#ff6a33'; g.stroke();
+    g.restore();
+  }
+  function profileCard(g, w, hh, p) {
+    const k = hh / 1080;
+    const { band, ink, stripe } = p.colors;
+    g.save();
+    g.fillStyle = '#131211'; g.fillRect(0, 0, w, hh);
+    g.fillStyle = band; g.fillRect(0, 0, w * 0.32, hh);
+    g.fillStyle = stripe; g.fillRect(w * 0.32, 0, 10 * k, hh);
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    g.fillStyle = ink;
+    g.font = HEAD(430 * k);
+    g.fillText(p.num, w * 0.16, hh * 0.49);
+    g.textAlign = 'left';
+    const x = w * 0.32 + 90 * k;
+    const wide = w - x - 80 * k;
+    let y = p.lines.length ? hh * 0.22 : hh * 0.4;
+    g.fillStyle = '#fff';
+    fit(g, p.name, HEAD, 132 * k, wide);
+    g.fillText(p.name, x, y);
+    y += 104 * k;
+    g.fillStyle = '#d8d3ca';
+    const under = [p.pos, p.team].filter(Boolean).join(', ');
+    fit(g, under, BODY, 42 * k, wide);
+    g.fillText(under, x, y);
+    y += 106 * k;
+    p.lines.forEach(([label, value], i) => {
+      const left = x + (i % 2) * (wide / 2);
+      const top = y + Math.floor(i / 2) * 158 * k;
+      g.fillStyle = '#a69f98'; fit(g, label, BODY, 32 * k, wide / 2 - 30 * k); g.fillText(label, left, top);
+      g.fillStyle = '#fff'; fit(g, value, HEAD, 82 * k, wide / 2 - 30 * k); g.fillText(value, left, top + 66 * k);
+    });
+    if (p.contact) { g.fillStyle = '#fff'; fit(g, p.contact, BODY, 38 * k, wide); g.fillText(p.contact, x, hh * 0.9); }
+    g.restore();
+  }
+  // A card between clips, or the one a reel opens with.
+  const wordCard = (g, w, hh, x) => titleCard(g, w, hh, { name: x.card.title, line: x.card.sub });
+  const opener = (g, w, hh, reel) => { const p = profile(reel); if (p) profileCard(g, w, hh, p); else titleCard(g, w, hh, reel); };
   function titleCard(g, w, hh, reel) {
     const k = hh / 1080;
     const [name, line] = [reel.name, reel.line || ''];
@@ -163,24 +265,29 @@
    * frame, so it is smooth however slow the computer. on(share done, item) returns false to stop.
    */
   async function make(reel, { canvas, src, on }) {
-    const items = reel.items.filter((x) => store.data.matches.has(x.matchId) && secs(x) > 0);
+    const items = reel.items.filter((x) => (x.card || store.data.matches.has(x.matchId)) && secs(x) > 0);
     for (const [w, hh] of VB.reels.SIZES) { [canvas.width, canvas.height] = [w, hh]; if (await VB.recorder.can(w, hh)) break; }
     const [w, hh] = [canvas.width, canvas.height];
     const g = canvas.getContext('2d', { alpha: false });
     await Promise.all([document.fonts.load(HEAD(40), 'A'), document.fonts.load(BODY(20), 'A')]);
-    const total = (reel.title ? TITLE : 0) + items.reduce((n, x) => n + secs(x), 0);
+    const total = opening(reel) + items.reduce((n, x) => n + secs(x), 0);
     const rec = await VB.recorder.open(canvas);
     let at = 0;
     const say = (t, x) => { if (on(Math.min(1, t / total), x) === false) throw stopped; };
     const stopped = new Error('stopped');
     try {
-      if (reel.title) {
-        titleCard(g, w, hh, reel);
-        for (let i = 0; i < TITLE * rec.FPS; i++) { rec.add(i / rec.FPS); await rec.room(); }
-        at = TITLE;
-      }
+      const still = async (s) => { for (let i = 0; i < s * rec.FPS; i++) { rec.add(at + i / rec.FPS); await rec.room(); } at += s; };
+      if (reel.title) { opener(g, w, hh, reel); await still(opening(reel)); }
       for (const x of items) {
         say(at, x);
+        if (x.card) { wordCard(g, w, hh, x); await still(x.secs); continue; }
+        if (holdOf(x)) {
+          await toStart(x);
+          picture();
+          spotlight(g, w, hh, x.ring, place(src.video.videoWidth, src.video.videoHeight, w, hh));
+          caption(g, w, hh, x);
+          await still(holdOf(x));
+        }
         at += x.as === '3d' && x.rally ? await from3d(x) : await fromFilm(x);
       }
       return await rec.done();
@@ -193,24 +300,27 @@
       src.video.playbackRate = 1;
     }
 
-    async function fromFilm(x) {
-      const v = src.video;
+    async function toStart(x) {
       if (!(await src.film(x))) throw new Error('The film for one of the clips is not open.');
       src.show('film');
-      v.pause();
-      v.playbackRate = rate(x);
+      src.video.pause();
+      src.video.playbackRate = rate(x);
       await src.seek(x.start);
-      const paint = () => {
-        const s = Math.min(w / v.videoWidth, hh / v.videoHeight);
-        const [dw, dh] = [v.videoWidth * s, v.videoHeight * s];
-        g.fillStyle = '#000';
-        g.fillRect(0, 0, w, hh);
-        g.drawImage(v, (w - dw) / 2, (hh - dh) / 2, dw, dh);
-        caption(g, w, hh, x);
-      };
+    }
+    function picture() {
+      const v = src.video;
+      const p = place(v.videoWidth, v.videoHeight, w, hh);
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, w, hh);
+      g.drawImage(v, p.x, p.y, p.w, p.h);
+    }
+    async function fromFilm(x) {
+      const v = src.video;
+      await toStart(x);
+      const paint = () => { picture(); caption(g, w, hh, x); };
       paint();
       rec.add(at);
-      const long = secs(x);
+      const long = secs(x) - holdOf(x);
       await new Promise((ok, no) => {
         let over = false;
         let id = 0;
@@ -265,5 +375,5 @@
 
   // The first one this browser can write. Tests put a small one here.
   const SIZES = [[1920, 1080], [1280, 720]];
-  VB.reels = { SIZES, CAMS, TITLE, all, get, save, remove, valid, itemOf, add, rate, secs, length, sources, missing, caption, titleCard, make };
+  VB.reels = { SIZES, CAMS, BIO, RING, all, get, save, remove, valid, itemOf, add, card, forPlayer, recruit, uncircled, wantsRing, profile, rate, secs, holdOf, opening, length, sources, missing, caption, spotlight, place, opener, wordCard, make };
 })();

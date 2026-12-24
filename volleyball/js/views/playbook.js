@@ -235,4 +235,9 @@
     side();
     return () => pic.off();
   }
+
+  // The planner for serve receive picks teams and line-ups the same way.
+  // The other team they met most in the film.
+  const met = (us, list) => { const n = (t) => store.matchesOf(VB.app.ws().id).filter((m) => [m.teamA, m.teamB].includes(us.id) && [m.teamA, m.teamB].includes(t.id)).length; return list.filter((t) => t !== us).sort((a, b) => n(b) - n(a))[0] || null; };
+  VB.views.plan = { teams, home, met, facts, askSix, STAND_IN };
 })();

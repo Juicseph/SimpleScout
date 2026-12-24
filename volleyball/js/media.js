@@ -67,16 +67,26 @@
   async function file(video) { if (!files.has(video.id)) await source(video); return files.get(video.id) || null; }
 
   // Must run inside a click. Reopens every video of the match it can.
-  async function reopen(match, video) {
+  async function allowed(video) {
     const handle = await VB.store.getHandle(video.id).catch(() => null);
-    if (handle) {
-      try {
-        if ((await handle.requestPermission({ mode: 'read' })) === 'granted') {
-          await attach(video.id, { file: await handle.getFile() });
-          return true;
-        }
-      } catch (e) { /* fall through to picking it by hand */ }
-    }
+    if (!handle) return false;
+    try {
+      if ((await handle.requestPermission({ mode: 'read' })) !== 'granted') return false;
+      await attach(video.id, { file: await handle.getFile() });
+      return true;
+    } catch (e) { return false; } // pick it by hand
+  }
+  // One film on its own, like a second angle. The caller saves the new name.
+  async function again(video) {
+    if (await allowed(video)) return true;
+    const [g] = await pick(false);
+    if (!g) return false;
+    await attach(video.id, g);
+    video.name = g.file.name;
+    return true;
+  }
+  async function reopen(match, video) {
+    if (await allowed(video)) return true;
     const got = await pick(match.videos.length > 1);
     if (!got.length) return false;
     let hit = false;
@@ -93,5 +103,5 @@
     return hit;
   }
 
-  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, file, reopen, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
+  VB.media = { pick, fromDrop, allFromDrop, isVideo, attach, toVideo, source, file, reopen, again, picked: (v) => live.has(v.id), isLive: (v) => !!v.src || live.has(v.id) };
 })();

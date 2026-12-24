@@ -14,18 +14,19 @@
   const second = (r) => `${r.m.id}|${r.a.videoId}|${Math.round(r.a.t)}`;
 
   /* Takes the highest scores first, each time marking down plays like the ones already taken. In match order at the end. */
-  function spread(list, n) {
+  const spread = (list, n) => choose(list, n).map((x) => x.r).sort(S.order);
+  function choose(list, n, same = (x) => x.like, less = 0.55) {
     const left = list.slice();
     const out = [];
     const seen = new Map();
     while (left.length && out.length < n) {
-      left.sort((a, b) => b.score - 0.55 * (seen.get(b.like) || 0) - (a.score - 0.55 * (seen.get(a.like) || 0)));
+      left.sort((a, b) => b.score - less * (seen.get(same(b)) || 0) - (a.score - less * (seen.get(same(a)) || 0)));
       const x = left.shift();
       if (out.some((y) => second(y.r) === second(x.r))) continue;
       out.push(x);
-      seen.set(x.like, (seen.get(x.like) || 0) + 1);
+      seen.set(same(x), (seen.get(same(x)) || 0) + 1);
     }
-    return out.map((x) => x.r).sort(S.order);
+    return out;
   }
 
   /*
@@ -33,6 +34,20 @@
    * Returns { best, errors, work } where work is { label, say, rows } or null.
    */
   function pick(num, from, packOf, { best = 6, errors = 3, work = 3 } = {}) {
+    const { good, bad } = rated(num, from, packOf);
+    const w = weakest(num, from);
+    return { best: spread(good, best), errors: spread(bad, errors), work: w && { ...w, rows: spread(w.rows.map((r) => ({ r, like: 'x', score: 1 + tense(r) * 0.4 })), work) } };
+  }
+  /*
+   * For a recruiting video: only good plays, a mix of skills with none taking over, the player's main skill first and the best play
+   * of each skill at its front.
+   */
+  function showcase(num, from, packOf, n = 16) {
+    const got = choose(rated(num, from, packOf).good, n, (x) => x.skill, 0.12);
+    const by = VB.stats.mix(got, (x) => x.skill);
+    return by.flatMap((g) => g.rows.sort((a, b) => b.score - a.score).map((x) => x.r));
+  }
+  function rated(num, from, packOf) {
     const mine = Object.fromEntries(Object.entries(from).map(([k, rs]) => [k, rs.filter((r) => r.num === num)]));
     const good = [];
     const bad = [];
@@ -40,24 +55,23 @@
       const hits = hitsIn(r, packOf);
       const hit = r.a.rally ? hits[r.a.rally[1]] : null;
       const like = `${r.type}|${r.shotGroup}`;
-      if (r.result === 'kill') good.push({ r, like, score: 2 + (hit && hit.blockers >= 2 ? 0.5 : 0) + (r.pass != null && r.pass < 2 ? 0.5 : 0) + tense(r) * 0.8 + (hits.length > 10 ? 0.5 : 0) });
+      if (r.result === 'kill') good.push({ r, skill: 'A', like, score: 2 + (hit && hit.blockers >= 2 ? 0.5 : 0) + (r.pass != null && r.pass < 2 ? 0.5 : 0) + tense(r) * 0.8 + (hits.length > 10 ? 0.5 : 0) });
       if (r.result === 'error' || r.result === 'blocked') bad.push({ r, like: r.result + like, score: 1 + tense(r) * 0.6 });
     }
     for (const r of mine.serves) {
-      if (r.ace) good.push({ r, like: 'ace', score: 2.2 + tense(r) * 0.8 });
+      if (r.ace) good.push({ r, skill: 'S', like: 'ace', score: 2.2 + tense(r) * 0.8 });
       if (r.err) bad.push({ r, like: 'serve', score: 0.7 + tense(r) * 0.8 });
     }
-    for (const r of mine.blocks) if (r.fate === 'stuff') good.push({ r, like: 'stuff', score: 2.4 + tense(r) * 0.8 });
+    for (const r of mine.blocks) if (r.fate === 'stuff') good.push({ r, skill: 'B', like: 'stuff', score: 2.4 + tense(r) * 0.8 });
     for (const r of mine.digs.filter((d) => !d.cover)) {
-      if (r.good && r.won) good.push({ r, like: 'dig', score: 1.3 + (r.grade === '#' ? 0.4 : 0) + tense(r) * 0.5 });
+      if (r.good && r.won) good.push({ r, skill: 'D', like: 'dig', score: 1.3 + (r.grade === '#' ? 0.4 : 0) + tense(r) * 0.5 });
       if (!r.up) bad.push({ r, like: 'dig', score: 0.5 + tense(r) * 0.3 });
     }
     for (const r of mine.passes) {
-      if (r.pass === 3 && r.won) good.push({ r, like: 'pass', score: 1 + tense(r) * 0.4 });
+      if (r.pass === 3 && r.won) good.push({ r, skill: 'R', like: 'pass', score: 1 + tense(r) * 0.4 });
       if (r.ace) bad.push({ r, like: 'aced', score: 0.9 + tense(r) * 0.6 });
     }
-    const w = weakest(num, from);
-    return { best: spread(good, best), errors: spread(bad, errors), work: w && { ...w, rows: spread(w.rows.map((r) => ({ r, like: 'x', score: 1 + tense(r) * 0.4 })), work) } };
+    return { good, bad };
   }
 
   const miss = (r) => r.result === 'error' || r.result === 'blocked';
@@ -89,5 +103,5 @@
     return top;
   }
 
-  VB.spotlight = { pick, weakest, spread };
+  VB.spotlight = { pick, showcase, weakest, spread };
 })(typeof window !== 'undefined' ? window : globalThis);

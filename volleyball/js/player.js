@@ -42,7 +42,7 @@
       btn('fwd1', 'Forward one frame (.)', () => step(1)),
       btn('next', 'Next clip', () => opts.onnext()),
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
-      h('span', { class: 'floor-slot' }),
+      h('span', { class: 'angle-slot' }), h('span', { class: 'floor-slot' }),
       btn('pen', 'Draw on the film', () => drawHere()),
       btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || (screens.children.length > 1 ? el : stage)).requestFullscreen())));
 
@@ -63,7 +63,7 @@
     let held = null; // the drawing on screen
     let wait = 0;
     let was = 0; // time at the last look, to notice passing a drawing
-    const drawings = () => (current && !opts.bare ? (current.match.ink || []).filter((n) => n.v === current.video.id) : []);
+    const drawings = () => (current && !opts.bare && !(api.angle && api.angle.view === 'second') ? (current.match.ink || []).filter((n) => n.v === current.video.id) : []);
     const nearest = (t) => drawings().find((n) => Math.abs(n.t - t) < FRAME * 1.6) || null;
     function hold(n, go) {
       clearTimeout(wait);
@@ -75,6 +75,7 @@
     async function drawHere() {
       if (ink.busy) return ink.finish(true);
       if (!loaded || !cover.hidden) return ui.toast('Open the film first, then draw on it.');
+      if (api.angle) api.angle.home(); // drawings belong to the first film
       video.pause();
       const { match, video: v } = current;
       const old = held || nearest(video.currentTime);
@@ -220,11 +221,13 @@
       get ready() { return !!loaded; },
       get at() { return current; },
       showCover,
-      destroy() { if (api.floor) api.floor.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
+      destroy() { if (api.floor) api.floor.destroy(); if (api.angle) api.angle.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
     };
     // Court lines, landing spots, set speed and the arc, drawn over the picture.
     api.floor = VB.floor(api, opts.floor);
     bar.querySelector('.floor-slot').replaceWith(api.floor.button);
+    if (!opts.bare) api.angle = VB.angle(api, { offer: !!opts.angles, before: () => opts.onangle && opts.onangle(), changed: opts.onview });
+    bar.querySelector('.angle-slot').replaceWith(...(api.angle ? [api.angle.button] : []));
     return api;
   }
 
@@ -256,6 +259,8 @@
       scope: 'clip', onprev: () => go(i - 1), onnext: () => go(i + 1),
       modes: [{ value: 'next', label: 'Play through' }, { value: 'loop', label: 'Loop clip' }, { value: 'stop', label: 'Stop after clip' }],
       onink: () => paintInk(),
+      onangle: () => two.on && goTwo.click(),
+      onview: (v) => root.classList.toggle('wide', v === 'both'), // two pictures need the room
       floor: { spots: () => { const a = rows[i]; return a.touch ? [] : rows.filter((r) => !r.touch && r.m === a.m); }, from: () => rows[i].a.from, now: () => rows[i].a.id },
       instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
     });
@@ -280,7 +285,7 @@
     }
     const goLike = h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.views.findLike(r); } }, 'Find more like this');
     const two = VB.beside(player);
-    const goTwo = h('button', { type: 'button', class: 'btn dark', 'aria-pressed': 'false', onclick: (e) => { const on = two.toggle(); goTwo.setAttribute('aria-pressed', on); goTwo.textContent = on ? 'Film only' : 'Film and 3D'; root.classList.toggle('wide', on); if (e.detail) goTwo.blur(); } }, 'Film and 3D');
+    const goTwo = h('button', { type: 'button', class: 'btn dark', 'aria-pressed': 'false', onclick: (e) => { player.angle.show('first'); const on = two.toggle(); goTwo.setAttribute('aria-pressed', on); goTwo.textContent = on ? 'Film only' : 'Film and 3D'; root.classList.toggle('wide', on); if (e.detail) goTwo.blur(); } }, 'Film and 3D');
 
     function show() {
       const r = rows[i];
@@ -345,7 +350,7 @@
       if (/^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
-      const k = { ' ': () => player.toggle(), ArrowLeft: () => player.skip(-1), ArrowRight: () => player.skip(1), ArrowUp: () => go(i - 1), ArrowDown: () => go(i + 1), ',': () => player.step(-1), '.': () => player.step(1), '[': () => player.nudgeSpeed(-1), ']': () => player.nudgeSpeed(1), d: () => player.draw() }[e.key];
+      const k = { ' ': () => player.toggle(), ArrowLeft: () => player.skip(-1), ArrowRight: () => player.skip(1), ArrowUp: () => go(i - 1), ArrowDown: () => go(i + 1), ',': () => player.step(-1), '.': () => player.step(1), '[': () => player.nudgeSpeed(-1), ']': () => player.nudgeSpeed(1), d: () => player.draw(), v: () => player.angle.next() }[e.key];
       if (k) { e.preventDefault(); k(); }
     }
     document.addEventListener('keydown', onKey);

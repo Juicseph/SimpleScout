@@ -12,7 +12,6 @@
   const ours = (r) => r.R.hits.filter((h) => h.team === r.team);
   const theirs = (r) => r.R.hits.filter((h) => h.team !== r.team);
   const passIn = (r) => { const h = r.R.hits.find((x, i) => i < 3 && x.skill === 'R'); return h ? { h, p: T().PASS[h.grade] } : null; };
-  const lane = (type, types) => (types.find((t) => t.id === type) || {}).lane || null;
 
   /* What each kind of term asks of a rally. ctx: { swings: attack rows by rally id, types }. */
   const TESTS = {

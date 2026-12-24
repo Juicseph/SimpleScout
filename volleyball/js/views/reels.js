@@ -25,8 +25,9 @@
         h('div', { class: 'row' }, b('Choose video', async () => { if (await VB.media.reopen(match, video)) { need.shift(); ask(); } }, 'btn primary'), b('Cancel', shut)));
     };
     async function start() {
-      const film = reel.items.some((x) => x.as === 'film');
-      body.replaceChildren(canvas, h('div', { class: 'bar' }, bar), line, film ? h('p', { class: 'muted' }, 'Film plays through once while it is copied, so keep this tab in front. The video has no sound.') : h('p', { class: 'muted' }, 'The video has no sound.'), h('div', { class: 'row' }, b('Stop', shut)));
+      const film = reel.items.some((x) => !x.card && x.as === 'film');
+      const bare = R.uncircled(reel).length;
+      body.replaceChildren(canvas, h('div', { class: 'bar' }, bar), line, film ? h('p', { class: 'muted' }, 'Film plays through once while it is copied, so keep this tab in front. The video has no sound.', bare ? ` ${ui.count(bare, 'clip')} without a circle yet ${bare > 1 ? 'play' : 'plays'} without the still.` : '') : h('p', { class: 'muted' }, 'The video has no sound.'), h('div', { class: 'row' }, b('Stop', shut)));
       const from = performance.now();
       starting();
       try {
@@ -34,7 +35,7 @@
           if (quit) return false;
           bar.style.width = k * 100 + '%';
           const left = ((performance.now() - from) / k) * (1 - k);
-          line.textContent = `Clip ${reel.items.findIndex((y) => y.id === x.id) + 1} of ${reel.items.length}, ${Math.round(k * 100)}%${performance.now() - from > 4000 ? `, about ${long(Math.max(5, Math.ceil(left / 5000) * 5))} left` : ''}`;
+          line.textContent = `Part ${reel.items.findIndex((y) => y.id === x.id) + 1} of ${reel.items.length}, ${Math.round(k * 100)}%${performance.now() - from > 4000 ? `, about ${long(Math.max(5, Math.ceil(left / 5000) * 5))} left` : ''}`;
           return true;
         } });
         if (!got || quit) return;
@@ -61,11 +62,11 @@
     const make = h('button', { type: 'button', class: 'btn primary', onclick: () => record() }, 'Save video');
     root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Reels'), h('span', { class: 'grow' }),
       mine.length > 1 ? ui.select(mine.map((r) => ({ value: r.id, label: r.name })), reel.id, (v) => VB.app.go('#/reels/' + v), { 'aria-label': 'Reel' }) : null,
-      h('button', { type: 'button', class: 'btn', onclick: fresh }, 'New reel'), reel && reel.items.length ? make : null));
+      h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => ui.menu(e.currentTarget, [{ label: 'A reel for every player', run: () => VB.views.playerReels() }, { label: 'Recruiting video', run: () => VB.views.recruiting() }, { label: 'Empty reel', run: fresh }]) }, 'New reel', ui.icon('down', 14)), reel && reel.items.length ? make : null));
     if (!reel || !reel.items.length) {
       root.append(h('div', { class: 'blank-state' }, h('h2', {}, reel ? `${reel.name} is empty` : 'No reels yet'),
         h('p', {}, 'Click any stat to open its clips, then press Add to reel. Clips from different matches can go in the same reel, and any clip from a .dvw match can be shown in 3D.'),
-        h('div', { class: 'row' }, h('a', { class: 'btn primary', href: '#/attackers' }, 'Pick clips from a hitter'), reel ? h('button', { type: 'button', class: 'btn', onclick: () => drop() }, 'Delete this reel') : null)));
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: () => VB.views.playerReels() }, 'Make a reel for every player'), h('a', { class: 'btn', href: '#/attackers' }, 'Pick clips from a hitter'), reel ? h('button', { type: 'button', class: 'btn', onclick: () => drop() }, 'Delete this reel') : null)));
       return null;
     }
     reel = { ...reel, items: reel.items.map((x) => ({ ...x })) };
@@ -86,12 +87,20 @@
     let raf = 0;
     let told = 0;
     const cur = () => reel.items[i];
-    const len = () => (i < 0 ? R.TITLE : R.secs(cur()));
+    const len = () => (i < 0 ? R.opening(reel) : R.secs(cur()));
+    const filmed = () => i >= 0 && !!cur() && !cur().card && cur().as === 'film';
+    const still = () => (filmed() ? R.holdOf(cur()) : 0); // seconds of the still before the film runs
 
     function paintOver() {
       const g = over.getContext('2d');
       g.clearRect(0, 0, 1280, 720);
-      if (i < 0) R.titleCard(g, 1280, 720, reel); else if (cur()) R.caption(g, 1280, 720, cur());
+      const x = cur();
+      if (i < 0) return R.opener(g, 1280, 720, reel);
+      if (!x) return;
+      if (x.card) return R.wordCard(g, 1280, 720, x);
+      const v = src.video;
+      if (x.ring && filmed() && v.videoWidth && d < Math.max(still(), 0.01)) R.spotlight(g, 1280, 720, x.ring, R.place(v.videoWidth, v.videoHeight, 1280, 720));
+      R.caption(g, 1280, 720, x);
     }
     const tell3d = () => { const x = cur(); src.tell({ sync: { index: x.rally[0], hi: x.rally[1], at: x.start - x.t + d * R.rate(x), playing: playing && ready, rate: R.rate(x), cam: x.cam, wall: performance.timeOrigin + performance.now() } }); };
     async function at(n, from = 0, go = playing) {
@@ -107,6 +116,7 @@
       if (i < 0) { ready = true; src.show('none'); return run(); }
       const x = cur();
       if (!x) return;
+      if (x.card) { ready = true; src.show('none'); return run(); }
       const match = store.data.matches.get(x.matchId);
       if (!match) return refuse('The match for this clip is gone.', 'Take the clip out of the reel, or bring the match back from a backup.');
       if (x.as === '3d') {
@@ -123,8 +133,9 @@
         if (!ok) return refuse('Open the film for this clip', `${match.title}. The app needs to be shown ${video ? video.name : 'the video'} again.`, video && { match, video });
         src.show('film');
         src.video.playbackRate = R.rate(x);
-        await src.seek(x.start + d * R.rate(x));
+        await src.seek(x.start + Math.max(0, d - still()) * R.rate(x));
         if (me !== turn) return;
+        paintOver();
       }
       ready = true;
       run();
@@ -137,19 +148,23 @@
       paint();
     }
     function run() {
-      if (i >= 0 && cur().as === 'film') { if (playing) src.video.play().catch(() => { playing = false; paint(); }); else src.video.pause(); }
-      if (i >= 0 && cur().as === '3d') tell3d();
+      const roll = () => src.video.play().catch(() => { playing = false; paint(); });
+      const threeD = i >= 0 && !cur().card && cur().as === '3d';
+      if (filmed()) { if (playing && d >= still()) roll(); else src.video.pause(); }
+      if (threeD) tell3d();
       paint();
       let was = performance.now();
       cancelAnimationFrame(raf);
       const tick = (ms) => {
         if (!playing || !ready || !root.isConnected) return;
         const x = cur();
-        if (i >= 0 && x.as === 'film') d = Math.max(0, (src.video.currentTime - x.start) / R.rate(x));
-        else d += Math.min(0.5, Math.max(0, ms - was) / 1000);
+        const step = Math.min(0.5, Math.max(0, ms - was) / 1000);
+        if (!filmed()) d += step;
+        else if (d >= still()) d = still() + Math.max(0, (src.video.currentTime - x.start) / R.rate(x));
+        else { d += step; if (d >= still()) { d = still(); paintOver(); roll(); } }
         was = ms;
-        if (i >= 0 && x.as === '3d' && ms - told > 100) { told = ms; tell3d(); }
-        if (d >= len() || (i >= 0 && x.as === 'film' && src.video.ended)) {
+        if (threeD && ms - told > 100) { told = ms; tell3d(); }
+        if (d >= len() || (filmed() && src.video.ended)) {
           if (i + 1 < reel.items.length) return void at(i + 1, 0, true);
           d = len();
           return stop();
@@ -159,30 +174,31 @@
       };
       raf = requestAnimationFrame(tick);
     }
-    function stop() { playing = false; src.video.pause(); if (ready && i >= 0 && cur() && cur().as === '3d') tell3d(); paint(); }
+    function stop() { playing = false; src.video.pause(); if (ready && i >= 0 && cur() && !cur().card && cur().as === '3d') tell3d(); paint(); }
     function toggle() {
       if (playing) return stop();
       playing = true;
       if (i === reel.items.length - 1 && d >= len() - 0.05) return void at(reel.title ? -1 : 0, 0, true);
       if (ready) run(); else at(i, d, true);
     }
-    const before = (n) => (reel.title ? R.TITLE : 0) + reel.items.slice(0, Math.max(0, n)).reduce((s, x) => s + R.secs(x), 0);
+    const before = (n) => R.opening(reel) + reel.items.slice(0, Math.max(0, n)).reduce((s, x) => s + R.secs(x), 0);
     function paint() {
       playBtn.replaceChildren(ui.icon(playing ? 'pause' : 'play'));
       time.textContent = `${ui.clock((i < 0 ? 0 : before(i)) + d)} / ${ui.clock(R.length(reel))}`;
       [...track.children].forEach((b) => { const n = +b.dataset.n; b.classList.toggle('on', n === i); b.style.setProperty('--p', (n < i ? 100 : n > i ? 0 : Math.min(100, (100 * d) / len())) + '%'); });
     }
     function paintTrack() {
-      const bits = [...(reel.title ? [[-1, R.TITLE, 'Title']] : []), ...reel.items.map((x, n) => [n, R.secs(x), x.text || `Clip ${n + 1}`])];
+      const bits = [...(reel.title ? [[-1, R.opening(reel), 'Title']] : []), ...reel.items.map((x, n) => [n, R.secs(x), x.card ? x.card.title : x.text || `Clip ${n + 1}`])];
       track.replaceChildren(...bits.map(([n, s, label]) => h('button', { type: 'button', 'data-n': n, 'aria-label': `${label}, ${long(s)}`, title: label, style: { flexGrow: Math.max(0.6, s) }, onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); at(n, e.detail ? ((e.clientX - b.left) / b.width) * s : 0); } })));
     }
 
     /* ---- the clips ---- */
+    const titleOf = (x) => (x.card ? x.card.title : x.text) || 'No caption';
     const rows = h('ol', { class: 'reel-list' });
     const edit = h('section', { class: 'reel-edit', 'aria-label': 'This clip' });
     const keep = () => R.save(reel);
     const changed = (again = true) => { keep(); paintTrack(); paintRows(); paintOver(); note.textContent = said(); if (again) at(i, Math.min(d, len()), false); else paint(); };
-    const said = () => `${reel.items.length} clip${reel.items.length > 1 ? 's' : ''}, ${long(R.length(reel))}`;
+    const said = () => `${ui.count(reel.items.filter((x) => !x.card).length, 'clip')}, ${long(R.length(reel))}`;
     const note = h('span', { class: 'muted' }, said());
     function move(from, to) {
       if (to < 0 || to >= reel.items.length || from === to) return;
@@ -207,9 +223,10 @@
     function paintRows() {
       rows.replaceChildren(...reel.items.map((x, n) => {
         const m = store.data.matches.get(x.matchId);
+        const under = x.card ? `Card · ${long(x.secs)}` : `${R.wantsRing(x) && !x.ring ? 'Needs a circle · ' : ''}${long(R.secs(x))}${x.slow ? ', half speed' : ''} · ${m ? m.title : 'Match is gone'}`;
         const ib = (name, label, fn, off) => h('button', { type: 'button', class: 'btn quiet icon-only', 'aria-label': `${label} clip ${n + 1}`, title: label, disabled: off, onclick: fn }, name);
-        const li = h('li', { class: n === i ? 'on' : '', draggable: 'true' }, h('button', { type: 'button', class: 'reel-go', 'aria-current': n === i ? 'true' : null, onclick: () => at(n, 0, true) },
-          h('span', { class: 'reel-n' }, String(n + 1)), h('span', {}, h('b', {}, x.text || 'No caption'), h('small', {}, `${m ? m.title : 'Match is gone'} · ${long(R.secs(x))}${x.slow ? ' · half speed' : ''}`)), x.as === '3d' ? h('span', { class: 'tag3d' }, '3D') : null),
+        const li = h('li', { class: (n === i ? 'on' : '') + (x.card ? ' card' : ''), draggable: 'true' }, h('button', { type: 'button', class: 'reel-go', 'aria-current': n === i ? 'true' : null, onclick: () => at(n, 0, true) },
+          h('span', { class: 'reel-n' }, String(n + 1)), h('span', {}, h('b', {}, titleOf(x)), h('small', {}, under)), x.as === '3d' ? h('span', { class: 'tag3d' }, '3D') : null),
         ib('↑', 'Move up', () => move(n, n - 1), n === 0), ib('↓', 'Move down', () => move(n, n + 1), n === reel.items.length - 1), ib(ui.icon('x', 14), 'Take out', () => takeOut(n)));
         li.addEventListener('dragstart', (e) => { held = n; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(n)); });
         li.addEventListener('dragover', (e) => { if (held != null) { e.preventDefault(); li.classList.add('over'); } });
@@ -220,11 +237,17 @@
       }));
       paintEdit();
     }
-    const text = (label, value, set, hint) => h('label', { class: 'form-row' }, h('span', {}, label), h('input', { type: 'text', value: value || '', maxlength: 90, placeholder: hint || null, oninput: (e) => { set(e.target.value); paintOver(); }, onchange: () => { keep(); paintTrack(); paint(); const b = rows.children[i] && rows.children[i].querySelector('b'); if (b && cur()) b.textContent = cur().text || 'No caption'; } }));
+    const text = (label, value, set, hint) => h('label', { class: 'form-row' }, h('span', {}, label), h('input', { type: 'text', value: value || '', maxlength: 90, placeholder: hint || null, oninput: (e) => { set(e.target.value); paintOver(); }, onchange: () => { keep(); paintTrack(); paint(); const b = rows.children[i] && rows.children[i].querySelector('b'); if (b && cur()) b.textContent = titleOf(cur()); } }));
     function paintEdit() {
       const x = cur();
       if (!x) {
+        if (reel.kind === 'recruit') return VB.views.bioFields(edit, reel, () => { paintOver(); }, () => { paintTrack(); paint(); });
         edit.replaceChildren(h('h3', {}, 'Title card'), h('div', { class: 'form-2' }, text('Title', reel.name, (v) => { reel.name = v; }), text('Line under it', reel.line, (v) => { reel.line = v; }, 'Team, dates')));
+        return;
+      }
+      if (x.card) {
+        const secs = ui.select([1.5, 2, 3, 4, 6].map((n) => ({ value: String(n), label: `${n} seconds` })), String(x.secs), (v) => { x.secs = +v; d = 0; changed(); }, { 'aria-label': 'How long' });
+        edit.replaceChildren(h('h3', {}, 'Card'), h('div', { class: 'form-2' }, text('Title', x.card.title, (v) => { x.card.title = v; }), text('Line under it', x.card.sub, (v) => { x.card.sub = v; })), h('div', { class: 'reel-opts' }, secs));
         return;
       }
       const m = store.data.matches.get(x.matchId);
@@ -236,6 +259,7 @@
         x[key] = v;
         ready = false;
         d = key === 'start' ? 0 : Math.max(0, R.secs(x) - 1);
+        if (key === 'start' && x.ring) { x.ring = null; ui.toast('The clip starts at another moment now, so circle the player again.'); }
         changed();
       };
       const pick = (fn) => { fn(); ready = false; d = 0; changed(); };
@@ -245,14 +269,42 @@
           can3d && x.as === '3d' ? ui.select(R.CAMS.map(([value, label]) => ({ value, label })), x.cam, (v) => pick(() => { x.cam = v; }), { 'aria-label': 'Camera' }) : null,
           ui.segmented([{ value: '', label: 'Full speed' }, { value: 'slow', label: 'Half' }], x.slow ? 'slow' : '', (v) => pick(() => { x.slow = !!v; }), 'Speed'),
           trim('Before', 'start', -1), trim('After', 'end', 1)),
+        x.as === 'film' ? circle(x) : null,
         x.as === '3d' ? h('p', { class: 'muted' }, 'The video says on screen that this clip is a reconstruction, not film.') : '');
     }
+    /* The still at the start, with a circle where the coach clicks. */
+    function circle(x) {
+      const left = R.uncircled(reel).filter((y) => y !== x).length;
+      const on = R.wantsRing(x);
+      return h('div', { class: 'reel-opts circle' },
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => pick0(() => { x.hold = e.target.checked ? 1.5 : 0; if (!x.hold) x.ring = null; }) }), ' Start on a still with a circle around the player'),
+        on && x.ring ? [h('label', { class: 'ring-size' }, 'Size ', h('input', { type: 'range', min: 5, max: 30, value: Math.round((x.ring.r || R.RING) * 100), 'aria-label': 'Circle size', oninput: (e) => { x.ring.r = e.target.value / 100; paintOver(); }, onchange: keep })),
+          ui.select([1, 1.5, 2, 3].map((n) => ({ value: String(n), label: `${n} s` })), String(x.hold), (v) => pick0(() => { x.hold = +v; }), { 'aria-label': 'How long the still lasts' })] : null,
+        on ? h('span', { class: x.ring ? 'muted' : 'ring-ask' }, x.ring ? 'Click the picture to move the circle.' : 'Click the player in the picture above.') : null,
+        left && (!on || x.ring) ? h('button', { type: 'button', class: 'btn small', onclick: () => at(reel.items.indexOf(R.uncircled(reel).find((y) => y !== x)), 0, false) }, `Next to circle (${left} left)`) : null);
+    }
+    const pick0 = (fn) => { fn(); ready = false; d = 0; playing = false; changed(); };
+    // A click on a clip that wants a circle, while it stands on its first picture, puts the circle there.
+    function onStage(e) {
+      const x = cur();
+      if (!filmed() || !ready || !R.wantsRing(x)) return;
+      const v = src.video;
+      const b = over.getBoundingClientRect();
+      const p = R.place(v.videoWidth, v.videoHeight, b.width, b.height);
+      const [cx, cy] = [(e.clientX - b.left - p.x) / p.w, (e.clientY - b.top - p.y) / p.h];
+      if (cx < 0 || cy < 0 || cx > 1 || cy > 1) return;
+      if (playing || d > still() + 0.01) return at(i, 0, false);
+      x.ring = { x: Math.round(cx * 1000) / 1000, y: Math.round(cy * 1000) / 1000, r: (x.ring && x.ring.r) || (reel.items.find((y) => y.ring) || { ring: {} }).ring.r || R.RING };
+      changed(false);
+    }
+
     const drop = () => ui.confirm(`Delete ${reel.name}?`, 'The film and tags stay. Videos you saved stay too.', 'Delete reel', async () => { await R.remove(reel.id); VB.app.go('#/reels'); VB.app.render(); });
 
     root.append(h('div', { class: 'reel' },
-      h('div', { class: 'reel-main' }, h('div', { class: 'reel-stage' }, src.box, over, busy, cover), h('div', { class: 'reel-bar' }, playBtn, track, time), edit),
+      h('div', { class: 'reel-main' }, h('div', { class: 'reel-stage', onclick: onStage }, src.box, over, busy, cover), h('div', { class: 'reel-bar' }, playBtn, track, time), edit),
       h('div', { class: 'reel-side' }, h('div', { class: 'sec-head' }, h('h2', {}, reel.name), note), rows,
         h('div', { class: 'reel-foot' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!reel.title, onchange: (e) => { reel.title = e.target.checked; ready = false; if (!reel.title && i < 0) i = 0; if (reel.title) { i = -1; d = 0; } changed(); } }), ' Start with a title card'),
+          h('button', { type: 'button', class: 'linkbtn', onclick: () => { const n = Math.max(0, i + 1); reel.items.splice(n, 0, R.card('New part')); i = n; d = 0; ready = false; changed(); } }, 'Add a card'),
           h('button', { type: 'button', class: 'linkbtn', onclick: () => drop() }, 'Delete reel')))));
     paintTrack();
     at(i, 0, false);

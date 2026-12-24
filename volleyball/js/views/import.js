@@ -196,6 +196,7 @@
     for (const a of attacks) {
       const was = mine.find((x) => x.id === a.id && x.num === a.num);
       if (was && was.contactFix) a.contactFix = was.contactFix;
+      if (was && was.steps && was.videoId === a.videoId) a.steps = was.steps; // seconds of the film, so new tag times do not move them
       if (was && was.path.length > 1) Object.assign(a, { path: was.path, contact: null, land: was.land });
     }
     await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));

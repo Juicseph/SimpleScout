@@ -54,6 +54,20 @@
     return stage(play.name, () => data, (d) => list[d.index] && onkeep(list[d.index].plan.num, d));
   }
 
+  /* Real serves at a formation from the serve receive planner. The serve is from the file; what happens after it is made up. */
+  function openReceive(name, rallies, team, other) {
+    const players = (nums, posOf, libero) => Object.fromEntries(nums.map((n) => [n, { pos: posOf(n) || null, libero: n === libero }]));
+    const nums = [...new Set(rallies.flatMap((r) => r.six.B))];
+    const data = {
+      drawn: { name, serves: true }, rallies, start: 0,
+      teams: {
+        A: { name: team.name, colors: { ...COLORS.A, ...(team.colors || {}) }, players: players(team.six, team.posOf, team.libero), setters: [team.setter] },
+        B: { name: other.name, colors: other.colors || { main: '#5b6470', second: '#d9dde2' }, players: players(nums, other.posOf), setters: [] },
+      },
+    };
+    return stage(name, () => data, () => VB.ui.toast('Changes in this view are not kept. Move the players on the planner\'s court.'));
+  }
+
   // The viewer over the app. data: what it asks for once it is up. onkeep: spots and drawings to save.
   function stage(title, data, onkeep) {
     const last = document.activeElement;
@@ -117,5 +131,5 @@
 
   const button = (run, cls = 'btn') => h('button', { type: 'button', class: cls, onclick: run }, 'Watch in 3D');
 
-  VB.replay = { has, pack, open, openClips, openPlay, openDrawn, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
+  VB.replay = { has, pack, open, openClips, openPlay, openDrawn, openReceive, button, testDefense, testButton, colorsOf, ready: (row) => !!(row && row.a.rally && has(row.m)) };
 })();

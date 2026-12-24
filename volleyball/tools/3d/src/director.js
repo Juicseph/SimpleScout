@@ -203,6 +203,12 @@ export function direct(R, opt) {
       at[byZone(1).num] = [7.2, -6.4];
       const s = ev[0].stand;
       at[server.num] = [s[0], Math.min(s[1] - 2.3, -11.4)];
+    } else if (R.stand && R.stand[team]) {
+      // a formation a coach drew: everyone stands exactly there
+      for (const p of six) {
+        at[p.num] = [...R.stand[team][p.num]];
+        p.passer = R.passers[team].includes(p.num);
+      }
     } else {
       const first = ev[1] && ev[1].team === team ? ev[1] : null;
       const land = first ? court(team, first.c) : R.hits[0].to ? court(team, court(R.serve, R.hits[0].to)) : [4.5, -6];
@@ -249,7 +255,7 @@ export function direct(R, opt) {
       const p = byZone(z);
       return p === server && serve ? 0 : p.keen ? 0.15 : p.passer ? 0.25 : 1;
     };
-    for (let k = 0; k < 60; k++) {
+    for (let k = R.stand && R.stand[team] ? 60 : 0; k < 60; k++) {
       for (const [l, r] of [
         [4, 3],
         [3, 2],

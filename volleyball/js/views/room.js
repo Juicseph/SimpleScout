@@ -58,6 +58,7 @@
       onloaded: () => { paintTicks(); paintLine(); if (lining() && !sel && !draft && !charting()) checkFirst(); },
       modes: [{ value: 'loop', label: 'Loop clip' }, { value: 'on', label: 'Keep playing' }, { value: 'next', label: 'Next clip' }],
       instead: () => (VB.replay.has(match) ? VB.replay.button(in3d) : null),
+      angles: true, onangle: () => two.set(false),
       floor: {
         // Where the selected hitter's attacks landed, in the matches shown in the list.
         spots: () => { const who = sel ? [sel.team, sel.num] : filter.num ? [filter.num[0], filter.num.slice(1)] : null; return who ? attacks.filter((a) => a.team === who[0] && a.num === who[1]).map(row) : []; },
@@ -168,7 +169,8 @@
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'More', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },
           VB.replay.has(match) ? { label: 'Watch in 3D', run: in3d } : null,
-          VB.replay.has(match) ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: () => two.toggle() } : null,
+          VB.replay.has(match) ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: () => { player.angle.show('first'); two.toggle(); } } : null,
+          vid() && !player.angle.has ? { label: 'Add a second angle', run: () => player.angle.add() } : null,
           attacks.length ? { label: 'Line up film and tags', run: () => { lineOpen = true; if (!lining()) { lineOpen = false; return ui.toast('Open the video first.'); } if (!sel) checkFirst(); else open(sel); } } : null,
           { label: 'Export this match', run: () => ui.download(`${match.title}.sideout.json`, JSON.stringify(store.backup(match.id))) },
         ]) }, ui.icon('more')));
@@ -712,7 +714,7 @@
       const idle = {
         n: begin, a: toggleTeam, f: flip, r: rotate, s: nextSet,
         q: () => awardPoint('A', e.shiftKey ? -1 : 1), w: () => awardPoint('B', e.shiftKey ? -1 : 1),
-        e: () => sel && goStep('pass'), z: () => undo && undo(),
+        v: () => player.angle.next(), e: () => sel && goStep('pass'), z: () => undo && undo(),
         ArrowUp: () => stepAttack(-1), ArrowDown: () => stepAttack(1),
         PageUp: () => videoIx > 0 && openVideo(videoIx - 1), PageDown: () => videoIx < match.videos.length - 1 && openVideo(videoIx + 1),
         Escape: () => sel && deselect(), Delete: () => sel && remove(sel), Backspace: () => sel && remove(sel),
@@ -725,7 +727,7 @@
       const every = () => h('div', {}, list('Every touch', [['N', 'Next touch, at contact'], ['P S H', 'It is a pass, set or hit'], ['B D F', 'Block, dig or free ball'], ['7', 'Jersey number, Enter if needed'], ['0 1 2 3', 'How good the pass or dig was'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K', 'Point for whoever touched it last'], ['E', 'Point against them'], ['Mouse', 'Where it was, on the film or the court'], ['A', 'Switch the touch to the other team'], ['T', 'Set its time to this frame'], ['Enter', 'Skip a question'], ['Z', 'Undo'], ['Esc', 'Close the rally'], ['L', 'Between rallies: line-ups']]));
       const list = (title, rows) => h('section', {}, h('h3', {}, title), h('dl', { class: 'keys' }, rows.flatMap(([k, v]) => [h('dt', {}, k.split(' ').map((x) => h('kbd', {}, x))), h('dd', {}, v)])));
       ui.modal('Shortcuts', h('div', { class: 'keycols' },
-        h('div', {}, list('Video, any time', [['Space', 'Play or pause'], ['← →', 'One second'], ['⇧← ⇧→', 'Ten seconds'], [', .', 'One frame'], ['[ ]', 'Slower, faster'], ['↑ ↓', 'Previous or next attack'], ['PgUp PgDn', 'Previous or next file']]),
+        h('div', {}, list('Video, any time', [['Space', 'Play or pause'], ['← →', 'One second'], ['⇧← ⇧→', 'Ten seconds'], [', .', 'One frame'], ['[ ]', 'Slower, faster'], ['↑ ↓', 'Previous or next attack'], ['PgUp PgDn', 'Previous or next file'], ['V', 'Next camera angle, between attacks']]),
           charting() ? list('Between rallies', [['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['F', 'Switch side of the net'], ['S', 'Next set']]) : list('Between attacks', [['N', 'New attack at contact'], ['Q W', `Point ${teams.A.name}, ${teams.B.name} (⇧ takes one back)`], ['A', 'Switch attacking team'], ['R', 'Rotate the attacking team'], ['F', 'Switch side of the net'], ['S', 'Next set'], ['Z', 'Undo last save or delete'], ['E', 'Retag selected attack'], ['Del', 'Delete selected attack']])),
         charting() ? every() : h('div', {}, list('While tagging, in order', [['0 1 2 3', 'Pass quality'], ['S', 'Then a number: who set it'], ['F B', 'Setter front or back row'], ['T', 'First ball or transition'], ['7', 'Jersey number, Enter if needed'], [cfg().setTypes.map((t) => t.key.toUpperCase()).join(' '), 'Set: ' + cfg().setTypes.map((t) => t.id).join(', ')], ['Mouse', 'Approach start, contact, landing'], ['L C T R O', 'Line, cross, tip, roll, tool'], ['K E B D', 'Kill, error, blocked, dug: saves'], ['Enter', 'Skip a tag'], ['⌫', 'Go back one'], ['⇧Enter', 'Save now'], ['Esc', 'Cancel']]))), [], { class: 'wide' });
     }
