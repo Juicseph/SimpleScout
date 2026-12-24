@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d or cards
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d or cards
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -308,6 +308,68 @@ async function matches(b) {
   await pick.setFiles(path.join(SAMPLE, 'foothill-copper-valley.webm'));
   await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 0);
   eq(await p.evaluate(() => VB.store.data.matches.get('sample-m2').videos.map((v) => [v.id, v.name, !!v.pending])), [['waiting', 'foothill-copper-valley.webm', false]], 'film added from the row takes the place the stats file kept for it');
+  await p.close();
+}
+
+// Teams by logo: put on the list with a picture, picked from the row, renamed, backed up, and taken off again.
+async function teams(b) {
+  const p = await open(b, '#/attackers');
+  const row = () => p.locator('.team-pick').evaluateAll((o) => o.map((x) => x.title));
+  eq(await row(), ['Copper Valley', 'Ridgeline'], 'the row has the teams with film');
+  await p.locator('.team-pick[title="Copper Valley"]').click();
+  eq(await p.evaluate(() => [VB.app.team().name, document.activeElement.title]), ['Copper Valley', 'Copper Valley'], 'a click changes the team, and the highlight stays on it');
+  ok(/^copper valley/i.test(await p.locator('.page-head h1').textContent()) && /^(2 matches on film, \d won and \d lost|2 matches on film)$/.test(await p.locator('.page-head p').textContent()), 'the heading says who and how it went', await p.locator('.page-head p').textContent());
+  // A made-up logo: a green disk with a gold bar, on nothing, with wide clear edges.
+  const logo = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#0a6b3c'; g.beginPath(); g.arc(450, 300, 200, 0, 7); g.fill(); g.fillStyle = '#e0b030'; g.fillRect(300, 270, 300, 60); return c.toDataURL().split(',')[1]; }), 'base64');
+  await p.locator('.teams-edit').click();
+  await p.locator('.dialog .btn', { hasText: 'Add a team' }).click();
+  const line = p.locator('.team-line').last();
+  await line.locator('input').first().fill('Granite Hill');
+  await line.locator('input').nth(1).fill('North Valley, 3rd');
+  const [pick] = await Promise.all([p.waitForEvent('filechooser'), line.locator('.team-face').click()]);
+  await pick.setFiles({ name: 'granite.png', mimeType: 'image/png', buffer: logo });
+  await line.locator('img.logo').waitFor();
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForSelector('.team-pick[title="Granite Hill, no film yet"] img');
+  const kept = await p.evaluate(async () => { const t = [...VB.store.data.teams.values()].find((x) => x.name === 'Granite Hill'); const i = new Image(); i.src = t.logo; await i.decode(); return [t.colors, i.width, i.height, t.note]; });
+  eq(kept, [{ main: '#0a6b3c', second: '#e0b030' }, 320, 320, 'North Valley, 3rd'], 'a logo is trimmed and made small, and gives the team its colors');
+  await p.locator('.team-pick', { has: p.locator('img') }).click();
+  eq([await p.locator('.page-head p').textContent(), await p.locator('.blank-state h2').textContent()], ['North Valley, 3rd · No film yet', 'No film of Granite Hill yet'], 'a team without film opens, and says so');
+  for (const x of ['tendencies', 'setter', 'setter/forecast', 'setter/accuracy', 'tempo', 'rotations', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'season', 'report']) {
+    await p.evaluate((to) => { location.hash = '#/' + to; }, x);
+    await p.waitForFunction((to) => document.querySelector('main').classList.contains(to), x.split('/')[0]);
+    assert.equal(await p.locator('.blank-state h2').textContent(), 'No film of Granite Hill yet', x);
+  }
+  ok(true, 'so does every other report');
+  // A new name, and a name that is taken.
+  await p.locator('.teams-edit').click();
+  const first = p.locator('.team-line').first().locator('input').first();
+  await first.fill('ridgeline');
+  await p.locator('.dialog-foot .primary').click();
+  ok(/twice/.test(await p.locator('.dialog .form-err').textContent()), 'two teams cannot have one name');
+  await first.fill('Copper Hills');
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForSelector('.team-pick[title="Copper Hills"]');
+  eq(await p.evaluate(() => [...VB.store.data.matches.values()].map((m) => m.title).sort()), ['Foothill vs Copper Hills', 'Ridgeline vs Copper Hills'], 'matches follow a new team name');
+  // Out to a backup and back, and a picture from the web is never fetched.
+  const asked = [];
+  p.on('request', (r) => /^http/.test(r.url()) && asked.push(r.url()));
+  eq(await p.evaluate(async () => {
+    const file = JSON.parse(JSON.stringify(VB.store.backup()));
+    const t = file.teams.find((x) => x.name === 'Granite Hill');
+    await VB.store.del('teams', t.id);
+    file.teams.find((x) => x.name === 'Ridgeline').logo = 'https://example.com/a.png';
+    await VB.store.restore(file);
+    VB.app.render();
+    return [VB.store.data.teams.get(t.id).logo === t.logo, document.querySelectorAll('.team-pick img').length];
+  }), [true, 1], 'a backup brings logos back');
+  eq(asked, [], 'a logo is never loaded from the web');
+  await p.locator('.teams-edit').click();
+  await p.locator('.team-line', { has: p.locator('[aria-label="More for Granite Hill"]') }).getByRole('button', { name: /^More/ }).click();
+  await p.locator('.menu button', { hasText: 'Remove team' }).click();
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForFunction(() => document.querySelectorAll('.team-pick').length && ![...document.querySelectorAll('.team-pick')].some((x) => /Granite/.test(x.title)));
+  eq(await p.evaluate(() => [...VB.store.data.teams.values()].some((t) => t.name === 'Granite Hill')), false, 'a team without film can be taken off the list');
   await p.close();
 }
 
@@ -631,7 +693,7 @@ async function pad3d(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d, cards };
+  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, folder, pad, pad3d, cards };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

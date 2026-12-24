@@ -21,7 +21,11 @@ fs.writeFileSync(file, fixture.dvw(window.VB, 'sample-m1'));
 const tool = path.join(__dirname, '../tools/make-starter.cjs');
 const copy = path.join(tmp, 'copy');
 const make = (...a) => execFileSync('node', [tool, ...a], { encoding: 'utf8', stdio: 'pipe' });
-make('--out', copy, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112233,#445566', file);
+// Two teams with a logo each (one pixel): the opponent in the match, and one there is no film of.
+const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+fs.writeFileSync(path.join(tmp, 'dot.png'), Buffer.from(DOT, 'base64'));
+fs.writeFileSync(path.join(tmp, 'teams.json'), JSON.stringify([{ name: 'Mesa', note: 'West', colors: '#a80532,#5e6a71', logo: 'dot.png' }, { name: 'Harbor', note: 'West', colors: '#000000,#ffffff' }, { name: 'Juniper', logo: 'dot.png' }]));
+make('--out', copy, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112233,#445566', '--teams', path.join(tmp, 'teams.json'), file);
 assert.throws(() => make('--out', path.join(__dirname, 'x'), '--home', 'Harbor', '--away', 'Mesa', file), 'real data must not land in the app folder');
 assert.ok(!fs.existsSync(path.join(copy, 'test')) && !fs.existsSync(path.join(copy, 'tools')));
 
@@ -51,10 +55,16 @@ async function fresh() {
   await p.waitForFunction(() => /Attackers/.test(document.querySelector('h1, .page-head')?.textContent || '') && !document.querySelector('.blank-state'));
   assert.ok(await p.evaluate(() => VB.app.rows().length) > 40);
   ok('its reports fill in');
+  const teams = () => p.evaluate(() => VB.store.teamsOf(VB.app.ws().id).map((t) => [t.name, t.note || '', !!t.logo, (t.colors || {}).main || '']).sort());
+  assert.deepEqual(await teams(), [['Harbor', 'West', false, '#112233'], ['Juniper', '', true, ''], ['Mesa', 'West', true, '#a80532']]);
+  assert.deepEqual(await p.locator('.team-pick').evaluateAll((o) => o.map((x) => x.title)), ['Harbor', 'Juniper, no film yet', 'Mesa']);
+  ok('the teams packed with it are in the row, with their logos');
+  await p.evaluate(async () => { const t = VB.store.teamsOf(VB.app.ws().id).find((x) => x.name === 'Juniper'); await VB.store.forgetTeams(t.id); });
   await see(p, copy);
   assert.equal(await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source).length), 1);
   assert.equal(await p.evaluate(() => VB.store.data.matches.has('sample-m1')), true);
-  ok('opening it again adds nothing, and the sample is still in the menu');
+  assert.equal((await teams()).length, 2);
+  ok('opening it again adds nothing, a team taken off stays off, and the sample is still in the menu');
   // A copy from before the app kept rallies, opened with this one.
   await p.evaluate(async () => {
     const m = [...VB.store.data.matches.values()].find((x) => x.source);
@@ -78,7 +88,7 @@ async function existing() {
   await p.evaluate(async () => {
     const { store } = VB;
     await store.put('workspaces', { id: 'w1', name: 'harbor' });
-    await store.put('teams', { id: 't1', wsId: 'w1', name: 'Harbor', roster: [{ num: '99', name: 'Q. Own', pos: 'OH' }] }, { id: 't2', wsId: 'w1', name: 'Delta', roster: [] });
+    await store.put('teams', { id: 't1', wsId: 'w1', name: 'Harbor', note: 'My own words', roster: [{ num: '99', name: 'Q. Own', pos: 'OH' }] }, { id: 't2', wsId: 'w1', name: 'Delta', roster: [] });
     const m = JSON.parse(JSON.stringify(VB.SAMPLE.matches[0]));
     await store.put('matches', { ...m, id: 'mine', wsId: 'w1', teamA: 't1', teamB: 't2', title: 'Harbor vs Delta', date: '2026-01-05' });
     await store.put('attacks', { ...JSON.parse(JSON.stringify(VB.SAMPLE.attacks[0])), id: 'a1', matchId: 'mine' });
@@ -89,6 +99,7 @@ async function existing() {
   assert.equal(await p.evaluate(() => JSON.stringify([VB.store.data.matches.get('mine'), VB.store.attacksOf('mine')])), before);
   assert.equal(await p.evaluate(() => VB.store.data.teams.get('t1').roster.find((x) => x.num === '99').name), 'Q. Own');
   assert.equal(await p.evaluate(() => [...VB.store.data.workspaces.values()].filter((w) => /^harbor$/i.test(w.name)).length), 1);
+  assert.deepEqual(await p.evaluate(() => VB.store.teamsOf('w1').map((t) => [t.name, t.note || '']).sort()), [['Delta', ''], ['Harbor', 'My own words'], ['Juniper', ''], ['Mesa', 'West']]);
   ok("a coach's own matches, tags and roster are kept, and the starter joins the same team");
   await ctx.close();
 }

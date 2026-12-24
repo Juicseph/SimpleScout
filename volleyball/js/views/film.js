@@ -50,7 +50,7 @@
     };
     const kit = (t, team) => h('i', { style: { background: (VB.replay.has(m) ? VB.replay.colorsOf(m, t) : team.colors || {}).main || 'var(--line)' } });
     return h('article', { class: 'match' },
-      h('span', { class: 'match-kits', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
+      A.logo || B.logo ? h('span', { class: 'match-logos', 'aria-hidden': 'true' }, VB.teams.badge(A), VB.teams.badge(B)) : h('span', { class: 'match-kits', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
       h('a', { class: 'match-main', href: film }, h('h2', {}, m.title),
         h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
           !atts.length ? 'Nothing tagged yet' : tagged.length === 1 ? `${ui.count(atts.length, `${tagged[0].name} attack`)}` : ui.count(atts.length, 'attack')].join(' · '))),

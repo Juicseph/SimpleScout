@@ -87,10 +87,15 @@
 
   async function deleteWorkspace(id) {
     for (const m of matchesOf(id)) await deleteMatch(m.id);
-    const gone = teamsOf(id).map((t) => t.id);
-    await del('teams', ...gone);
+    await forgetTeams(...teamsOf(id).map((t) => t.id));
     await del('workspaces', id);
     if (kv.plays) await setKV('plays', kv.plays.filter((p) => p.wsId !== id));
+  }
+
+  // Teams, and what was drawn up for them. Their matches are not touched, so only for teams without any.
+  async function forgetTeams(...gone) {
+    await del('teams', ...gone);
+    if (kv.plays) await setKV('plays', kv.plays.filter((p) => !gone.includes(p.teamId)));
     if (kv.receive) await setKV('receive', Object.fromEntries(Object.entries(kv.receive).filter(([t]) => !gone.includes(t))));
     if (kv.cards && kv.cards.pairs) await setKV('cards', { ...kv.cards, pairs: Object.fromEntries(Object.entries(kv.cards.pairs).filter(([k]) => !k.split('|').some((t) => gone.includes(t)))) });
   }
@@ -201,7 +206,7 @@
 
   VB.store = {
     open, data, kv, put, del, setKV, putHandle, getHandle, settings, saveSettings, uid,
-    delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, addSample, removeSample, backup, restore,
+    delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, forgetTeams, addSample, removeSample, backup, restore,
     get saving() { return !!db; },
   };
 })();

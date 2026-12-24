@@ -451,8 +451,8 @@ const ok = (m) => console.log('ok  ' + m);
   /* One page on Letter and A4 */
   await p.evaluate(() => VB.app.setScope({ wsId: 'sample-ws', teamId: null, matchIds: null }));
   await go('#/report');
-  const onePage = async () => { for (const team of await p.locator('.page-head select option').evaluateAll((o) => o.map((x) => x.value))) {
-    await p.locator('.page-head select').selectOption(team);
+  const onePage = async () => { for (const team of await p.locator('.team-pick').evaluateAll((o) => o.map((x) => x.title))) {
+    await p.locator(`.team-pick[title="${team}"]`).click();
     for (const format of ['Letter', 'A4']) {
       const pdf = await p.pdf({ format, preferCSSPageSize: false, margin: { top: '.4in', bottom: '.4in', left: '.4in', right: '.4in' } });
       const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;

@@ -37,8 +37,8 @@
     const pick = async (patch) => { await store.setKV('matchup', { ...(store.kv.matchup || {}), [ws]: { us: us.id, them: them && them.id, ...patch } }); VB.app.render(); };
     const picker = (label, value, no, on) => ui.select(teams.filter((t) => t !== no).map((t) => ({ value: t.id, label: t.name })), value.id, on, { 'aria-label': label });
     VB.app.wear(root, us, them);
-    root.append(h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Wristbands'), picker('Your team', us, null, (id) => pick({ us: id, them: them && id === them.id ? us.id : them && them.id }))),
-      them ? h('div', {}, h('span', {}, 'against'), picker('Their team', them, us, (id) => pick({ them: id }))) : null));
+    root.append(h('div', { class: 'page-head' }, h('div', {}, VB.teams.tile(us), h('h1', {}, 'Wristbands'), picker('Your team', us, null, (id) => pick({ us: id, them: them && id === them.id ? us.id : them && them.id }))),
+      them ? h('div', {}, VB.teams.tile(them), h('span', {}, 'against'), picker('Their team', them, us, (id) => pick({ them: id }))) : null));
 
     /* ---------- what the film and the playbook have ---------- */
     const passes = them ? T.passes(VB.app.touchesOf(them.id).filter((r) => r.teamId === them.id)) : [];

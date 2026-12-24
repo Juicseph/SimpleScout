@@ -15,7 +15,7 @@
     root.append(VB.app.scopeHead('Season'));
     const ms = VB.app.scopeMatches().slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const data = ms.map((m) => { const raw = store.attacksOf(m.id); return Q.read(m, VB.stats.enrichAll(raw, m, cfg.setTypes), store.ralliesOf(m.id), raw, team.id); }).filter((d) => d.own.length || d.points.length);
-    if (!data.length) return root.append(h('p', { class: 'blank-line' }, `No tagged film of ${team.name} yet.`));
+    if (!data.length) return root.append(VB.app.noData());
     if (ofTeam !== team.id) { who = ''; ofTeam = team.id; }
     const versus = (m) => store.data.teams.get(m.teamA === team.id ? m.teamB : m.teamA).name;
     const score = (d) => (d.sets && (d.sets[0] || d.sets[1]) ? `${d.sets[0] > d.sets[1] ? 'Won' : d.sets[0] < d.sets[1] ? 'Lost' : 'Even at'} ${d.sets.join('–')}` : '');

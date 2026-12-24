@@ -14,7 +14,7 @@
     const ws = VB.app.ws().id;
     const film = store.matchesOf(ws);
     const teams = [...new Set(film.flatMap((m) => [m.teamA, m.teamB]))].map((id) => store.data.teams.get(id));
-    const head = (you, they) => h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Matchup'), you), h('div', {}, they));
+    const head = (you, they, A, B) => h('div', { class: 'page-head' }, h('div', {}, A ? VB.teams.tile(A) : null, h('h1', {}, 'Matchup'), you), h('div', {}, B ? VB.teams.tile(B) : null, they));
     if (teams.length < 2) return root.append(head(), h('div', { class: 'blank-state' }, h('h2', {}, 'Two teams are needed'), h('p', {}, 'Add a match, then come back to plan your rotations against theirs.')));
 
     /* What the coach chose, kept for each pair of teams. */
@@ -32,7 +32,7 @@
     const keep = (patch) => write({ pairs: { ...(all.pairs || {}), [key]: { ...my, ...patch } } });
     const picker = (label, value, no, on) => ui.select(teams.filter((t) => t !== no).map((t) => ({ value: t.id, label: t.name })), value.id, on, { 'aria-label': label });
     VB.app.wear(root, us, them);
-    root.append(head(picker('Your team', us, null, (id) => write({ [ws]: { us: id, them: id === them.id ? us.id : them.id } })), [h('span', {}, 'against'), picker('Their team', them, us, (id) => write({ [ws]: { us: us.id, them: id } }))]));
+    root.append(head(picker('Your team', us, null, (id) => write({ [ws]: { us: id, them: id === them.id ? us.id : them.id } })), [h('span', {}, 'against'), picker('Their team', them, us, (id) => write({ [ws]: { us: us.id, them: id } }))], us, them));
 
     /* The film of both teams, wherever they played. */
     const side = (team) => {

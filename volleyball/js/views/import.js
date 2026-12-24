@@ -48,13 +48,14 @@
     const seen = store.kv.starter === s.match.key;
     if (seen && !match) return;
     if (match && !store.ralliesOf(match.id)) await addRallies(match, s.match);
-    if (match) await paintTeams(match, s.colors);
+    if (match) { await paintTeams(match, s.colors); await listTeams(match.wsId, s); }
     if (seen) return;
     if (!match) {
       const own = [...store.data.workspaces.values()].find((w) => w.id !== VB.SAMPLE.workspace.id && w.name.toLowerCase() === s.home.toLowerCase());
       match = await save(s.match, null, { an: s.home, bn: s.away, date: s.match.date, camera: s.camera, side: s.side, wsId: own && own.id, wsName: s.home, got: [], perSet: false, ...defaults(s.match) });
     }
     await paintTeams(match, s.colors);
+    await listTeams(match.wsId, s);
     await store.setKV('starter', s.match.key);
     VB.app.setScope({ wsId: match.wsId, teamId: match.teamA, matchIds: null });
   };
@@ -65,6 +66,16 @@
       const team = store.data.teams.get(t);
       if (colors && colors[k] && !team.colors) { team.colors = colors[k]; await store.put('teams', team); }
     }
+  }
+
+  // Teams packed with this copy: their logos, colors and the line under the name. Once for each list, and never over the coach's own.
+  async function listTeams(wsId, { teams, teamsKey }) {
+    if (!teams || store.kv.starterTeams === teamsKey) return;
+    for (const x of teams) {
+      const t = await VB.views.teamNamed(x.name, wsId);
+      await store.put('teams', { ...x, ...t, listed: true });
+    }
+    await store.setKV('starterTeams', teamsKey);
   }
 
   VB.views.trimName = trimName;

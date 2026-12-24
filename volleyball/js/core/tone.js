@@ -70,8 +70,9 @@
    * What a page needs of a kit. band: behind the title, with ink readable on it. stripe: the second color, told apart from
    * the band. deep: for marks and lines on a pale page. Gray, black and white kits fall back on whichever color has a hue.
    */
+  const PLAIN = { main: '#1f3a68', second: '#d0390f' };
   function team(colors) {
-    const pick = colors && /^#[0-9a-f]{6}$/i.test(colors.main) ? colors : { main: '#1f3a68', second: '#d0390f' };
+    const pick = colors && /^#[0-9a-f]{6}$/i.test(colors.main) ? colors : PLAIN;
     const second = /^#[0-9a-f]{6}$/i.test(pick.second || '') ? pick.second : pick.main;
     const [m, s] = [toLch(pick.main), toLch(second)];
     const swap = m[0] > 0.9 && s[0] <= 0.9;
@@ -82,5 +83,34 @@
     return { band, ink: inkOn(band), stripe: near ? fromLch([b[0] > 0.6 ? b[0] - 0.25 : b[0] + 0.25, b[1], b[2]]) : other, deep: at(hue, Math.min(0.45, toLch(hue)[0])), tint: at(hue, 0.95, 0.03), hue };
   }
 
-  VB.tone = { grade, rate, versus, mean, toLch, fromLch, contrast, inkOn, shade, team };
+  /*
+   * The two colors a logo is made of, from its pixels (RGBA). White is left out, since most logos have it as a background.
+   * main: the color with a hue that covers most. second: the next one that looks clearly different, black and gray included.
+   */
+  function fromLogo(data) {
+    const bins = new Map();
+    let n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 200) continue;
+      const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+      if (Math.min(r, g, b) > 232) continue;
+      n++;
+      const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+      const x = bins.get(key) || [0, 0, 0, 0];
+      x[0]++; x[1] += r; x[2] += g; x[3] += b;
+      bins.set(key, x);
+    }
+    if (!n) return null;
+    const hex = (x) => '#' + x.slice(1).map((v) => Math.round(v / x[0]).toString(16).padStart(2, '0')).join('');
+    const list = [...bins.values()].sort((p, q) => q[0] - p[0]).map((x) => ({ share: x[0] / n, hex: hex(x), lch: toLch(hex(x)) }));
+    // Neighboring bins are one color: soft edges and compression spread it.
+    const far = (p, q) => Math.hypot(p.lch[0] - q.lch[0], p.lch[1] * Math.cos(p.lch[2]) - q.lch[1] * Math.cos(q.lch[2]), p.lch[1] * Math.sin(p.lch[2]) - q.lch[1] * Math.sin(q.lch[2]));
+    const real = [];
+    for (const c of list) { const same = real.find((r) => far(r, c) < 0.09); if (same) same.share += c.share; else real.push({ ...c }); }
+    const main = real.filter((c) => c.lch[1] >= 0.04 && c.share >= 0.12).sort((p, q) => q.share - p.share)[0] || real[0];
+    const second = real.filter((c) => c !== main && c.share >= 0.05 && far(c, main) >= 0.15).sort((p, q) => q.share - p.share)[0];
+    return { main: main.hex, second: second ? second.hex : '#ffffff' };
+  }
+
+  VB.tone = { PLAIN, fromLogo, grade, rate, versus, mean, toLch, fromLch, contrast, inkOn, shade, team };
 })(typeof window !== 'undefined' ? window : globalThis);

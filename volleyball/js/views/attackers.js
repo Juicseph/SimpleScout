@@ -115,7 +115,7 @@
     };
 
     if (!num) {
-      main.append(h('div', { class: 'main-head' }, h('h2', {}, team.name), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Contact and landing of each attack. Trace runs in the film room to add approaches.')), court.resultLegend(all),
+      main.append(h('div', { class: 'main-head' }, h('h2', {}, 'Everyone'), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Contact and landing of each attack. Trace runs in the film room to add approaches.')), court.resultLegend(all),
         h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`), VB.posColor(posOf(n))))), VB.views.toneKey(`${team.name}’s average`),
         VB.views.blockTable(all, cfg.minN) || '');
       return;

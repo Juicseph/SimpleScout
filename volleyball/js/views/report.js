@@ -69,7 +69,7 @@
     const off = all.filter((r) => r.shotGroup === 'off').length;
     const known = all.filter((r) => r.shotGroup).length;
     root.append(h('div', { class: 'sheet-wrap' }, h('article', { class: 'sheet' },
-      h('header', { class: 'sheet-head' }, h('div', {}, h('h1', {}, team.name), h('p', {}, 'Attack scouting report')),
+      h('header', { class: 'sheet-head' }, team.logo ? VB.teams.tile(team) : null, h('div', {}, h('h1', {}, team.name), h('p', {}, 'Attack scouting report')),
         h('p', {}, matches.map((m) => m.title).join('; '), h('br'), `${ui.count(q.ta, 'attack')}, ${origin}`)),
       h('div', { class: 'sheet-kpis' }, kpi('Kill %', S.pct(q.killPct), `${q.k} of ${q.ta}`, T.kill(all, base)), kpi('Efficiency', S.eff(q.eff), `${q.errs} errors`, T.eff(all, base)), kpi('First ball kill %', S.pct(qf.killPct), `${qf.k} of ${qf.ta}`, by((r) => r.phase === 'first')), kpi('Transition kill %', S.pct(qt.killPct), `${qt.k} of ${qt.ta}`, by((r) => r.phase === 'trans')), kpi('2–3 pass kill %', S.pct(qi.killPct), `${qi.k} of ${qi.ta}`, by((r) => r.pass >= 2)), kpi('0–1 pass kill %', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, by((r) => r.pass != null && r.pass < 2)), kpi('Tips and rolls', S.pct(known ? off / known : null), `${off} of ${known}`)),
       h('div', { class: 'sheet-cards' }, cards),

@@ -278,3 +278,25 @@ test('a cut goes back to a frame that truly starts over, and other films are tur
   const webm = new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 1, 2, 3, 4])]);
   await assert.rejects(C.open(webm), (e) => e.cannot === true);
 });
+
+test('how a match went, for either side', () => {
+  const set = (a, b, over = true) => ({ a, b, over });
+  const five = [set(24, 26), set(25, 19), set(25, 21), set(22, 25), set(15, 11)];
+  assert.deepEqual(VB.season.result(five, 5, 'a'), { us: 3, them: 2, won: true });
+  assert.deepEqual(VB.season.result(five, 5, 'b'), { us: 2, them: 3, won: false });
+  assert.deepEqual(VB.season.result(five.slice(0, 4), 5, 'a'), { us: 2, them: 2, won: null });
+  assert.deepEqual(VB.season.result([set(25, 20), set(12, 9, false)], 3, 'a'), { us: 1, them: 0, won: null });
+  assert.deepEqual(VB.season.result([], undefined, 'a'), { us: 0, them: 0, won: null });
+});
+
+test('a logo gives a team its two colors', () => {
+  const px = (...parts) => parts.flatMap(([n, ...c]) => Array.from({ length: n }, () => (c.length === 4 ? c : [...c, 255])).flat());
+  const from = (...parts) => VB.tone.fromLogo(px(...parts));
+  assert.deepEqual(from([500, 255, 255, 255], [300, 0, 51, 161], [90, 250, 69, 21], [400, 9, 9, 9, 0]), { main: '#0033a1', second: '#fa4515' });
+  // Black covers more, but the color is what a team is known by.
+  assert.deepEqual(from([600, 0, 0, 0], [400, 225, 67, 7]), { main: '#e14307', second: '#000000' });
+  // One color on white, with soft edges.
+  assert.deepEqual(from([300, 168, 5, 50], [12, 176, 20, 60], [400, 255, 255, 255]).second, '#ffffff');
+  assert.equal(from([100, 255, 255, 255]), null);
+  assert.equal(from([100, 40, 40, 40]).main, '#282828');
+});

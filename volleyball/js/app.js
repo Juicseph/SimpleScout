@@ -24,7 +24,7 @@
     store.setKV('scope', scope);
   }
 
-  // Teams with tagged attacks in this workspace, most tagged first. Before any tagging, every team.
+  // Teams with tagged attacks in this workspace, most tagged first. Before any tagging, every team that has a match.
   function scoutable() {
     const n = new Map();
     for (const m of store.matchesOf(scope.wsId)) {
@@ -32,7 +32,9 @@
       for (const a of store.attacksOf(m.id)) { const t = a.team === 'A' ? m.teamA : m.teamB; n.set(t, n.get(t) + 1); }
     }
     const list = [...n].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ team: store.data.teams.get(id), count }));
-    return list.some((x) => x.count) ? list.filter((x) => x.count) : list;
+    const film = list.some((x) => x.count) ? list.filter((x) => x.count) : list;
+    // Then the teams the coach keeps on the list, with or without film.
+    return [...film, ...store.teamsOf(scope.wsId).filter((t) => t.listed && !film.some((x) => x.team.id === t.id)).map((t) => ({ team: t, count: 0 }))];
   }
   const matchesOfTeam = () => store.matchesOf(scope.wsId).filter((m) => m.teamA === scope.teamId || m.teamB === scope.teamId);
   const scopeMatches = () => matchesOfTeam().filter((m) => !scope.matchIds || scope.matchIds.includes(m.id));
@@ -84,14 +86,25 @@
           render();
         } }))]);
     }
-    return h('div', { class: 'page-head' }, h('h1', {}, title), h('span', { class: 'grow' }),
-      teams.length ? ui.select(teams.map((t) => ({ value: t.team.id, label: t.team.name })), scope.teamId, (v) => { setScope({ teamId: v, matchIds: null }); if (/^#\/attackers\//.test(location.hash)) go('#/attackers'); else render(); }, { 'aria-label': 'Team', class: 'strong' }) : null,
-      ms.length ? filmBtn : null, ...extra);
+    if (!teams.length) return h('div', { class: 'page-head' }, h('h1', {}, title), h('span', { class: 'grow' }), ...extra);
+    const pick = (id) => {
+      if (id === scope.teamId) return;
+      setScope({ teamId: id, matchIds: null });
+      if (/^#\/attackers\//.test(location.hash)) go('#/attackers'); else render();
+      const now = document.querySelector('.team-pick.on');
+      if (now) now.focus({ preventScroll: true });
+    };
+    const box = document.createDocumentFragment();
+    box.append(VB.teams.row(teams.map((t) => t.team), scope.teamId, pick), VB.teams.heading(title, team(), scopeMatches(), ms.length ? filmBtn : null, ...extra));
+    return box;
   }
-  const noData = () => h('div', { class: 'blank-state' }, h('h2', {}, 'No attacks tagged yet'), h('p', {}, team() ? `Open a match and tag ${team().name}'s attacks to fill this page.` : 'Add a match, tag some attacks, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to film'));
+  // A team that is on the list but in no match yet.
+  const noFilm = () => h('div', { class: 'blank-state' }, h('h2', {}, `No film of ${team().name} yet`), h('p', {}, 'Add a match they played in, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches'));
+  const without = () => team() && !matchesOfTeam().length;
+  const noData = () => (without() ? noFilm() : h('div', { class: 'blank-state' }, h('h2', {}, 'No attacks tagged yet'), h('p', {}, team() ? `Open a match and tag ${team().name}'s attacks to fill this page.` : 'Add a match, tag some attacks, and this page fills in.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
 
   // For reports that need more than attacks.
-  const noTouches = (what) => h('div', { class: 'blank-state' }, h('h2', {}, `No ${what} in this film`), h('p', {}, `This page reads every touch. Import the match’s .dvw file to fill it in, or tag every touch yourself in the film room.`), h('button', { type: 'button', class: 'btn primary', onclick: importFile }, 'Import a stats file'));
+  const noTouches = (what) => (without() ? noFilm() : h('div', { class: 'blank-state' }, h('h2', {}, `No ${what} in this film`), h('p', {}, `This page reads every touch. Import the match’s .dvw file to fill it in, or tag every touch yourself in the film room.`), h('button', { type: 'button', class: 'btn primary', onclick: importFile }, 'Import a stats file')));
 
   function wsMenu(anchor) {
     const all = [...store.data.workspaces.values()];
@@ -100,6 +113,7 @@
       { label: 'Add a team', run: addTeam },
       ws() ? { label: `Rename ${ws().name}`, run: renameTeam } : null,
       '-',
+      { label: 'Teams and logos', run: () => VB.teams.dialog() },
       { label: 'Settings', run: () => VB.views.settingsDialog() },
       { label: 'Back up everything', run: () => { ui.download(`side-out-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(store.backup())); ui.toast('Backup saved to your downloads. Video files are not inside it.'); } },
       { label: 'Open a backup or a shared match', run: importFile },
@@ -176,6 +190,7 @@
     document.title = `${(NAV.find(([id]) => id === (page === 'tempo' ? 'setter' : page)) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
     leave = VB.views[page](main, args) || null;
     if (typeof leave !== 'function') leave = null;
+    VB.teams.settle(main);
   }
 
   // A court seen from above with one attack across it.

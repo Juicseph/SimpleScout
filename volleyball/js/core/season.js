@@ -27,6 +27,15 @@
     { key: 'ohit', label: 'Hitting against us', of: 'swings faced', up: false, fmt: eff, ends: [-1, 1], least: 0.2, team: true, rows: (d) => d.faced, val: hit },
   ];
 
+  /* How a match went for one side, 'a' or 'b', from `VB.points.sets`. won is null until one team has enough sets. */
+  function result(sets, bestOf, side) {
+    const other = side === 'a' ? 'b' : 'a';
+    const done = sets.filter((x) => x.over);
+    const [us, them] = [[side, other], [other, side]].map(([p, q]) => done.filter((x) => x[p] > x[q]).length);
+    const need = Math.ceil((bestOf || 5) / 2);
+    return { us, them, won: us >= need ? true : them >= need ? false : null };
+  }
+
   /* What the measures read, for one match. attacks: enriched rows of both teams. pack: its rallies, or null. */
   function read(m, attacks, pack, raw, teamId) {
     const touches = pack ? VB.touches.list(m, pack, raw) : [];
@@ -73,5 +82,5 @@
     return { metric, list, mean, n: N, rows: list.flatMap((x) => x.rows), ranges: enough };
   }
 
-  VB.season = { METRICS, read, track, sets };
+  VB.season = { METRICS, read, track, sets, result };
 })(typeof window !== 'undefined' ? window : globalThis);

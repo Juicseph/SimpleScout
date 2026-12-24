@@ -78,6 +78,12 @@ What the files do not have, and what the app does about it:
 
 Importing the same match again replaces the imported attacks. It keeps runs you traced and attacks you tagged yourself.
 
+## Teams and logos
+
+Every report starts with a row of your teams. Click one to switch to it. The heading under the row shows its logo, its name, a line of your own words and how the chosen film went.
+
+**Edit teams** at the end of the row, or **Teams and logos** in the top right menu, is where you add a team, pick its logo, choose its two colors and type the line under its name, such as a conference or a record. The app does not look up records or rankings. A team without colors takes them from its logo. You can list teams before you have film of them: they show pale in the row until their first match is in. Logos also show on the matches page, the planning pages and the printed report. They stay in this browser and in your backups, and none come with the app.
+
 ## Check a stats file
 
 **Check stats**, in the **⋯** menu of a match, lists touches that look miscoded: play going on after a kill, a rally with no ending, a back-row player credited with a block, the same player twice in a row, a score that does not add up. Each one is a question with its clip playing. Pick the answer, or **The file is right**, or fix the touch by hand. Answers change the reports at once, can be undone, and stay when you import the same file again.
@@ -136,7 +142,7 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 
 ### What the colors mean
 
-Pages wear the team's colors, which you can change under **Match details**. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. Left, middle, right and back row each keep one color everywhere.
+Pages wear the team's colors, which you can change under **Edit teams** or **Match details**. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. Left, middle, right and back row each keep one color everywhere.
 
 ## Find and save rallies
 
@@ -236,11 +242,11 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the game controller and the wristband cards. Its parts are `matches`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `pad`, `pad3d` and `cards`.
+`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the game controller and the wristband cards. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `folder`, `pad`, `pad3d` and `cards`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 
-`tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
+`tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. With `--teams` it also packs a list of teams with their logos. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
 
 The movement in the 3D view was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The body model is from MakeHuman (CC0). The 3D engine is three.js (MIT). Videos are written with mp4-muxer (MIT).
 
