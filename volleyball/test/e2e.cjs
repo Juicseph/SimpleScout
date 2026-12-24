@@ -473,7 +473,7 @@ const ok = (m) => console.log('ok  ' + m);
   await p.locator('.topbar .btn').click();
   await p.locator('.menu button', { hasText: 'Remove sample data' }).click();
   await p.locator('.dialog-foot button').last().click();
-  await p.waitForFunction(() => !VB.store.data.matches.has('sample-m1'));
+  await p.waitForFunction(() => !['sample-m1', 'sample-m2'].some((id) => VB.store.data.matches.has(id)));
   assert.deepEqual(await p.evaluate(() => [VB.store.data.matches.has('sample-m2'), VB.store.data.matches.has('mine'), VB.store.data.teams.has('sample-ridgeline')]), [false, true, true]);
   ok('removing the sample keeps your own matches');
 

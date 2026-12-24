@@ -1,0 +1,281 @@
+/*
+ * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
+ * a second camera, marking run-ups, and the serve receive planner.
+ *   node volleyball/test/pages.cjs           everything
+ *   node volleyball/test/pages.cjs reels     one part: rallies, slow, reports, reels, recruit, angles, approach, receive or receive3d
+ * Needs Playwright.
+ */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const SAMPLE = path.join(__dirname, '../sample');
+const URL_ = 'file://' + path.join(__dirname, '../index.html');
+const errors = [];
+const eq = (got, want, what) => { assert.deepEqual(got, want, what); console.log('ok  ' + what); };
+const ok = (is, what, got) => { assert.ok(is, `${what}: ${JSON.stringify(got)}`); console.log('ok  ' + what); };
+
+// The app on one page, with the first sample match and its home team in view.
+async function open(b, hash) {
+  const p = await b.newPage({ viewport: { width: 1300, height: 900 } });
+  p.setDefaultTimeout(10000);
+  p.on('pageerror', (e) => errors.push(`${hash}: ${e.message}`));
+  p.on('console', (m) => m.type() === 'error' && errors.push(`${hash}: ${m.text()}`));
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  await p.evaluate((to) => { window.showOpenFilePicker = undefined; const m = VB.store.data.matches.get('sample-m1'); VB.app.setScope({ teamId: m.teamA, matchIds: [m.id] }); location.hash = to; }, hash);
+  await p.waitForFunction((to) => location.hash === to && document.querySelector('main h1, main h2'), hash);
+  return p;
+}
+const button = (p, name) => p.getByRole('button', { name });
+
+async function rallies(b) {
+  const p = await open(b, '#/rallies');
+  const all = await p.locator('.found tbody tr').count();
+  await p.fill('.find-box', '#11, rotation 1, lost');
+  await p.waitForFunction((n) => document.querySelectorAll('.found tbody tr').length < n, all);
+  const want = await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); return VB.points.list(VB.app.touches().all, m.teamA).filter((r) => r.rot === 1 && !r.won && r.R.hits.some((x) => x.team === 'A' && x.num === '11')).length; });
+  eq(await p.locator('.found tbody tr').count(), want, 'the finder shows the rallies the words ask for');
+  await p.locator('.found tbody tr').first().click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count() >= 1, true, 'a found rally plays');
+  await p.locator('dialog.watch').getByRole('button', { name: 'Close' }).click();
+  // From a clip of one attack to rallies like it.
+  await p.evaluate(() => { const r = VB.app.rows().find((x) => x.num === '11' && x.type === '4'); VB.watch([r], 'One'); });
+  await button(p, 'Find more like this').click();
+  await p.waitForFunction(() => !document.querySelector('dialog.watch') && /Like/i.test(document.querySelector('main').innerText));
+  ok(await p.locator('.found tbody tr').count() > 0, 'Find more like this opens the finder with the same kind of rally');
+  await p.evaluate(() => { location.hash = '#/film'; });
+  await p.locator('.match').filter({ hasText: 'Ridgeline vs Copper' }).getByRole('button', { name: 'Rallies only' }).click();
+  await p.waitForSelector('dialog.watch, .found');
+  console.log('ok  Rallies only opens from a match');
+  await p.close();
+}
+
+// The sample film is WebM, which cannot be cut, so this goes through the slower way of saving.
+async function slow(b) {
+  const p = await open(b, '#/rallies');
+  await p.evaluate(() => { VB.reels.SIZES.splice(0, 2, [320, 180]); const m = VB.store.data.matches.get('sample-m1'); const r = VB.points.list(VB.app.touches().all, m.teamA).filter((x) => x.R.hits.length <= 3).slice(0, 1); VB.saveRallies(r, 'One rally'); });
+  const [pick] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.cut .btn.primary').click()]);
+  await pick.setFiles(path.join(SAMPLE, 'ridgeline-copper-valley.webm'));
+  await p.waitForSelector('.cut-job .btn.primary');
+  ok(/WebM|copied|MP4/i.test(await p.locator('.cut-job').innerText()), 'a film that cannot be cut says so and offers the other way');
+  await p.locator('.cut-job .btn.primary').click();
+  const more = p.locator('.reel-save .btn.primary');
+  await more.waitFor();
+  if (/video/i.test(await more.innerText())) { const wait = p.waitForEvent('filechooser', { timeout: 1500 }).catch(() => null); await more.click(); const c = await wait; if (c) await c.setFiles(path.join(SAMPLE, 'ridgeline-copper-valley.webm')); }
+  await p.waitForSelector('.reel-save a[download], .reel-save a.btn', { timeout: 60000 });
+  console.log('ok  and saves the rally that way');
+  await p.close();
+}
+
+async function reports(b) {
+  const p = await open(b, '#/story');
+  eq(await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const list = VB.points.list(VB.app.touches().all, m.teamA); return list.length === VB.store.ralliesOf(m.id).rallies.length; }), true, 'every rally is in the match story');
+  for (const [hash, sel, what] of [['#/story', 'main svg', 'what decided it'], ['#/oncourt', 'main table tbody tr', 'on and off the court'], ['#/setter', 'main .acc-spread, main [class*="acc-"]', 'setter accuracy'], ['#/attackers/11', '.approach, main table', 'a hitter against the block']]) {
+    await p.evaluate((h) => { location.hash = h; }, hash);
+    await p.waitForSelector(sel);
+    ok(await p.locator(sel).count() > 0, `${what} is drawn`);
+  }
+  await p.evaluate(() => { location.hash = '#/serve'; });
+  await button(p, 'Serve risk').click();
+  await p.waitForSelector('main [class*="risk-"]');
+  console.log('ok  serve risk is drawn');
+  for (const hash of ['#/story', '#/oncourt', '#/receive', '#/rallies', '#/reels', '#/attackers/11']) {
+    await p.setViewportSize({ width: 400, height: 800 });
+    await p.evaluate((h) => { location.hash = h; }, hash);
+    await p.waitForTimeout(350);
+    eq(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${hash} fits a phone`);
+  }
+  await p.close();
+}
+
+async function reels(b) {
+  const p = await open(b, '#/reels');
+  await button(p, 'Make a reel for every player').click();
+  const n = await p.locator('.preels tbody tr').count();
+  await button(p, /^Make all/).click();
+  await p.waitForFunction((k) => VB.reels.all().length === k, n);
+  console.log('ok  every player gets a reel');
+  await p.locator('.preels').getByRole('button', { name: /^Open/ }).first().click();
+  await p.waitForSelector('.reel-list li');
+  const made = await p.evaluate(() => { const r = VB.reels.get(location.hash.split('/')[2]); const at = (t) => r.items.findIndex((x) => x.card && x.card.title === t); const clips = r.items.filter((x) => !x.card); const right = clips.every((x) => { const a = [...VB.store.data.attacks.values()].find((y) => y.matchId === x.matchId && Math.abs(y.t - x.t) < 0.01); return !a || a.num === r.who.num || x.text !== 'Kill'; }); return { best: at('Best plays'), errors: at('Errors') > 0, right, clips: clips.length }; });
+  eq([made.best, made.errors, made.right], [0, true, true], 'with a card, then the best plays, then the errors, all by that player');
+  const length = () => p.evaluate(() => VB.reels.length(VB.reels.get(location.hash.split('/')[2])));
+  const was = await length();
+  await p.locator('.reel-list .reel-go').nth(1).click();
+  await button(p, 'Before half a second later').click();
+  await p.waitForFunction((x) => VB.reels.length(VB.reels.get(location.hash.split('/')[2])) < x - 0.4, was);
+  console.log('ok  a clip can be trimmed');
+  await p.reload();
+  await p.waitForSelector('.reel-list li');
+  ok(await length() < was, 'the trim is kept');
+  // Asking again opens the same one, trims and all.
+  const id = await p.evaluate(() => location.hash);
+  await p.evaluate(() => { const r = VB.reels.get(location.hash.split('/')[2]); location.hash = '#/film'; return VB.views.playerReel(r.who.num); });
+  await p.waitForFunction((x) => location.hash === x, id);
+  eq(await p.evaluate(() => VB.reels.all().length), n, 'asking for the same reel again opens the one already made');
+  await p.close();
+}
+
+async function recruit(b) {
+  const p = await open(b, '#/reels');
+  await p.evaluate(() => { VB.views.recruiting('11'); });
+  const field = (name) => p.locator('dialog').getByLabel(name, { exact: true });
+  await field('Height').fill('6′1″');
+  await field('Contact').fill('coach@example.com');
+  await field('Contact').blur();
+  await button(p, 'Make video').click();
+  await p.waitForSelector('.reel-list li');
+  const R = () => p.evaluate(() => { const r = VB.reels.get(location.hash.split('/')[2]); const f = VB.reels.profile(r); return { kind: r.kind, lines: f.lines, contact: f.contact, pos: f.pos, open: VB.reels.uncircled(r).length, n: r.items.length, secs: VB.reels.length(r), ring: r.items[0].ring }; });
+  const a = await R();
+  eq([a.kind, a.lines, a.contact, a.pos, a.open], ['recruit', [['Height', '6′1″']], 'coach@example.com', 'Outside hitter', a.n], 'the opening card has what was typed, and nothing that was not');
+  await p.locator('.reel-list .reel-go').first().click();
+  await p.waitForFunction(() => { const v = document.querySelector('.reel-src video'); return v && v.readyState > 1 && !v.seeking; });
+  await p.waitForTimeout(500);
+  const box = await p.locator('.reel-stage').boundingBox();
+  await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5);
+  await p.waitForTimeout(400);
+  if (!(await R()).ring) await p.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.5); // the first click may stop the film on its first picture
+  await p.waitForFunction(() => VB.reels.get(location.hash.split('/')[2]).items[0].ring);
+  const c = await R();
+  ok(Math.abs(c.ring.x - 0.4) < 0.01 && Math.abs(c.ring.y - 0.5) < 0.01, 'a click puts the circle where the coach clicked', c.ring);
+  ok(Math.abs(c.secs - a.secs - 1.5) < 0.01 && c.open === a.open - 1, 'and the clip gets its still', [a.secs, c.secs]);
+  const line = await p.locator('.reel-opts.circle').innerText();
+  ok(line.includes(`${a.n - 1} left`), 'it says how many still need one', line);
+  // The picture has a circle of the app's orange around that point.
+  const orange = await p.evaluate(() => { const g = document.querySelector('.reel-over'); const x = VB.reels.get(location.hash.split('/')[2]).items[0].ring; const v = document.querySelector('.reel-src video'); const at = VB.reels.place(v.videoWidth, v.videoHeight, g.width, g.height); const d = g.getContext('2d').getImageData(Math.round(at.x + x.x * at.w + x.r * at.h), Math.round(at.y + x.y * at.h), 1, 1).data; return [...d]; });
+  ok(orange[0] > 200 && orange[1] < 160 && orange[2] < 110, 'the circle is on the picture', orange);
+  await p.close();
+}
+
+async function angles(b) {
+  const p = await open(b, '#/attackers/11');
+  const gap = () => p.evaluate(() => { const [x, y] = [document.querySelector('.stage video'), document.querySelector('.pane2 video')]; return y && y.readyState > 1 ? x.currentTime - y.currentTime : null; });
+  await p.evaluate(() => VB.watch(VB.app.rows().filter((r) => r.num === '11' && r.set === 1).slice(2, 6), 'Clips'));
+  const shift = await p.evaluate(() => { const a = VB.store.data.matches.get('sample-m1').angles[0]; return -VB.angles.fit(a.pairs).shift; });
+  await p.waitForSelector('.angle-btn:not([hidden])');
+  await p.keyboard.press('v');
+  eq(await p.locator('.player.on-second').count(), 1, 'V shows the second film in place of the first');
+  await p.keyboard.press('v');
+  await p.waitForFunction(() => { const v = document.querySelector('.pane2 video'); return v && v.readyState > 1 && !v.paused; });
+  await p.waitForTimeout(1500);
+  const run = [];
+  for (let i = 0; i < 5; i++) { run.push(Math.abs((await gap()) - shift)); await p.waitForTimeout(150); }
+  ok(run.sort((x, y) => x - y)[2] < 0.12, 'both films play in step', run);
+  await p.keyboard.press(' ');
+  await p.waitForTimeout(500);
+  ok(Math.abs((await gap()) - shift) < 0.03, 'and stop on the same moment', await gap());
+  await p.keyboard.press('v');
+  eq(await p.locator('.pane2').count(), 0, 'V goes back to one film');
+  await p.locator('dialog.watch').getByRole('button', { name: 'Close', exact: true }).click();
+  // Adding one by hand to the other match.
+  await p.evaluate(() => { location.hash = '#/room/sample-m2'; });
+  await p.waitForSelector('.room .angle-btn:not([hidden])');
+  await p.waitForFunction(() => document.querySelector('.room .stage video').readyState > 1);
+  const add = async (file) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.angle-btn').click()]); await c.setFiles(path.join(SAMPLE, file)); };
+  await add('ridgeline-copper-valley-sideline.webm');
+  await p.waitForFunction(() => { const v = document.querySelector('.pane2 video'); return v && v.readyState > 1; });
+  const match = async (x, y) => { await p.evaluate(([m, s]) => { const [q, w] = [document.querySelector('.stage video'), document.querySelector('.pane2 video')]; q.currentTime = m; w.currentTime = s; }, [x, y]); await p.waitForTimeout(500); await button(p, 'Same moment').click(); await p.waitForTimeout(250); };
+  await match(40, 25);
+  const pairs = () => p.evaluate(() => VB.store.data.matches.get('sample-m2').angles[0].pairs);
+  eq(await pairs(), [[40, 25]], 'one matched moment lines the films up');
+  await p.locator('.angle-btn').click();
+  await p.getByRole('menuitem', { name: 'Line up again' }).click();
+  await match(300, 290); // five seconds out over four minutes: no camera drifts that much
+  ok(/do not agree/.test(await p.locator('.angle-line').innerText()), 'two moments that cannot both be right are called out');
+  await match(300, 285.1);
+  eq(await p.locator('.angle-line').count(), 0, 'and matching one again settles it');
+  await p.locator('.angle-btn').click();
+  await p.getByRole('menuitem', { name: 'Take off' }).click();
+  await p.locator('dialog').last().getByRole('button', { name: 'Take off' }).click();
+  await p.waitForFunction(() => !VB.store.data.matches.get('sample-m2').angles.length && !document.querySelector('.pane2'));
+  console.log('ok  the second film can be taken off');
+  await p.close();
+}
+
+async function approach(b) {
+  const p = await open(b, '#/attackers/11');
+  await p.waitForSelector('.approach .runs');
+  const marked = () => p.evaluate(() => VB.store.attacksOf('sample-m1').filter((a) => VB.approach.whole(a)).length);
+  const n = await marked();
+  eq(await p.locator('.approach .run').count(), n, 'every marked run is drawn');
+  await button(p, 'Mark more runs').click();
+  await p.waitForFunction(() => { const v = document.querySelector('.marking video'); return v && v.readyState > 1 && !v.seeking; });
+  await p.waitForTimeout(400);
+  const v = (t) => p.evaluate(async (x) => { const q = document.querySelector('.marking video'); q.currentTime = x; await new Promise((r) => q.addEventListener('seeked', r, { once: true })); }, t);
+  const hit = await p.evaluate(() => VB.store.attacksOf('sample-m1').find((a) => a.num === '11' && a.team === 'A' && a.type !== 'Dump' && !a.steps).t);
+  const near = await p.evaluate(() => document.querySelector('.marking video').currentTime);
+  ok(near < hit && near > hit - 2, 'the film opens near the set', [near, hit]);
+  await v(hit - 1.2); await p.keyboard.press('1');
+  await p.waitForTimeout(300);
+  await v(hit - 1.0); await p.keyboard.press('2');
+  await p.waitForTimeout(300);
+  await v(hit - 1.1); await p.keyboard.press('3');
+  await p.waitForTimeout(200);
+  ok(/has to come after/.test(await p.locator('.toast').innerText()), 'moments in an order that cannot happen are refused');
+  await v(hit - 0.5); await p.keyboard.press('3');
+  await p.waitForTimeout(300);
+  await v(hit - 0.3); await p.keyboard.press('4');
+  await p.waitForTimeout(300);
+  ok(/Left 0\.20 s after the set/.test(await p.locator('.marks-say').innerText()), 'and it says when they left', await p.locator('.marks-say').innerText());
+  await p.locator('.marking').getByRole('button', { name: 'Close' }).click();
+  await p.waitForFunction((k) => document.querySelectorAll('.approach .run').length === k, n + 1);
+  await p.reload();
+  await p.waitForSelector('main h1, main h2');
+  eq(await marked(), n + 1, 'the marks are kept, and the page has the new run');
+  await p.close();
+}
+
+async function receive(b) {
+  const p = await open(b, '#/receive');
+  await p.waitForSelector('.rcv-man');
+  const counts = () => p.locator('.rcv-bands tr td:nth-child(2)').allInnerTexts().then((x) => x.map(Number));
+  const a = await counts();
+  eq(a.reduce((x, y) => x + y, 0), await p.locator('.rcv-ball').count(), 'every serve is counted once');
+  const drag = async (z, dx, dy) => { const c = await p.locator(`.rcv-man[data-z="${z}"] circle`).boundingBox(); const [x, y] = [c.x + c.width / 2, c.y + c.height / 2]; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + dy, { steps: 6 }); await p.mouse.up(); };
+  await drag(5, 190, 0);
+  await p.waitForSelector('.rcv-rule.bad');
+  console.log('ok  an overlap is called out');
+  await button(p, 'Run them in 3D').click();
+  ok(/overlap/.test(await p.locator('.toast').innerText()), 'and does not run in 3D');
+  await button(p, 'Back to the usual').click();
+  await p.waitForSelector('.rcv-rule:not(.bad)');
+  eq(await counts(), a, 'back to the usual puts everyone back');
+  await button(p, 'Fit to these serves').click();
+  await p.waitForTimeout(300);
+  const c = await counts();
+  ok(c[0] >= a[0] && c[3] <= a[3] && !(await p.locator('.rcv-rule.bad').count()), 'the fit gets more serves at a passer and stays legal', [a, c]);
+  const kept = await p.evaluate(() => JSON.stringify(VB.store.kv.receive));
+  await p.reload();
+  await p.waitForSelector('.rcv-man');
+  eq(await p.evaluate(() => JSON.stringify(VB.store.kv.receive)), kept, 'the formation is kept');
+  eq(await p.evaluate(async () => { const f = VB.store.backup(); const was = JSON.stringify(VB.store.kv.receive); await VB.store.setKV('receive', {}); await VB.store.restore(f); return JSON.stringify(VB.store.kv.receive) === was; }), true, 'and comes back from a backup');
+  await p.close();
+}
+
+async function receive3d(b) {
+  const p = await open(b, '#/receive');
+  await p.waitForSelector('.rcv-man');
+  const want = await p.evaluate(() => VB.receive.START[1].spots);
+  await button(p, 'Run them in 3D').click();
+  const f = await (await p.waitForSelector('dialog.replay iframe')).contentFrame();
+  await f.waitForFunction(() => window.APP && APP.D && document.querySelector('#busy').hidden, null, { timeout: 60000 });
+  const got = await f.evaluate(() => { const R = APP.rallies[0]; return { six: R.six.A, stand: Object.fromEntries(APP.D.actors.filter((q) => q.side === 'A').map((q) => { const w = q.at(APP.D.T0, 'pelvis'); return [q.p.num, [w.x + 4.5, -w.z]]; })), rec: document.querySelector('#rec').textContent }; });
+  ok(got.six.every((n, i) => Math.hypot(got.stand[n][0] - want[i + 1][0], got.stand[n][1] - want[i + 1][1]) < 0.35), 'in 3D everyone starts where they were put', got.stand);
+  ok(/not video/.test(got.rec), 'and it says it is not video');
+  await p.close();
+}
+
+(async () => {
+  const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const parts = { rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d };
+  const only = process.argv.slice(2);
+  // One part can go wrong without hiding the others.
+  const bad = [];
+  for (const [name, part] of Object.entries(parts)) if (!only.length || only.includes(name)) await part(b).catch((e) => { bad.push(name); console.log(`FAIL ${name}: ${e.message.slice(0, 600)}`); });
+  await b.close();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(bad, []);
+  console.log('ok  no page errors');
+})().catch((e) => { console.error(e.message); process.exit(1); });

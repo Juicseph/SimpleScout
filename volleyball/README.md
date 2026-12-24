@@ -118,10 +118,37 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
 - **Setter forecast:** on the **Setter** page. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
 - **Matchup:** pick two teams from your film. It ranks your six starting rotations by how often your best blockers end up in front of the hitter you want to stop, says who to serve in each rotation, and lists the plays they run most off the first ball. **Face it in 3D** plays one from a defender's eyes.
+- **What decided it:** a match's chance of being won, rally by rally, the rallies that moved it most, and what changed from set to set. The chance is worked out from the score and how often each side won on serve and receive in that match, so it describes the match and does not predict the next one.
+- **On court:** how the team does with a player on the floor and without them, and with pairs. It compares only rotations where they were both on and off, because no two rotations are equally strong.
+- **Hitters against the block:** no blocker, one, a double with a gap, or a closed double, on each hitter's page and for everyone. It takes a `.dvw`, where the scout wrote down the block.
+- **Serve risk:** under **Serve and pass**. How many misses each server can afford for what their serve earns.
+- **Setter accuracy:** on the **Setter** page. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
 
 ### What the colors mean
 
 Pages wear the team's colors, which you can change under **Match details**. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. Left, middle, right and back row each keep one color everywhere.
+
+## Find and save rallies
+
+- **Find rallies:** type `#23, rotation 1, 2 pass, lost`, or pick from the menus, over all your film. **Find more like this** in the clip viewer starts from the clip you are watching.
+- **Rallies only:** on each match card. Plays a match with the dead time cut out. **Save as video** writes it as one shorter file. A normal MP4 is cut without re-encoding, so it takes seconds, and keeps the picture and the sound. A rally can then start a few seconds before the serve, because a film can only be cut in certain places. Other films are played through and copied, without sound. The match has to be tagged first, because the tags say where the rallies are.
+
+## Reels for players
+
+- **A reel for every player:** on the **Reels** page, or **Make a reel** on a hitter's page. Best plays, a few errors, and one thing to work on, each picked by rule from the tags. Trim, reorder or take out clips, then save. When nothing stands out as a weakness, it says so.
+- **Recruiting video:** an opening card with what you type in (name, position, height, touches, graduation year, contact), then the player's best plays. Each starts on a still. Click the player and it draws a circle around them; the app does not find the player by itself. Anyone who gets the video can read the card, so for a player under 18 use a coach's or parent's contact.
+
+## Two cameras
+
+Open a match, choose **Add a second angle** from the menu, and pick the other camera's film. Stop both on the same moment, like a server's contact, and press **Same moment**. Then press `V` to go from one film to the other to both in step, in the film room and the clip viewer. For a long match, line up a second moment near the end as well, which corrects a camera whose clock runs fast or slow. The first film stays in charge: tags, drawings, reels and court lines belong to it, and the second one plays without sound.
+
+## Approach timing
+
+On a hitter's page, press **Mark runs on film**. Go frame by frame and press `1` as the ball leaves the setter, `2` at the first step, `3` when both feet are down, and `4` at takeoff. After four runs on a set, it shows when they usually leave, which runs were early or late by a tenth of a second or more, and how steady they are. Marks are made by eye, so they are good to about one frame.
+
+## Plan serve receive
+
+**Serve receive** under **Plan**. Drag your six to where they stand in each rotation. It warns about overlaps as you drag, and shows where the other team's real serves came down: at a passer, a move away, in a seam, or with nobody close. **Fit to these serves** moves the passers closer to them and stays legal. **Run them in 3D** plays the serves at your formation. It shows how far passers have to go, not how well they would pass.
 
 ## Draw up plays
 
@@ -170,6 +197,8 @@ node --test volleyball/test/*.test.mjs
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
 
 `test/film.cjs` checks tagging every touch, court lines, comparing swings, the matchup page and the playbook. Run one part with its name: `chart`, `lines`, `compare`, `matchup`, `playbook` or `playbook3d`.
+
+`test/pages.cjs` checks finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. Its parts are `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive` and `receive3d`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium.
 
