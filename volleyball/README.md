@@ -161,6 +161,10 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Substitutions:** under **On court**. Who goes in for whom, where in the rotation each coach makes the swap and how often they did when they could, and the points won and lost while they were in. It is read from the line-ups, so libero swaps are not in it. The points say how those rallies went, not that the swap caused it.
 - **Hitters against the block:** no blocker, one, a double with a gap, or a closed double, on each hitter's page and for everyone. It takes a `.dvw`, where the scout wrote down the block.
 - **Serve risk:** under **Serve and pass**. How many misses each server can afford for what their serve earns.
+- **Server habits:** under **Serve and pass**. Whether where a server stands gives away where the ball goes, how the first serve of a turn does against the rest of it, and whether they go back at a passer who just struggled. Each server is compared with themselves, and a tell that luck could explain says so.
+- **Passer habits:** under **Serve and pass**. A small court for each passer with where their ball made the setter go, how they pass right after a bad one, and whether servers go back at them. Where a server stood and where the ball was set from need a `.dvw`.
+- **Where block touches go:** under **Block and dig**. The balls that came off the block and stayed alive, or did not, from the block to where they were dug. Stats files do not say where a ball nobody touched came down, only where the swing was headed, so those are left off the map until you mark them on film, one click each.
+- **Timeouts and challenges:** under **Team**. See below.
 - **Setter accuracy:** the **Accuracy** tab of the **Setter** page. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
 
 ### What the colors mean
@@ -184,6 +188,14 @@ Open a match, choose **Add a second angle** from the menu, and pick the other ca
 ## Approach timing
 
 On a hitter's page, press **Mark runs on film**. Go frame by frame and press `1` as the ball leaves the setter, `2` at the first step, `3` when both feet are down, and `4` at takeoff. After four runs on a set, it shows when they usually leave, which runs were early or late by a tenth of a second or more, and how steady they are. Marks are made by eye, so they are good to about one frame.
+
+## Timeouts and challenges
+
+Stats files do not say when a timeout was called. If your film has the time between rallies in it, the app finds waits of a minute or more and guesses what each one was: a timeout by the team that was losing points, or a media timeout when a team first reaches 15. Every one is marked as a guess until you keep or change it. Film with the waiting cut out has nothing to find, so add the stops by hand with **Add a stop**.
+
+The page then shows whether the point after a timeout was won more than usual, how long the run was before and after, and who got the first ball. It also shows how often you won the next point after the same trouble *without* a timeout, because a run nearly always ends soon anyway.
+
+**Challenges** is a log: the call, who asked, who saw it and the result, each with its clip. Add one there, or from **More** in the film room at the moment the film is stopped. Over a season it shows which calls are worth a challenge and whose eye to trust.
 
 ## Block timing
 
@@ -274,7 +286,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot and what comes next. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals` and `older`.
+`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium. Its parts are `sample`, `coach`, `defense`, `swap`, `beside`, `reel`, `files` and `photo`.
 

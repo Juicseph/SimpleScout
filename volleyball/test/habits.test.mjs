@@ -1,9 +1,9 @@
-// The middle's route, serve speed, substitutions, block timing, player goals and quick tagging. Run with: node --test volleyball/test/
+// The middle's route, serve speed, substitutions, block timing, player goals, quick tagging, server and passer habits, block touches, and stops in play. Run with: node --test volleyball/test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const CORES = ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'goals', 'flight', 'lens', 'chart', 'risk', 'pace', 'wall', 'beat', 'middle', 'spot', 'next', 'reach', 'subs', 'approach', 'blocktime', 'finder', 'backup'];
+const CORES = ['const', 'geometry', 'rally', 'stats', 'importer', 'touches', 'points', 'defense', 'season', 'goals', 'flight', 'lens', 'chart', 'risk', 'pace', 'wall', 'beat', 'middle', 'spot', 'next', 'reach', 'subs', 'approach', 'blocktime', 'finder', 'backup', 'habits', 'deflect', 'stops'];
 for (const f of CORES) require(`../js/core/${f}.js`);
 require('../sample/sample-data.js');
 const { VB } = globalThis;
@@ -395,4 +395,164 @@ test('the sample says how often the rule is right, and it beats guessing', () =>
   const q = VB.reach.sure(all);
   console.log(`# the closing rule: ${all.length} swings, right on ${q.right} of ${q.n}, always ${q.says} ${q.guess}`);
   assert.ok(q.n > 100 && q.right > q.guess);
+});
+
+/* ---------- server and passer habits ---------- */
+const H = VB.habits;
+const M1 = { id: 'x' };
+let turn = 0;
+const serve = (num, at, land, o = {}) => ({ m: M1, teamId: 't', team: 'A', num, set: 1, ri: turn++, hi: 0, R: { a: turn, b: 0 }, hit: { at: [at, -9.4] }, spot: [land, 5], err: false, pass: 2, won: true, ...o });
+test('a server who moves with the target is found, and one who always stands there is not judged', () => {
+  const tells = Array.from({ length: 20 }, (_, i) => serve('1', 4 + (i % 10) * 0.2, 1 + (i % 10) * 0.7));
+  const none = Array.from({ length: 20 }, (_, i) => serve('2', 4 + (i % 10) * 0.2, 1 + ((i * 7) % 10) * 0.7));
+  const still = Array.from({ length: 20 }, (_, i) => serve('3', 7.5 + (i % 2) * 0.1, 1 + (i % 10) * 0.7));
+  const few = Array.from({ length: 6 }, (_, i) => serve('4', 4 + i * 0.4, 1 + i));
+  const by = Object.fromEntries(H.feet([...tells, ...none, ...still, ...few, serve('1', 0.5, 8, { err: true })]).map((l) => [l.num, l]));
+  assert.ok(by[1].z > H.LUCK && Math.abs(by[2].z) < H.SURE);
+  assert.deepEqual([by[1].n, by[1].halves.map((x) => x.n)], [20, [10, 10]]); // the miss is not in it
+  assert.deepEqual([by[3].halves, by[3].moves, by[4].halves, by[4].moves], [null, false, null, true]);
+  const c = H.clearest(by[1]);
+  assert.ok(c.k / c.n > c.other.k / c.other.n);
+});
+
+test('serves are counted from the start of each turn', () => {
+  turn = 0;
+  const seq = ['1', '1', '1', '2', '1', '1'].map((n, i) => serve(n, 5, 5, { R: { a: i, b: 0 }, team: n === '2' ? 'B' : 'A' }));
+  assert.deepEqual(H.turns(seq).map((r) => r.go), [1, 2, 3, 1, 1, 2]);
+  // With a rally missing nobody knows whether the turn went on.
+  assert.deepEqual(H.turns([seq[0], seq[2], seq[3]]).map((r) => r.go), [1, 1]);
+});
+
+test('first serves are held against the same server’s other serves', () => {
+  // The better server gets all the long turns. Neither is any different on the first serve.
+  const rows = [...Array.from({ length: 20 }, (_, i) => serve('1', 5, 5, { go: 1, won: i % 5 === 0 })), ...Array.from({ length: 5 }, (_, i) => serve('1', 5, 5, { go: 2, won: i % 5 === 0 })),
+    ...Array.from({ length: 10 }, (_, i) => serve('2', 5, 5, { go: 1, won: i % 5 !== 0 })), ...Array.from({ length: 40 }, (_, i) => serve('2', 5, 5, { go: 2, won: i % 5 !== 0 }))];
+  const F = H.firsts(rows);
+  assert.deepEqual([F.won.first.k, F.won.first.n, F.won.rest.k, F.won.rest.n], [12, 30, 33, 45]);
+  near(F.won.z, 0, 1e-9);
+});
+
+const pass = (num, grade, o = {}) => ({ m: M1, teamId: 'u', team: 'B', num, pass: grade, set: 1, rot: 1, ri: turn++, hi: 1, server: '9', next: null, ...o });
+test('going back at a passer is held against how often they pass in that rotation anyway', () => {
+  turn = 0;
+  // Every serve at one passer is no revenge: there is nobody else to serve.
+  const [poor, good] = H.again(Array.from({ length: 12 }, (_, i) => pass('5', i % 3 ? 2 : 0)));
+  assert.deepEqual([poor.k, poor.n, poor.due, poor.z], [4, 4, 4, 0]);
+  assert.deepEqual([good.k, good.n], [7, 7]);
+  // After each poor pass the same one again, and otherwise turn by turn.
+  const nums = [];
+  for (let i = 0; i < 30; i++) nums.push(['5', 0], ['5', 2], ['6', 2], ['7', 2]);
+  const back = H.again(nums.map(([n, g]) => pass(n, g)));
+  assert.ok(back[0].k === 30 && back[0].z > 4 && back[1].z < 0 && H.because(back) > 4);
+});
+
+test('one good pass after a bad one is not yet a recovery', () => {
+  turn = 0;
+  const flat = Array.from({ length: 400 }, (_, i) => pass('5', ((i * i * 31 + i * 17) % 101) < 30 ? 0 : 2));
+  assert.ok(Math.abs(H.recover(flat).z) < 2);
+  turn = 0;
+  const up = H.recover(Array.from({ length: 90 }, (_, i) => pass('5', i % 3 === 0 ? 0 : 2)));
+  assert.ok(up.z < -3 && up.after.poor.length === 0 && up.after.n === 30);
+  assert.equal(H.recover([pass('5', 0), pass('5', 2)]).after.n, 1);
+});
+
+test('where a passer’s ball makes the setter go', () => {
+  const to = (x, y) => ({ next: { kind: 'E', team: 'B', hit: { at: [x, y] } } });
+  const D = H.drags([...Array.from({ length: 6 }, () => pass('5', 3, to(6, -1))), pass('6', 1, to(3, -5)), pass('6', 2, to(8, -2)), pass('6', 0)]);
+  assert.deepEqual(D.aim, [6, -1]);
+  const six = H.drag(D.rows.filter((r) => r.num === '6'), D.aim);
+  assert.deepEqual([six.n, six.set.length, six.left.length, six.right.length, six.deep.length, six.at], [3, 2, 1, 1, 1, [5.5, -3.5]]);
+});
+
+test('the sample gives one server away and leaves out nobody', () => {
+  const serves = VB.touches.serves(touches);
+  const them = H.feet(serves.filter((r) => r.teamId === m.teamB));
+  assert.deepEqual(them.filter((l) => Math.abs(l.z) >= H.SURE).map((l) => l.num), ['6']);
+  assert.equal(H.turns(serves).length, serves.length);
+});
+
+/* ---------- where block touches go ---------- */
+test('a ball nobody played has no spot unless the file bent its line or a coach marked it', () => {
+  const swing = (o) => ({ kind: 'A', hit: { at: [1, -1], mid: null, to: [7, 7], ...o } });
+  const touch = (o) => ({ team: 'B', kind: 'B', hit: { at: [8, -0.1] }, next: null, prev: swing(), ...o });
+  const spot = VB.deflect.spot;
+  assert.equal(spot(touch()), null);
+  assert.equal(spot(touch({ prev: swing({ mid: [3.25, 2] }) })), null); // straight on to where it was headed
+  assert.deepEqual(spot(touch({ prev: swing({ mid: [1, 0], to: [5, 6] }) })), { at: [4, -6], how: 'file' });
+  assert.deepEqual(spot(touch({ prev: swing({ to: [10, 4] }) })), { at: [-1, -4], how: 'file' }); // past the line, and still a kill
+  assert.deepEqual(spot(touch(), { offBlock: [2, 3] }), { at: [7, -3], how: 'film' });
+  assert.deepEqual(spot(touch({ next: { team: 'B', hit: { at: [4, -5] } } })), { at: [4, -5], how: 'file' });
+  assert.deepEqual(spot(touch({ next: { team: 'A', hit: { at: [4, -5] } } })), { at: [5, 5], how: 'file' }); // back to the hitters
+  assert.deepEqual([[4, -1], [4, -4], [4, -8], [4, -10], [9.5, -2], [4, 1]].map(VB.deflect.zoneOf), ['front', 'mid', 'back', 'out', 'out', null]);
+});
+
+test('the sample has balls dug off the block, away from where they were headed', () => {
+  const blocks = VB.touches.blocks(touches);
+  const list = VB.deflect.list(blocks);
+  assert.equal(list.length, blocks.filter((r) => r.fate !== 'stuff' && r.fate !== 'fault').length);
+  const kept = list.filter((r) => r.fate === 'kept');
+  assert.ok(kept.length >= 10 && kept.every((r) => r.spot && r.off > 0) && list.filter((r) => r.fate === 'beaten').every((r) => r.off == null));
+});
+
+/* ---------- stops in play ---------- */
+const Q = VB.stops;
+// Rallies one after another: who won each, and the wait before it.
+const game = (won, waits = [], o = {}) => {
+  let [t, a, b, s] = [100, 0, 0, 'A'];
+  const g = { id: 'g', teamA: 'us', teamB: 'them', bestOf: 5, ...o };
+  return [...won].map((w, i) => {
+    t += waits[i] || 20;
+    const R = { set: 1, a, b, serve: s, won: w, rotA: 1, rotB: 1, hits: [{ team: s, skill: 'S', num: '1' }] };
+    const p = { id: 'g:' + i, m: g, ri: i, R, set: 1, own: a, opp: b, won: w === 'A', serving: s === 'A', span: [t, t + 5], a: { videoId: 'v', t } };
+    t += 5; if (w === 'A') a++; else b++; s = w;
+    return p;
+  });
+};
+test('a long wait is a stop, and the team that was losing points called it', () => {
+  const pts = game('ABBBAABABA', [20, 20, 20, 20, 105, 20, 20, 90, 20, 20]);
+  const F = Q.find(pts);
+  assert.deepEqual(F.list.map((x) => [x.a, x.b, x.kind, x.team, x.run, x.sure]), [[1, 3, 'timeout', 'A', 3, false], [3, 4, 'other', null, 1, false]]);
+  // The coach has the last word, by the score, and can name one the film does not show.
+  const G = Q.find(pts, [{ set: 1, a: 1, b: 3, kind: 'media' }, { set: 1, a: 1, b: 1, kind: 'timeout', team: 'A' }]);
+  assert.deepEqual(G.list.map((x) => [x.a, x.b, x.kind, x.sure]), [[1, 1, 'timeout', true], [1, 3, 'media', true], [3, 4, 'other', false]]);
+});
+
+test('film without the waiting says so, and a slow match does not stop all the time', () => {
+  assert.equal(Q.find(game('ABABAB', Array(6).fill(4))).cut, true);
+  const slow = Q.find(game('ABABABBB', Array(8).fill(45)));
+  assert.deepEqual([slow.cut, slow.list.length], [false, 0]);
+  const other = game('ABAB'); other.slice(2).forEach((p) => { p.a = { ...p.a, videoId: 'w' }; });
+  assert.equal(Q.breaks(other)[1].secs, null); // two files, two clocks
+});
+
+test('the first team to 15 is a media timeout, but not in the last set', () => {
+  const won = 'B'.repeat(15) + 'A'; const waits = won.split('').map((_, i) => (i === 15 ? 110 : 20));
+  assert.equal(Q.find(game(won, waits)).list[0].kind, 'media');
+  assert.equal(Q.find(game(won, waits, { bestOf: 1 })).list[0].kind, 'timeout');
+});
+
+test('a timeout is worth what the team won, against what it usually does', () => {
+  const pts = game('ABBABBBAAB', [20, 20, 20, 105, 20, 20, 20, 105, 20, 20]);
+  const F = Q.find(pts);
+  const w = Q.worth(F.list, pts, 'us');
+  assert.deepEqual([w.n, w.k, w.before, w.after, w.five, w.of, w.rows.length], [2, 2, 2.5, 0, 4, 8, 2]);
+  assert.equal(Q.worth(F.list, pts, 'them').n, 0);
+  assert.equal(w.alone.n, 1); // 1–3 down two in a row and played on
+});
+
+test('a challenge finds its rally, and one nobody was sure of is no loss', () => {
+  const pts = game('ABAB');
+  const c = { id: 'c', set: 1, a: 1, b: 1, call: 'touch', team: 'A', result: 'changed', t: 0 };
+  assert.equal(Q.rallyOf(c, pts), pts[2]);
+  assert.equal(Q.rallyOf({ ...c, a: 9 }, pts), null);
+  assert.deepEqual([c, { ...c, call: 'nonsense' }, { ...c, team: null }, null].map(Q.valid), [true, false, false, false]);
+  const [t] = Q.tally(['changed', 'stood', 'open', 'changed'].map((result) => ({ c: { ...c, result } })), () => 'x');
+  assert.deepEqual([t.n, t.changed.length, t.stood.length], [4, 2, 1]);
+});
+
+test('the sample’s stops and challenges all belong to a rally', () => {
+  const pts = VB.points.list(touches, m.teamA);
+  const F = Q.find(pts, m.stops);
+  assert.deepEqual([F.list.length, F.cut], [m.stops.length, true]);
+  assert.ok(F.list.every((x) => x.sure) && m.challenges.length === 4 && m.challenges.every((c) => Q.valid(c) && Q.rallyOf(c, pts)));
 });

@@ -7,7 +7,7 @@
     ['Film', [['film', 'Matches'], ['rallies', 'Find rallies'], ['reels', 'Reels']]],
     ['Offense', [['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['setter', 'Setter']]],
     ['Serve and defense', [['serve', 'Serve and pass'], ['defense', 'Block and dig']]],
-    ['Team', [['rotations', 'Rotations'], ['oncourt', 'On court'], ['story', 'What decided it'], ['season', 'Season']]],
+    ['Team', [['rotations', 'Rotations'], ['oncourt', 'On court'], ['story', 'What decided it'], ['stops', 'Timeouts and challenges'], ['season', 'Season']]],
     ['Plan', [['matchup', 'Matchup'], ['receive', 'Serve receive'], ['playbook', 'Playbook'], ['cards', 'Wristbands'], ['report', 'Report']]],
   ];
   const NAV = MENU.flatMap(([, pages]) => pages);
@@ -153,7 +153,7 @@
   }
 
   // A report wears the colors of the team it is about.
-  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'matchup', 'receive', 'playbook', 'cards', 'season', 'report'];
+  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'matchup', 'receive', 'playbook', 'cards', 'stops', 'season', 'report'];
   // Buttons, tabs and highlights follow it too. What good, bad and a kill look like never changes, so reports read alike.
   const chrome = (c) => { for (const k of ['app', 'app-ink', 'lit', 'lit-ink']) { if (c) document.documentElement.style.setProperty('--' + k, c[k]); else document.documentElement.style.removeProperty('--' + k); } };
   // The team this workspace is named after.
@@ -205,7 +205,7 @@
   const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
-  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'season', 'report', 'reels'];
+  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'season', 'report', 'reels'];
   VB.app = { ws, team, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {

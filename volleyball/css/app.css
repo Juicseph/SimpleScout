@@ -1307,3 +1307,25 @@ b.good1, b.good2 { color: var(--good); } b.bad1, b.bad2 { color: var(--bad); }
 /* ---------- quick tagging ---------- */
 .quick-won { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 2px 0 10px; } .quick-won .btn { justify-content: center; min-height: 46px; font: 700 17px var(--head); background: #2a2d33; border-color: #3c4048; color: #fff; } .quick-won .btn:hover { background: #343841; }
 .quick-won .btn.on { border-color: #f5c542; } .quick-won .servedot { display: none; } .quick-won .btn.team-A { box-shadow: inset 4px 0 #8ab4f0; } .quick-won .btn.team-B { box-shadow: inset 4px 0 #f2b39b; } .quick-fix { padding-bottom: 8px; }
+
+/* ---------- server and passer habits ---------- */
+.serve-line { stroke-width: 1.6; opacity: .5; fill: none; } .serve-hit { stroke: transparent; stroke-width: 9; fill: none; } .serve-end { stroke: #fff; stroke-width: 1.5; }
+.serves:hover .serve:not(:hover) { opacity: .3; } .serve:hover .serve-line { opacity: 1; stroke-width: 2.4; } .serve:focus-visible .serve-line { opacity: 1; stroke-width: 3; }
+.habit-row { grid-template-columns: minmax(0, 290px) minmax(0, 1fr); }
+.drags { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px 26px; margin-top: 10px; } .drags figure { margin: 0; } .drags figcaption { margin-bottom: 4px; } .drags .linkbtn { font-weight: 700; } .drags svg.court { width: 100%; } .drags figure { max-width: 330px; }
+.aim { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 2.5; } .pull { fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .aim, .pull { pointer-events: none; }
+@media (max-width: 820px) { .habit-row { grid-template-columns: minmax(0, 1fr); } .drags { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; } }
+
+/* ---------- where block touches go ---------- */
+.off-kept .serve-line { stroke: #8b857b; } .off-beaten .serve-line { stroke: #c4350d; } .off-covered .serve-line { stroke: #1a1a1a; stroke-dasharray: 3 3; } .offblock table + table, .offblock .tablewrap + .tablewrap { margin-top: 14px; }
+.note-line { background: var(--card); border-radius: 6px; padding: 9px 12px; }
+.spot-side { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; } .spot-side p { margin: 0; } .spot-side svg.court { width: 100%; } svg.to-click { cursor: crosshair; background: #26221f; border-radius: 6px; } .block-at { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
+.spotting .watch-body { grid-template-columns: minmax(0, 1fr) 380px; } @media (max-width: 820px) { .spotting .watch-body { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- timeouts and challenges ---------- */
+table.stoplist { min-width: 760px; } .stoplist th, .stoplist td { text-align: left; vertical-align: top; } .stoplist td small, .stoplist th small { display: block; font-weight: 400; } .stoplist tbody th { white-space: nowrap; }
+.stop-kind { white-space: nowrap; } .stop-kind select { max-width: 230px; } .stop-kind .flag { margin-left: 8px; } .stoplist .linkbtn { text-align: left; }
+.call-changed { font-weight: 700; } .call-open { color: var(--soft); } table.worth th:first-child { width: 24%; } table.calls th:first-child { width: 36%; }
+.stop-note { margin: 12px 0 0; } .stop-note .linkbtn { padding: 0; font-size: inherit; }
+/* ---------- six tabs on a phone ---------- */
+@media (max-width: 760px) { .serve > .picks .segmented { display: grid; grid-template-columns: repeat(3, auto); gap: 1px; background: var(--line); } .serve > .picks .segmented button:not(.on) { background: var(--card); } .serve > .picks .segmented button + button { border-left: 0; } }

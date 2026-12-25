@@ -30,7 +30,7 @@
     const due = list.reduce((n, x) => n + x.q, 0);
     const v = list.reduce((n, x) => n + x.q * (1 - x.q), 0);
     const hit = list.filter((x) => x.hit);
-    return { k: hit.length, n: list.length, due, z: v > 0 ? (hit.length - due) / Math.sqrt(v) : 0, rows: hit.map((x) => x.cur) };
+    return { k: hit.length, n: list.length, due, v, z: v > 0 ? (hit.length - due) / Math.sqrt(v) : 0, rows: hit.map((x) => x.cur) };
   };
 
   const DOES = [
@@ -56,7 +56,7 @@
         does[d.id] = { k: got.filter(d.is).length, n: got.length, due: w.n ? (w.due / w.n) * got.length : null, z: w.z, rows: got.filter(d.is) };
       }
       const again = odds(mine.filter((x) => aimed(x.prev) && aimed(x.cur)).map(({ prev, cur }) => {
-        const rest = own.get(same(cur)).filter((r) => r !== cur && r !== prev);
+        const rest = own.get(same(cur)).filter((r) => r !== prev);
         return { cur, hit: prev.shotGroup === cur.shotGroup, q: rest.length ? rest.filter((r) => r.shotGroup === prev.shotGroup).length / rest.length : 0 };
       }));
       return { ...a, n: mine.length, rows: mine.map((x) => x.cur), does, again };
@@ -71,9 +71,10 @@
   function chance(rows) {
     const spot = S.groupBy(rows.filter((r) => r.num), (r) => r.m.id + '|' + r.teamId + '|' + r.rot);
     const all = S.groupBy(rows.filter((r) => r.num), (r) => r.m.id + '|' + r.teamId);
-    return (num, cur) => {
-      const near = (spot.get(cur.m.id + '|' + cur.teamId + '|' + cur.rot) || []).filter((r) => r !== cur);
-      const pool = cur.rot && near.length >= FEW ? near : all.get(cur.m.id + '|' + cur.teamId).filter((r) => r !== cur);
+    // The swing before is the one thing known to be theirs, so it is left out. All the others are as likely to be this one.
+    return (num, cur, prev) => {
+      const near = (spot.get(cur.m.id + '|' + cur.teamId + '|' + cur.rot) || []).filter((r) => r !== prev);
+      const pool = cur.rot && near.length >= FEW ? near : all.get(cur.m.id + '|' + cur.teamId).filter((r) => r !== prev);
       return pool.length ? pool.filter((r) => r.num === num).length / pool.length : 0;
     };
   }
@@ -81,7 +82,7 @@
   function setter(rows, { from = '', to = '' } = {}) {
     const back = S.goBack(rows);
     const q = chance(rows);
-    return SETS.map((a) => ({ ...a, ...odds(back[a.id].filter((x) => !from || x.prev.num === from).map(({ prev, cur }) => ({ cur, hit: cur.num === (to || prev.num), q: q(to || prev.num, cur) }))) }));
+    return SETS.map((a) => ({ ...a, ...odds(back[a.id].filter((x) => !from || x.prev.num === from).map(({ prev, cur }) => ({ cur, hit: cur.num === (to || prev.num), q: q(to || prev.num, cur, prev) }))) }));
   }
 
   /* What is not just as usual, surest first: { cond, outcome, k, n, base, z, rows }. name(num) words a hitter. */
@@ -98,5 +99,5 @@
     return out.sort((x, y) => Math.abs(y.z) - Math.abs(x.z));
   }
 
-  VB.next = { LUCK, AFTER, SETS, swings, hitters, setter, stands };
+  VB.next = { LUCK, AFTER, SETS, swings, odds, hitters, setter, stands };
 })(typeof window !== 'undefined' ? window : globalThis);

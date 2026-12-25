@@ -70,6 +70,9 @@
       h('section', {}, h('h2', {}, 'Blockers'), VB.views.sheet('Player', ['Touches', 'Stuffs', 'Kept up', 'Covered', 'Beaten', ...(faults ? ['Net faults'] : [])], S.mix(blocks, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: blockLine(m.rows) })), (rs, t) => play(rs, `blocks, ${t}`), cfg.minN),
         h('p', { class: 'muted small' }, 'Kept up: their own side played the ball on. Covered: the hitters got it back. Beaten: the hitters scored off the block.'))));
 
+    const touches = VB.views.blockTouches({ blocks, team, play, again: () => VB.app.render(), minN: cfg.minN });
+    if (touches) root.append(touches);
+
     const timing = VB.views.blockTiming({ faced, team, play, again: () => VB.app.render(), minN: cfg.minN });
     if (timing) root.append(timing);
 

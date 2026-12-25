@@ -164,8 +164,19 @@
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },
           vid() && !player.angle.has ? { label: 'Add a second angle', run: () => player.angle.add() } : null,
           attacks.length ? { label: 'Line up film and tags', run: () => { lineOpen = true; if (!lining()) { lineOpen = false; return ui.toast('Open the video first.'); } if (!sel) checkFirst(); else open(sel); } } : null,
+          vid() ? { label: 'Log a challenge here', run: () => logChallenge() } : null,
           { label: 'Export this match', run: () => ui.download(`${match.title}.sideout.json`, JSON.stringify(store.backup(match.id))) },
         ]) }, ui.icon('more')));
+    }
+
+    // The rally on screen, or the last one before it: a challenge comes after the whistle.
+    function logChallenge() {
+      player.video.pause();
+      const t = nowT();
+      const points = store.ralliesOf(match.id) ? VB.points.list(VB.touches.list(match, store.ralliesOf(match.id), attacks), match.teamA) : [];
+      const p = points.filter((x) => x.a.videoId === vid().id && x.span[0] <= t).pop();
+      const c = ctx();
+      VB.views.challengeDialog(match, { at: { ...(p ? { set: p.set, a: p.R.a, b: p.R.b } : { set: c.set, a: c.a, b: c.b }), videoId: vid().id, t }, team: match.focus === 'B' ? 'B' : 'A', done: () => ui.toast('Challenge logged.', { label: 'See them all', run: () => VB.app.go('#/stops/challenges') }) });
     }
 
     /* ---------- context: set, score, serve, rotation, side ---------- */

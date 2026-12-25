@@ -33,6 +33,14 @@ const near = (v, sd) => v + gauss() * sd;
 let beat = 71;
 const wobble = (sd) => { let g = 0; for (let i = 0; i < 6; i++) { beat = (Math.imul(beat, 1664525) + 1013904223) >>> 0; g += beat / 4294967296; } return Math.max(-2, Math.min(2, (g - 3) * 1.41)) * sd; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Where each server stands, meters from their own left, and how far they step the way they mean to serve. Two of them give it away.
+// This and the balls off the block have their own random numbers too, and change no timing, so older notes on this film still fit.
+let spotSeed = 977;
+const spotRnd = () => { spotSeed = (spotSeed * 48271) % 2147483647; return spotSeed / 2147483647; };
+const spread = (sd) => (spotRnd() + spotRnd() + spotRnd() - 1.5) * 2 * sd;
+const HOMES = { 4: 7.4, 11: 6.1, 9: 7.7, 14: 2.6, 2: 4.6, 21: 7.6, 3: 7.8, 7: 7.1, 6: 5.2, 12: 7.5, 10: 1.9, 15: 6.8, 5: 7.6 };
+const LEANS = { 11: 0.42, 6: 0.5 };
+const standFor = (num, landX) => Math.round(clamp((HOMES[num] || 7.6) + (LEANS[num] || 0) * (landX - 4.4) + spread(LEANS[num] ? 0.28 : 0.4), 0.4, 8.6) * 100) / 100;
 function choose(weights) {
   const e = Object.entries(weights).filter(([, w]) => w > 0);
   let r = rnd() * e.reduce((s, [, w]) => s + w, 0);
@@ -102,6 +110,7 @@ function chooseShot(key, role, type, q, stage) {
   return choose(w);
 }
 
+const soft = (shot) => shot === 'tip' || shot === 'roll';
 function chooseResult(key, role, type, shot, q, stage) {
   if (shot === 'tool') return 'kill';
   let k = { 3: 0.44, 2: 0.36, 1: 0.24, 0: 0.12 }[q];
@@ -237,7 +246,6 @@ function simulate(cfg) {
     base(S, t + 0.8, 1.0, true); base(R, t + 0.8, 1.0, false);
     const ts = t + 1.3;
     const from = [7.6, -9.4];
-    fly(t - 0.4, ts, at(S, from, 1.1), at(S, from, 2.4), 0.5);
     let winner = null;
     const r2 = (p) => p && p.map((v) => Math.round(v * 100) / 100);
     const flip = (p) => [9 - p[0], -p[1]];
@@ -248,6 +256,12 @@ function simulate(cfg) {
     const roll = rnd();
     let P = [clamp(near(4.6, 1.8), 1, 8), clamp(near(-6.6, 0.8), -8.4, -4.5)];
     let tb = ts + 1.05;
+    if (cfg.rich) {
+      from[0] = standFor(sixOf(S)[0], 9 - P[0]);
+      const role = ORDER.find((r) => zoneOf(r, rotOf(S)) === 1);
+      last(k(S, forMiddle(S, role) ? 'L' : role)).x = world(S, [from[0], -9.8])[0];
+    }
+    fly(t - 0.4, ts, at(S, from, 1.1), at(S, from, 2.4), 0.5);
     if (roll < 0.08) { // serve error
       const long = [near(5, 2), 9.9];
       fly(ts, tb, at(S, from, 2.4), at(S, long, 0.1), 1.1); winner = R;
@@ -358,6 +372,9 @@ function simulate(cfg) {
         wall.push([numOf(D, r), Math.round((tc + lag - 0.34) * FPS) / FPS]);
       });
 
+      // Some of the balls they dig come off the block first, shorter or longer than the swing was headed.
+      const off = cfg.rich && result === 'dug' && !soft(shot) && type !== 'Dump' && spotRnd() < 0.3 ? [clamp(9 - land[0] + spread(1.8), 0.4, 8.6), -clamp(land[1] + (spotRnd() < 0.55 ? 1.9 : -3) + spread(1), 1.2, 9.6)].map((v) => Math.round(v * 100) / 100) : null;
+      if (off) touch(D, numOf(D, fr[0][0]), 'B', tempo, '+', tc + 0.08, { at: r2([9 - c[0], -0.1]) });
       if (stuffed || tool) touch(D, numOf(D, fr[0][0]), 'B', tempo, stuffed ? '#' : '=', tc + 0.08, { at: r2([9 - c[0], -0.1]) });
       const noisy = (p) => [Math.round(near(p[0], 0.06) * 100) / 100, Math.round(near(p[1], 0.06) * 100) / 100];
       if (cfg.focus === 'both' || cfg.focus === T) {
@@ -372,16 +389,17 @@ function simulate(cfg) {
         if (cfg.rich && D === 'A' && wall.length && ctx.set < 3) a.blockAt = { hit: Math.round(tc * FPS) / FPS, by: Object.fromEntries(wall) };
         attacks.push(a);
       }
-      const soft = shot === 'tip' ? [0.85, 0.7] : shot === 'roll' ? [0.85, 0.9] : [0.45, 0];
+      const arc = shot === 'tip' ? [0.85, 0.7] : shot === 'roll' ? [0.85, 0.9] : [0.45, 0];
       let tl;
       if (result === 'blocked') { fly(tc, tc + 0.08, at(T, c, 2.85), at(T, [c[0], -0.1], 2.8), 0); tl = tc + 0.42; fly(tc + 0.08, tl, at(T, [c[0], -0.1], 2.8), at(T, land, 0.1), 0); }
       else if (land[1] < 0) { tl = tc + 0.6; fly(tc, tc + 0.12, at(T, c, 2.85), at(T, [land[0], -0.1], 1.9), 0); fly(tc + 0.12, tl, at(T, [land[0], -0.1], 1.9), at(T, land, 0.1), 0); }
       else if (shot === 'tool') { fly(tc, tc + 0.1, at(T, c, 2.85), at(T, [c[0], 0.2], 2.8), 0); tl = tc + 0.75; fly(tc + 0.1, tl, at(T, [c[0], 0.2], 2.8), at(T, land, 0.1), 0.4); }
-      else { tl = tc + soft[0]; fly(tc, tl, at(T, c, 2.85), at(T, land, result === 'dug' ? 0.7 : 0.1), soft[1]); }
+      else if (off) { tl = tc + arc[0]; fly(tc, tc + 0.08, at(T, c, 2.85), at(T, [c[0], 0.1], 2.8), 0); fly(tc + 0.08, tl, at(T, [c[0], 0.1], 2.8), at(D, off, 0.7), 0.35); }
+      else { tl = tc + arc[0]; fly(tc, tl, at(T, c, 2.85), at(T, land, result === 'dug' ? 0.7 : 0.1), arc[1]); }
 
       if (result === 'dug') {
         base(T, tl + 0.7, 0.7, false);
-        T = D; transition = true; tb = tl; P = [9 - land[0], -land[1]];
+        T = D; transition = true; tb = tl; P = off || [9 - land[0], -land[1]];
         continue;
       }
       winner = result === 'kill' ? T : D;
@@ -566,6 +584,31 @@ function slips(rallies, attacks) {
   slip(58, (R, ri) => { const l = R.hits.length - 1; return R.hits[l].skill === 'A' && R.hits[l].grade === '#' && at(ri, l) ? l : -1; }, (R, hi, ri) => { R.hits[hi].grade = '='; at(ri, hi).result = 'error'; });
 }
 
+/* Timeouts and challenges as a coach would have written them down. The film goes straight from rally to rally, so the app cannot find them. */
+function stopsFor(rallies) {
+  const stops = [];
+  const left = {};
+  rallies.forEach((R, i) => {
+    const run = rallies.slice(Math.max(0, i - 3), i);
+    if (run.length < 3 || run.some((x) => x.set !== R.set || x.won !== run[0].won) || stops.some((x) => x.set === R.set && R.a + R.b - x.a - x.b < 4)) return;
+    const team = rally.other(run[0].won);
+    const key = R.set + team;
+    if ((left[key] = (left[key] ?? 2) - 1) >= 0) stops.push({ set: R.set, a: R.a, b: R.b, kind: 'timeout', team });
+  });
+  for (const set of [1, 2]) { const i = rallies.findIndex((R) => R.set === set && Math.max(R.a, R.b) === 15); if (i > 0 && !stops.some((x) => x.set === set && Math.abs(x.a + x.b - rallies[i].a - rallies[i].b) < 4)) stops.push({ set, a: rallies[i].a, b: rallies[i].b, kind: 'media' }); }
+  return stops.sort((x, y) => x.set - y.set || x.a + x.b - y.a - y.b);
+}
+function challengesFor(rallies, id) {
+  const end = (R) => R.hits[R.hits.length - 1];
+  const wants = [
+    [6, (R) => end(R).skill === 'A' && end(R).grade === '=' && end(R).team === 'A', { call: 'touch', team: 'A', who: 'Assistant coach', result: 'stood', note: 'We saw a touch on the block.' }],
+    [24, (R) => end(R).skill === 'A' && end(R).grade === '#' && end(R).team === 'A', { call: 'line', team: 'B', who: '', result: 'stood', note: '' }],
+    [40, (R) => end(R).skill === 'B' && end(R).grade === '=' && end(R).team === 'B', { call: 'touch', team: 'A', who: 'L. Hart', result: 'changed', note: 'Called out, but it came off their block.' }],
+    [62, (R) => end(R).skill === 'A' && end(R).grade === '=' && end(R).team === 'B', { call: 'line', team: 'A', who: 'V. Shaw', result: 'changed', note: 'First called in.' }],
+  ];
+  return wants.map(([from, is, c], i) => { const R = rallies.find((x, n) => n >= from && is(x)); return { id: `${id}-c${i + 1}`, set: R.set, a: R.a, b: R.b, videoId: `${id}-v1`, t: end(R).t, ...c }; });
+}
+
 (async () => {
   const cfgs = [
     { id: 'sample-m1', A: 'ridgeline', B: 'copper', camera: 'end', focus: 'both', bestOf: 3, sets: 3, start: [1, 2], date: '2026-10-17', file: 'ridgeline-copper-valley.webm', second: { file: 'ridgeline-copper-valley-sideline.webm', from: 2 }, marked: '11', rich: true },
@@ -581,9 +624,10 @@ function slips(rallies, attacks) {
     out.matches.push({ id: c.id, wsId: ws, teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: c.date, camera: c.camera, focus: c.focus, bestOf: c.bestOf, clip: { pre: 3, post: 1.6 }, ctx: { ...sim.ctx, team: c.focus === 'both' ? sim.ctx.team : c.focus }, videos: [{ id: c.id + '-v1', name: c.file, src: 'sample/' + c.file, court: courtOf(c.camera) }],
       ...(c.second ? { angles: [{ id: c.id + '-v2', of: c.id + '-v1', name: c.second.file, src: 'sample/' + c.second.file, label: 'Sideline', pairs: [[30, 30 - c.second.from]] }] } : {}) });
     if (c.hurried) slips(sim.rallies, sim.attacks);
+    if (c.rich) Object.assign(out.matches[out.matches.length - 1], { stops: stopsFor(sim.rallies), challenges: challengesFor(sim.rallies, c.id) });
     out.attacks.push(...sim.attacks);
     const side = (x) => ({ setters: [x.six.S.num], players: Object.fromEntries([...Object.values(x.six), ...(c.rich ? [x.sub.p] : [])].map((p) => [p.num, { pos: p.pos, libero: p.pos === 'DS' }])) });
-    out.rallies[c.id] = { ...(c.rich ? { v: 2 } : {}), teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
+    out.rallies[c.id] = { ...(c.rich ? { v: 3 } : {}), teams: { A: side(A), B: side(B) }, rallies: sim.rallies };
     console.log(c.id, 'attacks', sim.attacks.length, 'minutes', (sim.duration / 60).toFixed(1), 'sets', sim.bug.filter((b) => !b.serve).map((b) => `${b.a}-${b.b}`).join(' '));
     jobs.push([c, sim]);
   }

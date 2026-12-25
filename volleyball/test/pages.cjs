@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals or older
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect or stops
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -1102,6 +1102,10 @@ async function older(b) {
     pack.rallies.forEach((r) => r.hits.forEach((x) => { delete x.code; if (x.skill === 'S') x.t = Math.round((x.t + 0.2) * 100) / 100; }));
     const own = pack.rallies.findIndex((r) => r.hits.length > 4);
     delete pack.v; // samples did not say which one they were
+    // and had no blocks that were kept up, no stops and no challenges
+    const at = new Map(s.attacksOf('sample-m1').map((a) => [a.rally.join(':'), a]));
+    pack.rallies.forEach((r, ri) => { const had = r.hits.slice(); r.hits = had.filter((x) => x.skill !== 'B' || x.grade !== '+'); had.forEach((x, hi) => { const a = at.get(`${ri}:${hi}`); if (a) a.rally = [ri, r.hits.indexOf(x)]; }); });
+    const m = s.data.matches.get('sample-m1'); delete m.stops; delete m.challenges; await s.put('matches', m);
     pack.rallies[own].first = 'corrected';
     pack.rallies[own].hits[0].num = '99';
     await s.saveRallies('sample-m1', pack);
@@ -1117,15 +1121,135 @@ async function older(b) {
     const s = VB.store;
     const [a, f] = [s.ralliesOf('sample-m1'), VB.SAMPLE.rallies['sample-m1']];
     const t = s.data.teams.get('sample-ridgeline').roster;
-    return { same: a.rallies.filter((r, i) => i !== own && JSON.stringify([r.hits, r.six]) === JSON.stringify([f.rallies[i].hits, f.rallies[i].six])).length === f.rallies.length - 1, kept: a.rallies[own].hits[0].num, marks: s.attacksOf('sample-m1').filter((x) => x.blockAt).length === VB.SAMPLE.attacks.filter((x) => x.blockAt).length, sub: t.some((x) => x.num === '17'), name: t.find((x) => x.num === '11').name, goals: s.kv.goals['sample-ridgeline'] };
+    return { same: a.rallies.filter((r, i) => i !== own && JSON.stringify([r.hits, r.six]) === JSON.stringify([f.rallies[i].hits, f.rallies[i].six])).length === f.rallies.length - 1, kept: a.rallies[own].hits[0].num, marks: s.attacksOf('sample-m1').filter((x) => x.blockAt).length === VB.SAMPLE.attacks.filter((x) => x.blockAt).length, places: s.attacksOf('sample-m1').every((x) => { const f0 = VB.SAMPLE.attacks.find((y) => y.id === x.id); return x.rally[0] === own || String(x.rally) === String(f0.rally); }), calls: [s.data.matches.get('sample-m1').stops.length > 5, s.data.matches.get('sample-m1').challenges.length], sub: t.some((x) => x.num === '17'), name: t.find((x) => x.num === '11').name, goals: s.kv.goals['sample-ridgeline'] };
   }, was);
-  eq(now, { same: true, kept: '99', marks: true, sub: true, name: 'My name for them', goals: { 11: { hit: 0.4 } } }, 'an older sample is brought up to date, and corrections, names and goals stay');
+  eq(now, { same: true, kept: '99', marks: true, places: true, calls: [true, 4], sub: true, name: 'My name for them', goals: { 11: { hit: 0.4 } } }, 'an older sample is brought up to date, and corrections, names and goals stay');
+  await p.close();
+}
+
+/* ---------- what servers and passers give away ---------- */
+async function habits(b) {
+  const p = await open(b, '#/serve');
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.app.setScope({ teamId: m.teamB, matchIds: [m.id] }); VB.app.render(); });
+  await button(p, 'Server habits').click();
+  const want = await p.evaluate(() => { const t = VB.app.team().id; const l = VB.habits.feet(VB.touches.serves(VB.app.touches(true).all).filter((r) => r.teamId === t)); return { servers: l.length, six: l.find((x) => x.num === '6').n }; });
+  eq(await p.locator('table.feet tbody tr').count(), want.servers, 'a line for every server');
+  ok(/^#6/.test(await p.locator('.tells .tell').first().innerText()), 'the server who gives it away stands out first', await p.locator('.tells').first().innerText());
+  eq(await p.locator('.serves .serve').count(), want.six, 'and every serve of theirs is on the court');
+  await p.locator('.serves .serve-end').last().click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), 1, 'a click on a serve plays it');
+  await p.locator('dialog.watch').getByRole('button', { name: 'Close' }).click();
+  await p.getByLabel('Server in the picture').selectOption('10');
+  const say = await p.locator('.habit-row').innerText();
+  ok(/nothing to read|too few to compare|compared with where/.test(say) && !/NaN|undefined/.test(say), 'another server can be looked at', say.slice(0, 300));
+  await button(p, 'Passer habits').click();
+  const drags = await p.evaluate(() => { const t = VB.app.team().id; const D = VB.habits.drags(VB.touches.passes(VB.app.touches(true).all).filter((r) => r.teamId === t)); return D.rows.filter((r) => r.from).length; });
+  ok(await p.locator('.drags figure').count() >= 2 && await p.locator('.drags .aim').count() >= 2, 'a small court for each passer', drags);
+  ok(!/NaN|undefined|\[object/.test(await p.locator('main').innerText()), 'and nothing is missing a number', '');
+  await p.setViewportSize({ width: 400, height: 800 });
+  eq(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, 'the six tabs fit on a phone');
+  await p.close();
+}
+
+/* ---------- where block touches go ---------- */
+async function deflect(b) {
+  const p = await open(b, '#/defense');
+  const count = () => p.evaluate(() => { const at = new Map(VB.store.attacksOf('sample-m1').map((a) => [a.rally.join(':'), a])); const l = VB.deflect.list(VB.touches.blocks(VB.app.touches(true).all).filter((r) => r.teamId === VB.app.team().id), (r) => at.get(`${r.ri}:${r.hi - 1}`)); return [l.length, l.filter((r) => r.spot).length, l.filter((r) => r.how === 'film').length]; });
+  const [all, known] = await count();
+  ok(all > 5 && known > 5, 'the sample has block touches', [all, known]);
+  eq(await p.locator('.offblock .serve').count(), known, 'every one with a spot is on the court');
+  // As a stats file has them: the line stops where the swing was headed.
+  const blind = await p.evaluate(async () => {
+    const pack = VB.store.ralliesOf('sample-m1'); let n = 0;
+    pack.rallies.forEach((R) => R.hits.forEach((x, i) => { const y = R.hits[i + 1]; if (x.skill === 'A' && y && y.skill === 'B' && y.team === 'A' && y.grade === '=') { x.mid = null; x.to = [5, 6]; n++; } }));
+    await VB.store.saveRallies('sample-m1', pack); VB.app.render(); return n;
+  });
+  ok(blind > 1, 'some of them end the rally', blind);
+  eq(await p.locator('.offblock .serve').count(), known - blind, 'without a spot in the file they are left off the map');
+  ok(new RegExp(`${blind} of the ${blind} lost ones are not on the map`).test(await p.locator('.offblock .note-line').innerText()), 'and the page says so', await p.locator('.offblock .note-line').innerText());
+  await button(p, 'Mark the rest on film').click();
+  await p.waitForSelector('dialog.spotting svg.court');
+  const box = await p.locator('.spot-side svg.court').boundingBox();
+  await p.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.7);
+  await p.waitForFunction((n) => document.querySelector('.spotting .watch-head .muted').textContent === `1 of ${n} marked`, blind);
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.querySelector('dialog.spotting'));
+  eq((await count()).slice(1), [known - blind + 1, 1], 'one click on the court puts it on the map');
+  eq(await p.locator('.offblock .serve').count(), known - blind + 1, 'and the page shows it at once');
+  await p.locator('.offblock').getByRole('button', { name: 'Left front', exact: true }).click();
+  ok(await p.locator('.offblock .serve').count() < known, 'the map can be cut by where the block was', '');
+  await p.close();
+}
+
+/* ---------- timeouts and challenges ---------- */
+async function stops(b) {
+  const p = await open(b, '#/stops');
+  const n = await p.evaluate(() => VB.store.data.matches.get('sample-m1').stops.length);
+  eq(await p.locator('.stoplist tbody tr').count(), n, 'the stops the coach wrote down are listed');
+  ok(/cut out/.test(await p.locator('.note-line').innerText()), 'and the page says this film has no waiting in it', '');
+  ok(!/NaN|undefined/.test(await p.locator('main').innerText()), 'every number is there', await p.locator('table.worth').first().innerText());
+  await button(p, 'Add a stop').click();
+  await p.locator('dialog').getByRole('button', { name: 'Add', exact: true }).click();
+  await p.waitForFunction((k) => document.querySelectorAll('.stoplist tbody tr').length === k, n + 1);
+  await p.locator('.stoplist select').first().selectOption('forget');
+  await p.waitForFunction((k) => document.querySelectorAll('.stoplist tbody tr').length === k, n);
+  console.log('ok  a stop can be added by hand and taken away');
+  // Film with the waiting left in: the stop is found, and stays a guess until it is kept.
+  await p.evaluate(async () => {
+    const m = VB.store.data.matches.get('sample-m1'); const pack = VB.store.ralliesOf(m.id); m.stops = [];
+    const i = pack.rallies.findIndex((R, k) => k > 4 && R.set === 1 && [1, 2].every((j) => pack.rallies[k - j].won === R.serve && pack.rallies[k - j].serve === R.serve));
+    const late = new Map(VB.store.attacksOf(m.id).map((a) => [a, 0]));
+    pack.rallies.forEach((R, k) => { const add = k * 16 + (k >= i ? 90 : 0); R.hits.forEach((x) => { x.t += add; }); for (const a of late.keys()) if (a.rally[0] === k) late.set(a, add); });
+    for (const [a, add] of late) a.t += add;
+    await VB.store.saveRallies(m.id, pack); VB.app.render();
+  });
+  eq([await p.locator('.stoplist tbody tr').count(), await p.locator('.stoplist .flag').count()], [1, 1], 'a long wait on film is found and called a guess');
+  ok(/^timeout [AB]$/.test(await p.locator('.stoplist select').inputValue()), 'a timeout by the team that was losing points', await p.locator('.stoplist select').inputValue());
+  await button(p, 'Keep the guess').click();
+  await p.waitForFunction(() => !document.querySelector('.stoplist .flag'));
+  eq(await p.evaluate(() => VB.store.data.matches.get('sample-m1').stops.length), 1, 'one click keeps it');
+  await p.locator('.stoplist select').selectOption('challenge');
+  await p.waitForSelector('dialog h2:has-text("Log a challenge")');
+  await p.locator('dialog').getByRole('button', { name: 'Cancel' }).click();
+  // The log.
+  await p.getByRole('link', { name: 'Challenges', exact: true }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.stoplist tbody tr').length === 4);
+  await button(p, 'Log a challenge').click();
+  await p.locator('dialog').getByLabel('The call').selectOption('net');
+  await p.locator('dialog').getByLabel(/^Who saw it/).fill('Libero');
+  await p.locator('dialog').getByRole('button', { name: 'Call stood' }).click();
+  await p.locator('dialog').getByRole('button', { name: 'Save' }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.stoplist tbody tr').length === 5);
+  ok(/Net fault\s+1\s+0 of 1/.test(await p.locator('table.calls').first().innerText()), 'a logged challenge counts under its call', await p.locator('table.calls').first().innerText());
+  ok(/Libero\s+1\s+0 of 1\s+1/.test(await p.locator('table.calls').nth(1).innerText()), 'and under who saw it', await p.locator('table.calls').nth(1).innerText());
+  await button(p, 'Watch all').click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), 5, 'each keeps its clip');
+  await p.locator('dialog.watch').getByRole('button', { name: 'Close' }).click();
+  await p.locator('.stoplist tbody tr').first().getByRole('button', { name: /^Change or remove/ }).click();
+  await p.locator('.menu button', { hasText: 'Remove' }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.stoplist tbody tr').length === 4);
+  await button(p, 'Undo').click();
+  await p.waitForFunction(() => document.querySelectorAll('.stoplist tbody tr').length === 5);
+  console.log('ok  a challenge can be removed and brought back');
+  // From the film room, at the moment on screen.
+  await p.evaluate(() => { location.hash = '#/room/sample-m1'; });
+  await p.waitForFunction(() => { const v = document.querySelector('.room video'); return v && v.readyState > 1; });
+  await p.evaluate(() => { document.querySelector('.room video').currentTime = 40; });
+  await p.waitForTimeout(300);
+  await p.locator('.room-head').getByRole('button', { name: 'More' }).click();
+  await p.locator('.menu button', { hasText: 'Log a challenge here' }).click();
+  await p.locator('dialog').getByRole('button', { name: 'Save' }).click();
+  await p.waitForFunction(() => VB.store.data.matches.get('sample-m1').challenges.length === 6);
+  const logged = await p.evaluate(() => VB.store.data.matches.get('sample-m1').challenges.map((c) => c.t));
+  ok(logged.some((t) => Math.abs(t - 40) < 0.5), 'the film room logs the moment on screen', logged);
   await p.close();
 }
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older };
+  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

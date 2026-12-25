@@ -141,18 +141,22 @@
     const [mine, fresh] = [ralliesOf(id), VB.SAMPLE.rallies[id]];
     if (!mine || !data.matches.has(id) || mine.rallies.length !== fresh.rallies.length || (mine.v || 0) >= (fresh.v || 0)) return;
     const now = JSON.parse(JSON.stringify(fresh));
+    const core = (r) => r.hits.filter((x) => x.skill !== 'B' || x.grade !== '+'); // older ones left out blocks that were kept up
+    const same = (r, f) => { const [p, q] = [core(r), core(f)]; return p.length === q.length && p.every((x, j) => x.skill === q[j].skill && x.team === q[j].team && x.grade === q[j].grade); };
+    const took = new Set();
     mine.rallies.forEach((r, i) => {
       const f = now.rallies[i];
-      if (r.first) return; // corrected in the stats file check
-      if (r.hits.length !== f.hits.length || r.hits.some((x, j) => x.skill !== f.hits[j].skill || x.team !== f.hits[j].team || x.grade !== f.hits[j].grade)) return;
+      if (r.first || !same(r, f)) return; // corrected in the stats file check
+      if (r.fix && r.fix.length && r.hits.length !== f.hits.length) return; // moved in 3D, and those count the touches
       r.six = f.six;
       r.hits = f.hits;
+      took.add(i);
     });
     for (const t of ['A', 'B']) mine.teams[t].players = { ...now.teams[t].players, ...mine.teams[t].players };
     mine.v = fresh.v;
     await saveRallies(id, mine);
-    // the block marks go with the film, which is new too
-    const marks = VB.SAMPLE.attacks.filter((a) => a.matchId === id && a.blockAt && data.attacks.has(a.id)).map((a) => ({ ...data.attacks.get(a.id), blockAt: JSON.parse(JSON.stringify(a.blockAt)) }));
+    // the block marks and the place in the rally go with the film, which is new too
+    const marks = VB.SAMPLE.attacks.filter((a) => a.matchId === id && data.attacks.has(a.id)).map((a) => ({ ...data.attacks.get(a.id), ...(a.blockAt ? { blockAt: JSON.parse(JSON.stringify(a.blockAt)) } : {}), ...(a.rally && took.has(a.rally[0]) ? { rally: [...a.rally] } : {}) }));
     if (marks.length) await put('attacks', ...marks);
     const teams = VB.SAMPLE.teams.filter((t) => data.teams.has(t.id)).map((t) => { const have = data.teams.get(t.id); return { ...have, roster: [...have.roster, ...t.roster.filter((p) => !have.roster.some((x) => x.num === p.num))] }; });
     if (teams.length) await put('teams', ...teams);
@@ -172,7 +176,9 @@
         const runs = s.attacks.filter((a) => a.steps && data.attacks.has(a.id)).map((a) => ({ steps: a.steps, ...data.attacks.get(a.id) }));
         if (runs.length) await put('attacks', ...runs);
       }
-      if (add.length || angle) await put('matches', mine);
+      const calls = mine && ['stops', 'challenges'].filter((k) => m[k] && !mine[k]); // nothing written down there yet
+      for (const k of calls || []) mine[k] = JSON.parse(JSON.stringify(m[k]));
+      if (add.length || angle || (calls && calls.length)) await put('matches', mine);
     }
     for (const [id, pack] of Object.entries((s && s.rallies) || {})) {
       if (ralliesOf(id)) await newerSample(id);
