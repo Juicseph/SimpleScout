@@ -35,7 +35,7 @@
     if (tab === 'speed') return VB.views.servePace(root, { serves: every, faced: T.serves(got.all).filter((r) => !mine(r)), all: T.serves(got.all), team, play: (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN: cfg.minN });
     if (!rows.length) return root.append(h('p', { class: 'blank-line' }, isServe ? 'No serves by this team in this film.' : 'No passes by this team in this film.'));
     const each = { team, play: (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN: cfg.minN };
-    if (tab === 'server') return VB.views.serverHabits(root, { serves: every, all: T.serves(got.all), passes: T.passes(got.all).filter((r) => !mine(r)), ...each });
+    if (tab === 'server') return VB.views.serverHabits(root, { serves: every, all: T.serves(got.all), passes: T.passes(got.all).filter((r) => !mine(r)), points: VB.points.list(got.all, team.id), ...each });
     if (tab === 'passer') return VB.views.passerHabits(root, { passes: every, ...each });
     const subject = who ? VB.app.who(who) : team.name;
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);

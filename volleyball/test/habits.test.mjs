@@ -556,3 +556,51 @@ test('the sample’s stops and challenges all belong to a rally', () => {
   assert.deepEqual([F.list.length, F.cut], [m.stops.length, true]);
   assert.ok(F.list.every((x) => x.sure) && m.challenges.length === 4 && m.challenges.every((c) => Q.valid(c) && Q.rallyOf(c, pts)));
 });
+
+/* ---------- the wait before the serve ---------- */
+// Serves by hand: who, which serve of the turn, how long the wait was, and whether it was missed.
+const timedServe = (i, num, go, wait, err = false, id = 'g') => [{ m: { id }, ri: i, num, go, err, pass: err ? null : 2, won: !err, teamId: 'us' }, [`${id}:${i}`, wait]];
+const onClock = (list) => { const x = list.map((r) => timedServe(...r)); return VB.habits.clock(x.map((r) => r[0]), new Map(x.map((r) => r[1]))); };
+test('waits come from the rallies, without the timeouts, and not from film that was cut', () => {
+  const pts = game('ABBBAABABA', [20, 21, 22, 23, 105, 24, 25, 26, 27, 28]);
+  const W = VB.habits.waits(pts);
+  assert.deepEqual([...W.at], [['g:1', 21], ['g:2', 22], ['g:3', 23], ['g:5', 24], ['g:6', 25], ['g:7', 26], ['g:8', 27], ['g:9', 28]]);
+  assert.equal(W.cut, 0);
+  const short = VB.habits.waits(game('ABABAB', Array(6).fill(4)));
+  assert.deepEqual([short.at.size, short.cut], [0, 1]);
+});
+
+test('a server is quick or slow against their own usual, and first serves against first serves', () => {
+  // First serves take 5 seconds longer. One server is slow all the time, and only one serve of each kind was rushed.
+  const list = [];
+  let i = 0;
+  for (const [num, base] of [['1', 20], ['2', 26]]) for (const go of [1, 2, 3, 1, 2, 3, 1, 2]) list.push([i, num, go, base + (go === 1 ? 5 : 0) + (i++ % 8) * 0.01]);
+  list.push([i++, '1', 1, 21], [i++, '2', 2, 22]);
+  const C = onClock(list);
+  const rushed = C.rows.filter((r) => r.off < -2);
+  assert.deepEqual(rushed.map((r) => [r.num, r.wait]).sort(), [['1', 21], ['2', 22]]);
+  assert.ok(C.rows.filter((r) => !rushed.includes(r)).every((r) => Math.abs(r.off) < 0.2), 'a first serve or a slow server is not slow for them');
+  assert.ok(C.first > C.later + 3);
+});
+
+test('rushing is told from a server who misses a lot', () => {
+  const rush = [], wild = [];
+  let i = 0;
+  // Every miss of these two comes on a quick one.
+  for (const num of ['1', '2']) for (let k = 0; k < 20; k++) rush.push([i++, num, 2, 20 + k * 0.1, k < 7]);
+  // Here one server is quick and wild, the other slow and safe, but neither misses more when they hurry.
+  for (const [num, base, miss] of [['1', 16, 2], ['2', 26, 10]]) for (let k = 0; k < 20; k++) wild.push([i++, num, 2, base + k * 0.1, k % miss === 0]);
+  const R = onClock(rush), W = onClock(wild);
+  assert.deepEqual([R.err.quick.k, R.err.quick.n, R.err.slow.k, R.err.slow.n], [14, 20, 0, 20]);
+  assert.ok(R.err.z > VB.habits.LUCK);
+  assert.ok(Math.abs(W.err.z) < 1);
+  // Too few serves to have a usual.
+  const few = onClock(rush.slice(0, 5));
+  assert.deepEqual([few.n, few.rows.length, few.lines[0].judged], [5, 0, false]);
+});
+
+test('two gyms that go at different speeds do not make a server look rushed', () => {
+  const list = [];
+  for (let k = 0; k < 14; k++) { list.push([k, '1', 2, 18 + (k % 3) * 0.1, false, 'fast']); list.push([k, '1', 2, 30 + (k % 3) * 0.1, false, 'slow']); }
+  assert.ok(onClock(list).rows.every((r) => Math.abs(r.off) < 0.3));
+});

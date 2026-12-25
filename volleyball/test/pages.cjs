@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect or stops
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -1143,6 +1143,27 @@ async function habits(b) {
   await p.getByLabel('Server in the picture').selectOption('10');
   const say = await p.locator('.habit-row').innerText();
   ok(/nothing to read|too few to compare|compared with where/.test(say) && !/NaN|undefined/.test(say), 'another server can be looked at', say.slice(0, 300));
+  // The wait before the serve: the sample's film goes straight from rally to rally, so it says there is nothing to time.
+  const wait = p.locator('section', { has: p.locator('h2', { hasText: 'The wait before the serve' }) });
+  ok(/waiting between rallies cut out/.test(await wait.innerText()) && !(await wait.locator('.wait-dot').count()), 'film without the waiting says so', await wait.innerText());
+  const timed = await p.evaluate(async () => {
+    const pack = VB.store.ralliesOf('sample-m1'); const as = VB.store.attacksOf('sample-m1');
+    const late = (i) => i * 17 + ((i * 7) % 11) * 0.35; // seconds of waiting put back, a little different each time
+    pack.rallies.forEach((R, i) => R.hits.forEach((x) => { x.t += late(i); }));
+    as.forEach((a) => { a.t += late(a.rally[0]); });
+    await VB.store.saveRallies('sample-m1', pack); await VB.store.put('attacks', ...as); VB.app.render();
+    const all = VB.app.touches(true).all; const t = VB.app.team().id;
+    const C = VB.habits.clock(VB.habits.turns(VB.touches.serves(all)).filter((r) => r.teamId === t), VB.habits.waits(VB.points.list(all, t)).at);
+    return { dots: C.rows.length, lines: C.lines.length, n: C.err.quick.n + C.err.slow.n };
+  });
+  ok(timed.dots > 30 && timed.dots === timed.n, 'whole film is timed', timed);
+  eq([await wait.locator('.wait-dot').count(), await wait.locator('table tbody tr').count()], [timed.dots, timed.lines], 'every timed serve is on its server’s line, and every server in the table');
+  ok(!/NaN|undefined|\[object/.test(await wait.innerText()), 'with a number everywhere', await wait.innerText());
+  await wait.locator('.wait-dot').first().focus();
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), 1, 'a serve on the line plays');
+  await p.locator('dialog.watch').getByRole('button', { name: 'Close' }).click();
   await button(p, 'Passer habits').click();
   const drags = await p.evaluate(() => { const t = VB.app.team().id; const D = VB.habits.drags(VB.touches.passes(VB.app.touches(true).all).filter((r) => r.teamId === t)); return D.rows.filter((r) => r.from).length; });
   ok(await p.locator('.drags figure').count() >= 2 && await p.locator('.drags .aim').count() >= 2, 'a small court for each passer', drags);
@@ -1247,9 +1268,72 @@ async function stops(b) {
   await p.close();
 }
 
+/* ---------- the radio call on film ---------- */
+async function radio(b) {
+  const start = async (kind) => {
+    const p = await b.newPage({ viewport: { width: 1300, height: 900 } });
+    p.setDefaultTimeout(12000);
+    p.on('pageerror', (e) => errors.push(`radio: ${e.message}`));
+    await p.addInitScript(require('./voice.cjs'), kind);
+    await p.goto(URL_ + '#/film');
+    await p.waitForSelector('.match');
+    return p;
+  };
+  const choose = async (p, what) => { await button(p, 'Radio call').click(); await p.locator('.menu button', { hasText: what }).click(); };
+  const watch = (p, n) => p.evaluate((k) => { const m = VB.store.data.matches.get('sample-m1'); const l = VB.points.list(VB.touches.list(m, VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id)), m.teamA).filter((r) => r.R.hits.length > 5); VB.watch([l[k]], 'One rally'); return { end: VB.points.ending(l[k].R).k, num: VB.points.ending(l[k].R).by.num, t: l[k].span }; }, n);
+  const p = await start('local');
+  const R = await watch(p, 1);
+  await p.waitForFunction(() => { const v = document.querySelector('.watch video'); return v && !v.paused && v.readyState > 2; });
+  eq(await p.evaluate(() => SAID.length), 0, 'nothing is called until a coach turns it on');
+  eq(await button(p, 'Radio call').getAttribute('aria-pressed'), 'false', 'the button is off');
+  await choose(p, 'Say it out loud');
+  await choose(p, 'Show the words');
+  eq(await button(p, 'Radio call').getAttribute('aria-pressed'), 'true', 'and shows when it is on');
+  await p.evaluate(() => { SAID.length = 0; const x = [...VB.players].pop(); x.seek(x.clip.start); x.play(); });
+  await p.waitForFunction(() => !document.querySelector('.watch .radio-line').hidden);
+  const quieter = await p.waitForFunction(() => document.querySelector('.watch video').volume < 1).then(() => true);
+  ok(quieter, 'the film is turned down while the voice speaks');
+  await p.waitForFunction(() => SAID.some((x) => /^(Kill|Ace|Blocked|Hitting error|Error|Point)|misses/.test(x.text)), null, { timeout: 25000 });
+  const said = await p.evaluate(() => ({ said: SAID.slice(), plan: [...VB.players].pop().radio.plan.map((x) => x.text) }));
+  ok(said.said.every((x) => x.voice === 'Test voice' && !x.over), 'only the voice of this computer is used, one line at a time', said.said);
+  ok(/ to serve$/.test(said.said[0].text), 'it starts with who serves', said.said);
+  ok(said.said.every((x) => said.plan.includes(x.text)) && said.said.length >= said.plan.length - 2, 'and says what was planned, in time', said);
+  // Stopping the film stops the voice.
+  await p.evaluate(() => { const x = [...VB.players].pop(); x.seek(x.clip.start); x.play(); });
+  await p.waitForFunction((n) => SAID.length > n, await p.evaluate(() => SAID.length));
+  await p.evaluate(() => [...VB.players].pop().video.pause());
+  await p.waitForFunction(() => SAID[SAID.length - 1].cut && document.querySelector('.watch video').volume === 1);
+  console.log('ok  stopping the film stops the voice');
+  // How a name sounds.
+  await choose(p, 'Voice and names');
+  const who = await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const x = VB.store.data.teams.get(m.teamA).roster.find((q) => q.num === '11'); return x.name; });
+  ok(who, 'the sample has names');
+  eq(await p.locator('.radio-dialog select option').allTextContents(), ['Test voice'], 'voices on the internet and in other languages are not offered');
+  await p.locator('.radio-names input[aria-label^="How #11 "]').first().fill('Keem-ah');
+  await p.locator('dialog.radio-dialog').getByRole('button', { name: 'Hear #11' }).first().click();
+  await p.waitForFunction(() => SAID[SAID.length - 1].text === 'Keem-ah');
+  await p.locator('dialog.radio-dialog').getByRole('button', { name: 'Done' }).click();
+  ok(await p.evaluate(() => VB.call.onFilm(VB.store.data.matches.get('sample-m1'), VB.store.data.matches.get('sample-m1').videos[0].id).some((r) => r.lines.some((l) => /Keem-ah/.test(l.text)))), 'a name is said the way the coach wrote it');
+  await p.reload();
+  await p.waitForSelector('.match');
+  eq(await p.evaluate(() => [VB.call.on(), VB.store.data.teams.get(VB.store.data.matches.get('sample-m1').teamA).roster.find((q) => q.num === '11').say]), [true, 'Keem-ah'], 'both are kept');
+  await p.close();
+  // Only voices on the internet: the names stay here, and the words still work.
+  const q = await start('cloud');
+  await watch(q, 1);
+  await q.waitForFunction(() => { const v = document.querySelector('.watch video'); return v && v.readyState > 2; });
+  await choose(q, 'Say it out loud');
+  ok(/no English voice stored/.test(await q.locator('.toast').innerText()) && !(await q.evaluate(() => VB.call.on())), 'a voice on the internet is never used', '');
+  await choose(q, 'Show the words');
+  await q.evaluate(() => { const x = [...VB.players].pop(); x.seek(x.clip.start); x.play(); });
+  await q.waitForFunction(() => !document.querySelector('.watch .radio-line').hidden);
+  eq(await q.evaluate(() => SAID.length), 0, 'and the words show without one');
+  await q.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops };
+  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

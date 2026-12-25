@@ -56,7 +56,7 @@
       btn('fwd1', 'Forward one frame (.)', () => step(1)),
       btn('next', 'Next clip', () => opts.onnext()),
       h('div', { class: 'scrubwrap' }, ticks, range), time, speedBox, modeSel,
-      h('span', { class: 'angle-slot' }), h('span', { class: 'floor-slot' }),
+      h('span', { class: 'angle-slot' }), h('span', { class: 'floor-slot' }), h('span', { class: 'radio-slot' }),
       btn('pen', 'Draw on the film', () => drawHere()),
       opts.bare ? null : threeBtn,
       btn('full', 'Full screen', () => (document.fullscreenElement ? document.exitFullscreen() : (opts.fullEl || (screens.children.length > 1 ? el : stage)).requestFullscreen())));
@@ -249,7 +249,7 @@
       get ready() { return !!loaded; },
       get at() { return current; },
       showCover,
-      destroy() { VB.players.delete(api); if (api.floor) api.floor.destroy(); if (api.angle) api.angle.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
+      destroy() { VB.players.delete(api); if (api.floor) api.floor.destroy(); if (api.angle) api.angle.destroy(); if (api.radio) api.radio.destroy(); ink.finish(true); hold(null); token++; video.pause(); video.removeAttribute('src'); video.load(); },
     };
     VB.players.add(api);
     // Court lines, landing spots, set speed and the arc, drawn over the picture.
@@ -257,6 +257,8 @@
     bar.querySelector('.floor-slot').replaceWith(api.floor.button);
     if (!opts.bare) api.angle = VB.angle(api, { offer: !!opts.angles, before: () => opts.onangle && opts.onangle(), changed: opts.onview });
     bar.querySelector('.angle-slot').replaceWith(...(api.angle ? [api.angle.button] : []));
+    if (!opts.bare) api.radio = VB.call.forPlayer(api);
+    bar.querySelector('.radio-slot').replaceWith(...(api.radio ? [api.radio.button] : []));
     return api;
   }
 

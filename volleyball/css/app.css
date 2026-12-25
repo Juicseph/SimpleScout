@@ -633,7 +633,7 @@ rect.bt-shut { fill: #8b857b; } i.bt-shut { background: #8b857b; }
 .angle-tools { display: flex; align-items: center; gap: 5px; padding: 6px 10px; } .angle-tools .scrub { flex: 1; min-width: 60px; }
 .angle-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 14px; background: #2b2724; color: #f4f1ee; font-size: 14px; } .angle-line p { margin: 0; max-width: 70ch; }
 .on-second .screens { position: relative; } .on-second .screens > .stage { position: absolute; inset: 0; opacity: 0; pointer-events: none; } .on-second .floor-btn { display: none; }
-.angle-btn[aria-pressed="true"] { background: #f4f1ee; color: #131211; }
+.angle-btn[aria-pressed="true"], .radio-btn[aria-pressed="true"] { background: #f4f1ee; color: #131211; }
 @media (max-width: 960px) { .screens.angled { flex-direction: column; } .screens.angled > * { flex: none; } .on-second .screens > .stage { height: 100%; } }
 
 /* Season: one small chart per measure. */
@@ -1329,3 +1329,23 @@ table.stoplist { min-width: 760px; } .stoplist th, .stoplist td { text-align: le
 .stop-note { margin: 12px 0 0; } .stop-note .linkbtn { padding: 0; font-size: inherit; }
 /* ---------- six tabs on a phone ---------- */
 @media (max-width: 760px) { .serve > .picks .segmented { display: grid; grid-template-columns: repeat(3, auto); gap: 1px; background: var(--line); } .serve > .picks .segmented button:not(.on) { background: var(--card); } .serve > .picks .segmented button + button { border-left: 0; } }
+
+/* The wait before the serve: every serve on a line, quicker to the left */
+.waits { display: grid; gap: 4px; }
+.wait-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 10px; align-items: center; }
+.wait-row > b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wait-head > div { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--soft); }
+.wait-track { position: relative; height: 30px; border-radius: 5px; background: linear-gradient(90deg, transparent calc(50% - .5px), #a89e93 calc(50% - .5px), #a89e93 calc(50% + .5px), transparent calc(50% + .5px)), var(--card); }
+.wait-dot { position: absolute; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 4px; border: 0; border-radius: 50%; background: none; cursor: pointer; line-height: 0; }
+.wait-dot:hover, .wait-dot:focus-visible { z-index: 2; background: rgba(0, 0, 0, .09); }
+
+/* The radio call */
+.radio-line { position: absolute; z-index: 6; left: 50%; width: max-content; bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 28px); padding: 7px 14px 8px; border-radius: 7px; background: rgba(12, 11, 11, .84); color: #fff; font: 600 17px/1.25 var(--body, inherit); text-align: center; pointer-events: none; }
+.radio-dialog { width: min(780px, calc(100vw - 32px)); }
+.radio-set { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: center; margin: 10px 0; font-weight: 600; }
+.radio-set > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; } .radio-set select { max-width: 100%; }
+.radio-none { padding: 10px 13px; border-radius: 7px; background: var(--paper); font-weight: 600; }
+.radio-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; } .radio-teams h3 { margin: 12px 0 6px; }
+.radio-names { display: grid; grid-template-columns: 44px minmax(0, 1fr) 36px; gap: 5px 8px; align-items: center; }
+.radio-names input { width: 100%; min-width: 0; }
+@media (max-width: 620px) { .radio-teams { grid-template-columns: minmax(0, 1fr); } }

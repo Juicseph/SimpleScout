@@ -161,7 +161,7 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Substitutions:** under **On court**. Who goes in for whom, where in the rotation each coach makes the swap and how often they did when they could, and the points won and lost while they were in. It is read from the line-ups, so libero swaps are not in it. The points say how those rallies went, not that the swap caused it.
 - **Hitters against the block:** no blocker, one, a double with a gap, or a closed double, on each hitter's page and for everyone. It takes a `.dvw`, where the scout wrote down the block.
 - **Serve risk:** under **Serve and pass**. How many misses each server can afford for what their serve earns.
-- **Server habits:** under **Serve and pass**. Whether where a server stands gives away where the ball goes, how the first serve of a turn does against the rest of it, and whether they go back at a passer who just struggled. Each server is compared with themselves, and a tell that luck could explain says so.
+- **Server habits:** under **Serve and pass**. Whether where a server stands gives away where the ball goes, how the first serve of a turn does against the rest of it, how long each server waits and whether hurrying costs them, and whether they go back at a passer who just struggled. Each server is compared with themselves, and a tell that luck could explain says so.
 - **Passer habits:** under **Serve and pass**. A small court for each passer with where their ball made the setter go, how they pass right after a bad one, and whether servers go back at them. Where a server stood and where the ball was set from need a `.dvw`.
 - **Where block touches go:** under **Block and dig**. The balls that came off the block and stayed alive, or did not, from the block to where they were dug. Stats files do not say where a ball nobody touched came down, only where the swing was headed, so those are left off the map until you mark them on film, one click each.
 - **Timeouts and challenges:** under **Team**. See below.
@@ -233,6 +233,16 @@ Pause any clip and press `D`. Draw arrows, circles, lines or words. The clip sto
 
 With court lines set up you also get **On the floor**: zones, arrows and player rings that lie flat on the court and follow its perspective. The app does not know where people are in the picture, so floor drawings go over anyone standing on them.
 
+## Radio call
+
+The microphone button under the film has a computer voice call the rally: who serves, passes, sets, hits and digs, how it ended, and the score. You can have the voice, the words on the picture, or both. In 3D the same choice is in the row of buttons under the picture.
+
+- **It reads the tags. It does not watch the film.** A touch that was tagged wrong is called wrong too, and with only attacks tagged, only the attacks are called.
+- Fast rallies are called in fewer words. In slow motion there is room for more.
+- **Voice and names** has the voice, how fast it talks, and a box beside each player for how the name sounds. Write it the way it should be said; only the voice uses it.
+- Only voices stored on your computer are used, so names are not sent anywhere. Some browsers have none. Then the words still work.
+- The film's own sound is turned down while the voice speaks. Saved videos and reels do not have the voice in them.
+
 ## Fly from film into 3D
 
 Pause the film, press **3D** under it and choose **Fly from the film into 3D**. The picture lifts off into 3D from the same camera angle, and you can swing around behind the block. It needs a `.dvw` or a match charted touch by touch, court lines, and a camera that stays still. Players away from the ball are estimated, so they will not line up exactly with the film. The slider lays the film back over the 3D.
@@ -264,6 +274,8 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 - **Small sample** marks anything under 10 attempts. Change the limit in Settings.
 - **Strongest tells** compares how often something happens in one situation with how often it happens the rest of the time, and lists the biggest gaps. With many situations compared, some gaps are luck. Watch the clips before you build a game plan on one.
 
+- **The wait before the serve** (Server habits) runs from the last touch of a rally to the next serve, so the whistle and getting the ball back are in it. Quicker and slower mean against that server's own usual, and the first serve of a turn is held against their other first serves, because it takes longer. Timeouts are left out. Film with the waiting cut out cannot be timed.
+
 ## Your video and your tags
 
 - Files play from where they are. If you move or rename one, the app asks you to find it, and the tags stay.
@@ -283,6 +295,8 @@ node --test volleyball/test/*.test.mjs
 ```
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
+
+`test/voice.cjs` stands in for the computer's voices, so what the radio call says can be checked without sound.
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 

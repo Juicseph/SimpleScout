@@ -1,6 +1,6 @@
 /*
  * Checks the 3D view from the coach's side: opening it from a match, from the clips behind a stat, and from an imported file.
- *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|swap|beside|reel|files|photo]
+ *   node volleyball/test/rally3d.cjs [screenshot-folder] [sample|coach|defense|swap|beside|reel|files|photo|radio]
  * Uses only the invented sample and fixture matches. Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -518,7 +518,46 @@ async function fromFiles() {
   await ctx.close();
 }
 
-const parts = { sample: fromSample, coach: coachWork, files: fromFiles, defense, swap, beside, reel, photo };
+// The radio call: the 3D page sends its clock, and the app around it speaks and sends back the words.
+async function radio() {
+  const { ctx, p } = await start('radio');
+  await p.setViewportSize({ width: 460, height: 420 }); // a small picture draws faster, and this one is about words
+  await p.addInitScript(require('./voice.cjs'), 'local');
+  await p.reload();
+  await p.waitForSelector('.match');
+  await p.evaluate(() => VB.replay.open(VB.store.data.matches.get('sample-m1'), { start: 1 }));
+  let f = await viewer(p);
+  assert.equal(await f.locator('#oradio').inputValue(), 'off');
+  assert.ok(await f.locator('#say').isHidden() && !(await p.evaluate(() => SAID.length)));
+  await f.locator('#oradio').selectOption('both');
+  assert.deepEqual(await p.evaluate(() => [VB.call.cfg().voice, VB.call.cfg().words]), [true, true]);
+  await f.evaluate((id) => { const b = document.querySelector(id); b.value = b.min; b.oninput(); document.querySelector('#play').click(); }, '#seek');
+  await f.waitForFunction(() => !document.querySelector('#say').hidden, null, { timeout: 40000 });
+  await shot(p, '3d-radio');
+  await p.waitForFunction(() => SAID.some((x) => /^(Kill|Ace|Blocked|Hitting error|Error|Point)|misses/.test(x.text)), null, { timeout: 60000 });
+  const said = await p.evaluate(() => SAID.slice());
+  const who = await p.evaluate(() => VB.call.onFilm(VB.store.data.matches.get('sample-m1'), VB.store.data.matches.get('sample-m1').videos[0].id)[1].lines.flatMap((l) => [l.text, l.short]));
+  assert.ok(said.length > 2 && said.every((x) => who.includes(x.text) && !x.over), JSON.stringify(said));
+  ok(`the 3D view is called too: ${said.length} lines, ending with "${said[said.length - 1].text}"`);
+  await f.locator('#oradio').selectOption('setup');
+  await p.waitForSelector('dialog.radio-dialog');
+  await p.locator('dialog.radio-dialog').getByRole('button', { name: 'Done' }).click();
+  assert.equal(await f.locator('#oradio').inputValue(), 'both');
+  await f.locator('#oradio').selectOption('words');
+  await p.waitForFunction(() => !VB.call.cfg().voice && VB.call.cfg().words);
+  await f.locator('#oradio').selectOption('off');
+  await f.waitForFunction(() => document.querySelector('#say').hidden);
+  await f.locator('body').press('Escape');
+  await p.waitForSelector('dialog.replay', { state: 'detached' });
+  // Swings tried against a made-up defense are not a real rally, so nobody calls them.
+  await p.evaluate(() => { const rows = VB.app.rows(); VB.replay.testDefense(rows.filter((r) => r.a.team === rows[0].a.team), 'Swings'); });
+  f = await viewer(p);
+  assert.ok(await f.locator('#oradio').isHidden());
+  ok('voice and words can be chosen by themselves, and a made-up defense has no call');
+  await ctx.close();
+}
+
+const parts = { radio, sample: fromSample, coach: coachWork, files: fromFiles, defense, swap, beside, reel, photo };
 const only = process.argv[3]; // one part by name, to run them side by side
 Promise.all(Object.entries(parts).filter(([k]) => !only || k === only).map(([, run]) => run())).then(() => {
   assert.deepEqual(errors.filter((e) => !/GPU stall|swiftshader/i.test(e)), []);

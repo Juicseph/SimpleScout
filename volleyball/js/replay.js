@@ -51,7 +51,7 @@
       if (o.only) o.only = { ...o.only, list: there(o.only.list) };
       if (o.test) o.test = { ...o.test, swings: o.test.swings.map((s) => ({ ...s, rally: s.rally ? there([s.rally])[0] || null : null })) };
     }
-    return stage(match.title, () => ({ ...pack(match), ...o }), (d) => keep(match, d));
+    return stage(match.title, () => ({ ...pack(match), ...o }), (d) => keep(match, d), { match });
   }
 
   // A play from the playbook, once for each hitter. onkeep gets the spots and drawings added to one of them.
@@ -82,15 +82,18 @@
     return stage(name, () => data, () => VB.ui.toast('Changes in this view are not kept. Move the players on the planner\'s court.'));
   }
 
-  // The viewer over the app. data: what it asks for once it is up. onkeep: spots and drawings to save.
-  function stage(title, data, onkeep, over) {
+  // The viewer over the app. data: what it asks for once it is up. onkeep: spots and drawings to save. match: a real one, for the radio call.
+  function stage(title, data, onkeep, { over = null, match = null } = {}) {
     const last = document.activeElement;
     const frame = h('iframe', { src: 'rally3d.html', title: `${title} in 3D`, allow: 'fullscreen' });
+    const post = (o) => frame.contentWindow && frame.contentWindow.postMessage({ type: 'side-out-3d', ...o }, '*');
+    const call = match && VB.call.for3d(match, kept(match), post);
     const root = h('dialog', { class: 'replay', 'aria-label': `${title} in 3D` }, frame, over || null);
     const hear = (e) => {
       if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'side-out-3d') return;
-      if (e.data.do === 'ready') { frame.contentWindow.postMessage({ type: 'side-out-3d', match: data() }, '*'); frame.focus(); }
+      if (e.data.do === 'ready') { post({ match: { ...data(), ...(call ? { radio: call.mode() } : {}) } }); frame.focus(); }
       if (e.data.do === 'close') close();
+      if (call) call.hear(e.data);
       if (over && e.data.do === 'film') { const b = e.data.box; Object.assign(over.style, { opacity: e.data.show, left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' }); }
       if (e.data.do === 'keep') onkeep(e.data);
       if (e.data.do === 'setups' && Array.isArray(e.data.setups)) store.setKV('defenses', e.data.setups);
@@ -98,6 +101,7 @@
     function close() {
       window.removeEventListener('message', hear);
       window.removeEventListener('hashchange', close);
+      if (call) call.destroy();
       root.close(); root.remove();
       if (last && last.isConnected) last.focus({ preventScroll: true });
     }
@@ -136,7 +140,7 @@
     const way = (d) => turn(P.p.map((n, i) => n + d[i])).map((n, i) => n - p[i]);
     const still = h('canvas', { class: 'fly-film', width: v.videoWidth || 16, height: v.videoHeight || 9, 'aria-hidden': 'true' });
     still.getContext('2d').drawImage(v, 0, 0, still.width, still.height);
-    return stage(match.title, () => ({ ...pack(match), start: at(match, q.ri), view: { p, dir: way(P.dir), up: way(P.up), fov: P.fov, asp, at: q.file } }), (d) => keep(match, d), still);
+    return stage(match.title, () => ({ ...pack(match), start: at(match, q.ri), view: { p, dir: way(P.dir), up: way(P.up), fov: P.fov, asp, at: q.file } }), (d) => keep(match, d), { over: still, match });
   }
 
   // The clips behind a stat, starting with the one on screen. The viewer shows one match at a time.

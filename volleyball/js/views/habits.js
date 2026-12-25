@@ -35,7 +35,7 @@
 
   /* ---------- servers ---------- */
   // all: every serve in the film, both teams'. passes: the passes of this team's serves.
-  VB.views.serverHabits = function serverHabits(root, { serves, all, passes, team, play, minN }) {
+  VB.views.serverHabits = function serverHabits(root, { serves, all, passes, points, team, play, minN }) {
     const F = H.feet(serves).sort((a, b) => b.n - a.n);
     const G = H.turns(all).filter((r) => r.teamId === team.id);
     const f = H.firsts(G);
@@ -45,8 +45,11 @@
     const SAY = { err: ['is missed', 'missed'], poor: ['forces a poor pass', 'a poor pass'], won: ['wins the point', 'won'] };
     const turn = Object.keys(SAY).filter((k) => Math.abs(f[k].z) >= H.SURE && f[k].first.n >= minN && f[k].rest.n >= minN).map((k) => tell(play, { head: 'The first serve of a turn', say: SAY[k][0], k: f[k].first.k, n: f[k].first.n, small: `${pct(f[k].first.k, f[k].first.n)}, later serves ${pct(f[k].rest.k, f[k].rest.n)}, each server against themselves`, z: f[k].z, rows: f[k].first.rows }));
     const again = backCards(back.filter((a) => Math.abs(a.z) >= H.SURE), play, 'passer');
-    root.append(h('p', { class: 'lede' }, `Small habits of ${team.name}’s servers: where they stand, how a turn starts, and who they serve after a bad pass. Click anything to watch it.`),
-      block([...feet.map(tellsOf), ...turn, ...again], 'Nothing yet. What differs below is about what luck does by itself. More film makes this surer.'));
+    const waited = H.waits(points);
+    const C = H.clock(G, waited.at);
+    const hurry = Object.keys(SAY).filter((k) => Math.abs(C[k].z) >= H.SURE && C[k].quick.n >= minN && C[k].slow.n >= minN).map((k) => tell(play, { head: 'A serve hit quicker than usual', say: SAY[k][0], k: C[k].quick.k, n: C[k].quick.n, small: `${pct(C[k].quick.k, C[k].quick.n)}, slower ones ${pct(C[k].slow.k, C[k].slow.n)}, each server against themselves`, z: C[k].z, rows: C[k].quick.rows }));
+    root.append(h('p', { class: 'lede' }, `Small habits of ${team.name}’s servers: where they stand, how a turn starts, how long they wait, and who they serve after a bad pass. Click anything to watch it.`),
+      block([...feet.map(tellsOf), ...turn, ...hurry, ...again], 'Nothing yet. What differs below is about what luck does by itself. More film makes this surer.'));
 
     /* where they stand */
     let spots = h('p', { class: 'blank-line' }, 'Where servers stand is not in this film’s stats. A .dvw file has it.');
@@ -96,7 +99,40 @@
         h('p', { class: 'muted small' }, 'Good servers get more later serves, so compare each server with themselves.')) : null,
       passes.length ? h('section', {}, h('h2', {}, 'After a bad pass'), h('div', { class: 'tells one' }, backCards(back, play, 'passer')), whyBack(back), backTable(passes, play, minN, true),
         h('p', { class: 'muted small' }, `Whether ${team.name} went back at a passer who had just struggled. Poor is a 0 or 1 pass. Usual is that passer’s share of the other serves in the same rotation.`)) : null));
+    root.append(waitBlock(C, waited, team, play));
   };
+
+  /* ---------- the wait before the serve ---------- */
+  const secs = (v) => (v == null ? '–' : `${v.toFixed(1)} s`);
+  const EDGE = 6; // seconds: the picture ends here, and what is farther out sits on its edge
+  function waitBlock(C, { at, cut }, team, play) {
+    const title = h('h2', {}, 'The wait before the serve');
+    if (!C.rows.length) return h('section', {}, title, h('p', { class: 'blank-line' }, cut ? 'The film here has the waiting between rallies cut out, so there is nothing to time. It takes film of the whole match with a .dvw file.'
+      : at.size ? `No server has ${H.CLOCKED} timed serves yet.` : 'It takes film of the whole match and the times of every touch, as a .dvw file has them.'));
+    const judged = C.lines.filter((l) => l.judged);
+    const mark = (r) => (r.err ? 'error' : r.won ? 'kill' : 'dug');
+    const say = (r) => { const d = Math.abs(r.off); return d < 0.5 ? 'about their usual' : `${Math.round(d * 10) / 10} s ${r.off < 0 ? 'quicker' : 'slower'} than their usual`; };
+    const dot = (r) => {
+      const x = 50 + (Math.max(-EDGE, Math.min(EDGE, r.off)) / EDGE) * 48;
+      const el = h('button', { type: 'button', class: 'wait-dot', style: { left: `${x}%` }, 'aria-label': `Watch: ${court.describe(r)}, ${say(r)}`, onclick: () => play([r], court.describe(r)) }, s('svg', { viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' }, court.landMark([8, 8], mark(r), 5)));
+      ui.tip(el, () => [h('strong', {}, court.describe(r)), h('div', {}, `${r.wait.toFixed(1)} s after the last touch, ${say(r)}`), h('div', {}, `${r.go === 1 ? 'First serve of the turn' : `Serve ${r.go} of the turn`}, set ${r.set}, ${r.own}–${r.opp}`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+      return el;
+    };
+    const cell = (rs, is, what, than, low) => ({ text: rs.length ? `${rs.filter(is).length} of ${rs.length}` : '–', rows: rs.filter(is), say: what, tone: than && Math.abs(rs.filter(is).length - than.filter(is).length) > 1 && VB.tone.versus(rs.filter(is).length, rs.length, than.filter(is).length, than.length, low) }); // one serve is no difference
+    const E = C.err;
+    const clear = Object.values({ err: E, won: C.won }).some((x) => Math.abs(x.z) >= H.SURE);
+    return h('section', {}, title,
+      h('p', {}, `${team.name} missed ${E.quick.k} of ${E.quick.n} serves hit quicker than that server’s usual, and ${E.slow.k} of ${E.slow.n} hit slower. They won ${C.won.quick.k} of ${C.won.quick.n} quicker ones and ${C.won.slow.k} of ${C.won.slow.n} slower ones. `,
+        clear ? null : 'That is too close to call, so nothing here says that hurrying costs them.'),
+      h('div', { class: 'waits' }, h('div', { class: 'wait-row wait-head', 'aria-hidden': 'true' }, h('span', {}), h('div', {}, h('span', {}, 'Quicker'), h('span', {}, 'Their usual'), h('span', {}, 'Slower'))),
+          judged.map((l) => h('div', { class: 'wait-row' }, h('b', {}, VB.app.who(l.num)), h('div', { class: 'wait-track' }, l.rows.slice().sort((a, b) => Math.abs(b.off) - Math.abs(a.off)).map(dot))))),
+      h('div', { class: 'legend' }, VB.views.markKey([['kill', 'Won the point'], ['dug', 'Lost it'], ['error', 'Missed the serve']]), h('span', { class: 'muted' }, `Each mark is a serve. The ends are ${EDGE} seconds or more from usual.`)),
+      h('div', { class: 'top-gap' }, VB.views.sheet('Server', ['Timed', 'Usual, first of a turn', 'Usual, later', 'Missed, quicker', 'Missed, slower', 'Won, quicker', 'Won, slower'], C.lines.map((l) => ({
+          label: VB.app.who(l.num), n: l.n, rows: l.rows,
+          cells: [String(l.n), secs(l.first), secs(l.later), ...(l.judged ? [cell(l.quick, (r) => r.err, 'quicker serves missed', l.slow, true), cell(l.slow, (r) => r.err, 'slower serves missed'), cell(l.quick, (r) => r.won, 'quicker serves won', l.slow), cell(l.slow, (r) => r.won, 'slower serves won')] : ['–', '–', '–', '–'])],
+        })), play, H.CLOCKED, 'waitlines'), VB.views.toneKey('their slower serves'),
+        h('p', { class: 'muted small' }, `The clock runs from the last touch of a rally to the next serve, so the whistle and getting the ball back are in it. The first serve of a turn is held against that server’s other first serves. Timeouts and the first serve of a set are left out${cut ? `, and so ${cut === 1 ? 'is a match' : `are ${cut} matches`} with the waiting cut out of the film` : ''}.`)));
+  }
 
   // Every serve of one server, from where it was hit to where it was passed or landed.
   function serveMap(line, play) {

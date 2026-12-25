@@ -55,6 +55,7 @@ async function main() {
       if (inside) parent.postMessage({ type: 'side-out-3d', do: 'ready' }, '*');
       else $('#load').innerHTML = '<b>No match here yet</b><span>Open this from a match in Side Out.</span>';
     }));
+  const air = inside && !!M.radio && !M.drawn && !M.test && !M.sync; // the radio call: the app around this page does the talking
   const canvas = $('#gl');
   let r;
   try {
@@ -723,6 +724,7 @@ async function main() {
     hud();
     if (moving) lay();
     if (inside && back === undefined) parent.postMessage({ type: 'side-out-3d', do: 'rally', index: i }, '*');
+    if (air) parent.postMessage({ type: 'side-out-3d', do: 'touches', index: i, times: D.ev.map((e) => [e.i, e.t]), to: D.T1 }, '*');
   }
   let eyeWant = null;
 
@@ -1480,6 +1482,32 @@ async function main() {
     $('#tags').hidden = !opt.tags;
   });
   tog('#oon', 'on');
+  if (air) {
+    $('#radiop').hidden = false;
+    const pick = $('#oradio');
+    let had = M.radio;
+    pick.hidden = false;
+    pick.value = had;
+    pick.onchange = () => {
+      const want = pick.value;
+      pick.blur();
+      if (want !== 'setup') had = want;
+      else {
+        pick.value = had;
+        play(false);
+        if (document.fullscreenElement) document.exitFullscreen(); // the names are asked for by the page around this one
+      }
+      parent.postMessage({ type: 'side-out-3d', do: 'radio', want }, '*');
+    };
+    addEventListener('message', (e) => {
+      if (e.source !== window.parent || !e.data || e.data.type !== 'side-out-3d') return;
+      if (e.data.say !== undefined) {
+        $('#say').textContent = e.data.say;
+        $('#say').hidden = !e.data.say;
+      }
+      if (e.data.radio) pick.value = had = e.data.radio;
+    });
+  }
   if (M.only) $('#oon').click();
   if (M.drawn && M.drawn.serves) $('#ospeed').click(); // there are no real sets here
   const go = async (d) => {
@@ -1972,12 +2000,18 @@ async function main() {
     hud();
     dirty = true;
   };
+  let aired = false;
+  const onAir = (now) => {
+    if (air && (now || aired)) parent.postMessage({ type: 'side-out-3d', do: 'clock', index: ix, t, playing: now, rate }, '*');
+    aired = now;
+  };
   const loop = (ms) => {
     requestAnimationFrame(loop);
     const real = (ms - prev) / 1000;
     const dt = Math.min(0.1, real);
     prev = ms;
-    if (document.hidden || !D || filming) return;
+    // With no room for a picture, drawing one piles up work that never ends.
+    if (document.hidden || !D || filming || W < 16 || H < 16) return onAir(false);
     flyOn();
     if (M.sync) {
       keepUp();
@@ -2023,6 +2057,7 @@ async function main() {
         } else slow = 0;
       }
     } else if (shot === 'free') orbit.update();
+    onAir(playing && !held && !(swap && swap.on));
     if (dirty) {
       dirty = false;
       draw(t);

@@ -94,6 +94,59 @@
     return out;
   }
 
+  /* ---------- the wait before the serve ---------- */
+  const CLOCKED = 6; // timed serves a server needs before quicker and slower than usual mean anything
+  /*
+   * Seconds from the last touch of a rally to the next serve, as a Map from `match id:rally` to seconds. Waits long enough to be a timeout
+   * are left out, and so are matches whose film has the waiting cut out: `cut` counts those. points: rows of `VB.points.list`, any matches.
+   */
+  function waits(points) {
+    const at = new Map();
+    let cut = 0;
+    for (const [m, ps] of S.groupBy(points, (r) => r.m)) {
+      const { list, usual } = VB.stops.find(ps, m.stops || []);
+      if (usual == null) continue;
+      if (usual < VB.stops.CUT) { cut++; continue; }
+      const stopped = new Set(list.map((x) => x.next));
+      for (const b of VB.stops.breaks(ps)) if (b.secs != null && !stopped.has(b.next)) at.set(`${m.id}:${b.next.ri}`, b.secs);
+    }
+    return { at, cut };
+  }
+  /*
+   * One team's serves on the clock. rows: from `turns`. Every server is held against themselves, and the first serve of a turn against their
+   * own first serves: it takes longer, a little for some and a lot for those who come from the front row or the bench. off: seconds slower
+   * than usual for that server, below 0 when they were quicker. lines: one a server. rows: those of servers with enough of them.
+   */
+  function clock(serves, at) {
+    const timed = serves.filter((r) => r.num && at.has(`${r.m.id}:${r.ri}`)).map((r) => ({ ...r, wait: at.get(`${r.m.id}:${r.ri}`) }));
+    const mid = (rs, k = 'wait') => (rs.length ? median(rs.map((r) => r[k])) : null);
+    const opens = (r) => r.go === 1;
+    // Some matches go slower than others.
+    for (const [, rs] of S.groupBy(timed, (r) => r.m.id)) { const m = mid(rs); rs.forEach((r) => { r.even = r.wait - m; }); }
+    const lines = S.mix(timed, (r) => r.num).map(({ id, rows: rs }) => {
+      const [a, b] = [rs.filter(opens), rs.filter((r) => !opens(r))];
+      return { num: id, n: rs.length, rows: rs, judged: rs.length >= CLOCKED, first: mid(a), later: mid(b), a, b, longer: a.length >= 3 && b.length >= 3 ? mid(a, 'even') - mid(b, 'even') : null };
+    });
+    const known = lines.filter((l) => l.longer != null).map((l) => l.longer);
+    const usual = known.length ? median(known) : 0; // for a server with too few of one kind
+    for (const l of lines) {
+      const extra = l.longer == null ? usual : l.longer;
+      l.rows.forEach((r) => { r.even -= opens(r) ? extra : 0; });
+      const own = mid(l.rows, 'even');
+      l.rows.forEach((r) => { r.off = r.even - own; });
+      l.quick = l.rows.filter((r) => r.off < 0);
+      l.slow = l.rows.filter((r) => r.off >= 0);
+    }
+    const rows = lines.filter((l) => l.judged).flatMap((l) => l.rows);
+    const out = { n: timed.length, first: mid(timed.filter(opens)), later: mid(timed.filter((r) => !opens(r))), lines, rows };
+    for (const f of FIRSTS) {
+      const of = rows.filter(f.of);
+      const part = (is) => { const rs = of.filter(is); return { rows: rs.filter(f.is), k: rs.filter(f.is).length, n: rs.length }; };
+      out[f.id] = { z: S.within(of, (r) => r.off < 0, f.is, (r) => r.num).z, quick: part((r) => r.off < 0), slow: part((r) => r.off >= 0) };
+    }
+    return out;
+  }
+
   /* ---------- after a bad pass ---------- */
   const poor = (r) => r.pass != null && r.pass <= 1;
   const pairs = (rows, key) => [...S.groupBy(rows, key).values()].flatMap((list) => { const seq = list.slice().sort(S.order); return seq.slice(1).map((cur, i) => ({ prev: seq[i], cur })); });
@@ -154,5 +207,5 @@
       left: set.filter((r) => r.from[0] < aim[0] - PULL), right: set.filter((r) => r.from[0] > aim[0] + PULL) };
   }
 
-  VB.habits = { SURE, LUCK, FEW, SPOT, SIDES, PULL, third, together, feet, clearest, turns, firsts, again, because, recover, drags, drag };
+  VB.habits = { SURE, LUCK, FEW, SPOT, SIDES, PULL, third, together, feet, clearest, turns, firsts, CLOCKED, waits, clock, again, because, recover, drags, drag };
 })(typeof window !== 'undefined' ? window : globalThis);
