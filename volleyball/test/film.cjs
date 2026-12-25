@@ -2,7 +2,7 @@
  * Drives the film room in Chromium: charting every touch by hand, court lines, two swings side by side,
  * the matchup page, and the playbook.
  *   node volleyball/test/film.cjs            everything
- *   node volleyball/test/film.cjs matchup    one part: chart, quick, lines, floor, fly, compare, matchup, playbook or playbook3d
+ *   node volleyball/test/film.cjs matchup    one part: chart, quick, lines, floor, shade, scan, fly, compare, matchup, playbook or playbook3d
  * Needs Playwright. Uses the sample match's own film.
  */
 const { chromium } = require('playwright');
@@ -566,10 +566,142 @@ async function fly(b, id, t) {
   await p.close();
 }
 
+/* The block's shadow: clicks at spots worked out from the court lines have to come back as those spots. */
+async function shade(b, id) {
+  const side = id === 'sample-m2';
+  const p = await open(b);
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  const pick = await p.evaluate((mid) => {
+    const m = VB.store.data.matches.get(mid);
+    const a = VB.store.attacksOf(mid).find((x) => x.result === 'dug' && x.land && x.land[1] > 2 && VB.geo.contactOf(x) && x.videoId === m.videos[0].id && x.t > 20);
+    window.shadeOf = a;
+    const r = VB.stats.enrichAll(VB.store.attacksOf(mid), m, VB.store.settings().setTypes).filter((x) => x.a.team === a.team && x.a.num === a.num);
+    VB.shadow.film(r, { title: 'Test', from: r.find((x) => x.a === a) });
+    return { from: a.from, c: VB.geo.contactOf(a) };
+  }, id);
+  await p.waitForFunction(() => { const v = document.querySelector('.shading video'); return v && v.readyState > 1 && !v.seeking && Math.abs(v.currentTime - shadeOf.t) < 0.1; });
+  await p.waitForTimeout(200);
+  const click = async (x, y, z = 0) => {
+    const at = await p.evaluate(([q, h, mid]) => { const m = VB.store.data.matches.get(mid); const v = document.querySelector('.shading video'); const c = VB.lens.setAt(m.videos[0], v.currentTime) || m.courtAll; const F = VB.lens.fit(c.marks, m.camera, c.netH, v.videoWidth / v.videoHeight);
+      const [a, b] = F.toPicture(VB.lens.fromAttack(shadeOf.from, q), h); const r = document.querySelector('.shading .floor-svg').getBoundingClientRect(); return [r.left + a * r.width, r.top + b * r.height]; }, [[x, y], z, id]);
+    await p.mouse.click(...at);
+    await p.waitForTimeout(60);
+  };
+  const got = () => p.evaluate(() => JSON.parse(JSON.stringify(shadeOf.shadow || null)));
+  const bx = pick.c[0];
+  const near = (a, z, d) => a.length === z.length && a.every((v, i) => Math.abs(v - z[i]) <= d);
+  const hands = [[bx - 0.2, 2.6], [bx + 0.7, 2.55]].map(([x, z]) => [Math.max(0.4, Math.min(8.6, x)), z]);
+  await click(bx, pick.c[1], 2.9);
+  assert.ok(near((await got()).ball, [bx, Math.min(-0.1, pick.c[1]), 2.9], 0.12), JSON.stringify([await got(), pick]));
+  for (const [x, z] of hands) { await click(x, 0.2, z); if (side) { assert.match(await p.locator('.marks-say').innerText(), /straight under that blocker/); await click(x, 0.5); } }
+  const S = await got();
+  assert.ok(S.hands.length === 2 && S.hands.every((k, i) => near(k, hands[i], 0.15)), JSON.stringify([S.hands, hands]));
+  await p.keyboard.press('Enter');
+  const dig = [[hands[0][0], 6], [bx < 4.5 ? 8.2 : 0.8, 4]];
+  for (const q of dig) await click(...q);
+  assert.ok((await got()).dig.every((q, i) => near(q, dig[i], 0.1)), JSON.stringify(await got()));
+  console.log(`ok  ${id}: the ball, hands and feet come back in metres from ${side ? 'the side' : 'behind the end line'}`);
+  const say = await p.locator('.marks-say').innerText();
+  assert.match(say, /takes away \d+% of the floor a hard ball can reach\. 1 digger in the open, 1 digger in the shadow\./, say);
+  eq(await p.locator('.shading .fl-dig.open, .shading .fl-dig.shadow').count(), 2, 'the film shows who stood in the shadow');
+  assert.ok(await p.locator('.shading .fl-shade path').count() === 2);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/shade-${id}.png` });
+  if (!side) {
+    const was = (await got()).ball;
+    await p.locator('[aria-label="Farther from the net"]').click();
+    assert.ok((await got()).ball[1] < was[1] - 0.05, 'the ball moves off the net');
+    await click(...dig[1]);
+    eq((await got()).dig.length, 1, 'clicking a mark takes it away');
+    await click(...dig[1]);
+  }
+  await p.locator('.shading [aria-label="Close"]').click();
+  // On the film overlay it shows as the film passes.
+  await p.evaluate(async (mid) => { await VB.store.saveSettings({ film: { block: true } }); location.hash = `#/room/${mid}/${shadeOf.id}`; }, id);
+  await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 1);
+  await p.evaluate(() => { const v = document.querySelector('.room video'); v.pause(); v.currentTime = shadeOf.shadow.t + 0.1; });
+  await p.waitForFunction(() => document.querySelectorAll('.room .fl-shade path').length === 2);
+  await p.evaluate(() => { document.querySelector('.room video').currentTime = shadeOf.shadow.t + 1.5; });
+  await p.waitForFunction(() => document.querySelectorAll('.room .fl-shade path').length === 0);
+  console.log('ok  the shadow shows on the film as it plays past');
+  // And on the Block and dig page of the other team.
+  const team = await p.evaluate((mid) => { const m = VB.store.data.matches.get(mid); return shadeOf.team === 'A' ? m.teamB : m.teamA; }, id);
+  const rows = await p.evaluate(async ([mid, t]) => { const main = document.createElement('div'); const m = VB.store.data.matches.get(mid); const r = VB.stats.enrichAll(VB.store.attacksOf(mid), m, VB.store.settings().setTypes).filter((x) => (x.a.team === 'A' ? m.teamA : m.teamB) !== t);
+    const el = VB.views.blockShadow({ faced: r, team: VB.store.data.teams.get(t), play() {}, again() {} }); main.append(el); return [main.querySelectorAll('.shade-one').length, main.querySelector('.shade-table').innerText.includes('1')]; }, [id, team]);
+  eq(rows, [1, true], 'the Block and dig page counts it');
+  await p.close();
+}
+
+/* The score graphic of the sample film, read off the picture and held against the rallies the film was made from. */
+async function scan(b) {
+  const p = await open(b);
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  await p.evaluate(async () => {
+    const m = JSON.parse(JSON.stringify(VB.store.data.matches.get('sample-m1')));
+    await VB.store.put('matches', { id: 'cast', wsId: m.wsId, title: 'Broadcast', date: m.date, teamA: m.teamA, teamB: m.teamB, camera: 'end', bestOf: 3, videos: [{ id: 'cast-film', name: 'broadcast.webm' }] });
+    const i = document.createElement('input'); i.type = 'file'; i.id = 'cast-file'; document.body.append(i);
+  });
+  await p.setInputFiles('#cast-file', path.join(__dirname, '../sample/ridgeline-copper-valley.webm'));
+  await p.evaluate(async () => { const i = document.querySelector('#cast-file'); await VB.media.attach('cast-film', { file: i.files[0] }); i.remove(); VB.app.render(); });
+  await p.locator('.match', { hasText: 'Broadcast' }).locator('[aria-label^="More for"]').click();
+  await p.getByText('Read the scoreboard', { exact: true }).click();
+  await p.waitForFunction(() => document.querySelector('.scanning video')?.readyState > 1);
+  await p.evaluate(() => { document.querySelector('.scanning video').currentTime = 200; });
+  await p.waitForTimeout(500);
+  const drag = async ([x0, y0, x1, y1]) => {
+    const r = await p.locator('.scan-over').boundingBox();
+    await p.mouse.move(r.x + x0 * r.width, r.y + y0 * r.height); await p.mouse.down(); await p.mouse.move(r.x + x1 * r.width, r.y + y1 * r.height, { steps: 4 }); await p.mouse.up();
+    await p.waitForTimeout(150);
+  };
+  assert.ok(await p.getByRole('button', { name: 'Read the whole film' }).isDisabled());
+  await drag([0.155, 0.938, 0.186, 0.988]);
+  await drag([0.3945, 0.938, 0.426, 0.988]);
+  eq(await p.locator('.scan-now input').evaluateAll((l) => l.map((i) => i.value)), ['12', '11'], 'the app reads both boxes back at once');
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/scan-box.png` });
+  const began = Date.now();
+  await p.getByRole('button', { name: 'Read the whole film' }).click();
+  if (process.env.SHOTS) { await p.waitForTimeout(6000); await p.screenshot({ path: `${process.env.SHOTS}/scan-read.png` }); }
+  await p.waitForSelector('.scan-setrow', { timeout: 200000 });
+  console.log(`ok  read ${Math.round((Date.now() - began) / 1000)} s for 15 min of film`);
+  eq(await p.locator('.scan-end b').allTextContents(), ['26–24', '15–25', '11–14'], 'the sets as the graphic shows them');
+  // Set numbers no match has are not saved: the app says so and counts from 1.
+  await p.evaluate(() => { const g = VB.scan.now.got; g.points.forEach((x) => { x.set--; }); g.strays = [{ t: 300, till: 320, a: 1, b: 1 }]; });
+  await p.locator('.scan-setrow').first().locator('.scan-serve .segmented button').first().click();
+  const save = p.getByRole('button', { name: /^Save \d+ rallies/ });
+  eq([await save.isDisabled(), await p.getByText('has no set 0').count(), await p.getByRole('button', { name: '1–1 at 5:00' }).count()], [true, 1, 1], 'wrong set numbers stop the save, and what was left out is named');
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/scan-odd.png` });
+  await p.getByRole('button', { name: 'Number them from set 1' }).click();
+  eq(await p.locator('.scan-end > span').allTextContents(), ['Set 1', 'Set 2', 'Set 3'], 'they can be numbered from set 1');
+  await p.evaluate(() => { VB.scan.now.got.strays = []; });
+  await p.getByRole('button', { name: /^Add the point for Copper Valley/ }).click(); // the film ends before the graphic shows it
+  const first = await p.evaluate(() => { const t = VB.store.ralliesOf('sample-m1').rallies; return [1, 3].map((n) => t.find((r) => r.set === n).serve); });
+  for (const [i, n] of [[0, 0], [2, 1]]) await p.locator('.scan-setrow').nth(i).locator('.scan-serve .segmented button').nth(first[n] === 'A' ? 0 : 1).click();
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/scan-check.png` });
+  await p.getByRole('button', { name: /^Save \d+ rallies/ }).click();
+  await p.waitForSelector('.room');
+  const [read, truth] = await p.evaluate(() => { const of = (id) => VB.store.ralliesOf(id).rallies.map((r) => ({ k: `${r.set}: ${r.a}-${r.b} ${r.serve}>${r.won}`, t: r.hits[0].t, end: r.till || r.hits[r.hits.length - 1].t })); return [of('cast'), of('sample-m1')]; });
+  eq(read.map((r) => r.k), truth.map((r) => r.k), `every one of ${truth.length} points, who served it and who won it`);
+  const off = read.map((r, i) => r.end - truth[i].end).sort((a, z) => a - z);
+  assert.ok(off[0] > -1 && off[off.length - 1] < 8, `ends off by ${off[0].toFixed(1)} to ${off[off.length - 1].toFixed(1)} s`);
+  console.log(`ok  the rallies end ${off[0].toFixed(1)} to ${off[off.length - 1].toFixed(1)} s after the last touch`);
+  if (process.env.SHOTS) { await p.waitForTimeout(500); await p.screenshot({ path: `${process.env.SHOTS}/scan-room.png` }); }
+  // Nobody knows the rotations of these rallies. Every page has to cope.
+  const odd = [];
+  for (const page of (await p.evaluate(() => VB.pages)).filter((x) => x !== 'statcheck' && x !== 'room')) {
+    await p.goto(URL_ + '#/' + page);
+    await p.waitForTimeout(150);
+    const text = await p.evaluate(() => document.querySelector('main').innerText);
+    if (text.trim().length < 40 || /\b(null|undefined|NaN)\b/.test(text)) odd.push(page);
+  }
+  eq(odd, [], 'every page opens on it');
+  await p.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   const only = process.argv[2];
-  const parts = { chart: [charting], quick: [quick], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], floor: [floor], fly: [(x) => fly(x, 'sample-m1', 20), (x) => fly(x, 'sample-m2', 30)], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
+  const parts = { chart: [charting], quick: [quick], lines: [(x) => lines(x, 'sample-m1'), (x) => lines(x, 'sample-m2')], floor: [floor], shade: [(x) => shade(x, 'sample-m1'), (x) => shade(x, 'sample-m2')], scan: [scan], fly: [(x) => fly(x, 'sample-m1', 20), (x) => fly(x, 'sample-m2', 30)], compare: [compare], matchup: [matchup], playbook: [playbook], playbook3d: [playbook3d] };
   for (const [name, list] of Object.entries(parts)) if (!only || only === name) await Promise.all(list.map((f) => f(b)));
   await b.close();
   assert.deepEqual(errors, []);

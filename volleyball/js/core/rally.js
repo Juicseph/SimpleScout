@@ -37,7 +37,7 @@
     else c.b += 1;
     if (autoRotate && c.serve && c.serve !== team) {
       const k = team === 'A' ? 'rotA' : 'rotB';
-      c[k] = NEXT_ROT[c[k]];
+      if (c[k]) c[k] = NEXT_ROT[c[k]]; // unknown stays unknown
       const six = c.six && c.six[team]; // a charted line-up turns with it: position 2 goes to 1
       if (six) c.six = { ...c.six, [team]: six.map((_, i) => six[(i + 1) % 6]) };
     }

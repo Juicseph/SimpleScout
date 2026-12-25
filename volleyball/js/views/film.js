@@ -66,6 +66,7 @@
         h('button', { type: 'button', class: 'btn icon-only', 'aria-haspopup': 'menu', 'aria-label': `More for ${m.title}${odd ? `, ${ui.count(odd, 'touch', 'touches')} to check` : ''}`, title: odd ? `${ui.count(odd, 'touch', 'touches')} in the stats file to check` : null, onclick: (e) => ui.menu(e.currentTarget, [
           store.ralliesOf(m.id) ? { label: 'Rallies only', run: () => VB.views.ralliesOnly(m) } : null,
           VB.views.canCheck(m) ? { label: odd ? ['Check stats', h('b', { class: 'badge' }, String(odd))] : 'Check stats', run: () => VB.app.go(`#/statcheck/${m.id}`) } : null,
+          VB.scan.can(m) ? { label: 'Read the scoreboard', run: () => VB.scan.open(m) } : null,
           bare && some ? { label: 'Open without film', run: () => VB.app.go(film) } : null,
           m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Import this match again with its .dvw. Runs you traced and attacks you tagged yourself are kept.'), [{ label: 'Import stats file', kind: 'primary', run: () => VB.views.pickStats() }]) } : null,
           { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },

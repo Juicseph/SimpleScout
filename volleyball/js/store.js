@@ -61,6 +61,11 @@
     return MADE.test(k) ? done.then(told) : done;
   }
 
+  function dropKV(k) {
+    delete kv[k];
+    return write('kv', (s) => s.delete(k));
+  }
+
   // Touch-by-touch rallies from a stats file. Kept beside the match, since only the 3D view reads them.
   const RALLIES = 'rallies:';
   const ralliesOf = (matchId) => kv[RALLIES + matchId] || null;
@@ -107,12 +112,12 @@
     if (kv.cards && kv.cards.pairs) await setKV('cards', { ...kv.cards, pairs: Object.fromEntries(Object.entries(kv.cards.pairs).filter(([k]) => !k.split('|').some((t) => gone.includes(t)))) });
   }
 
-  // Takes away only what the sample brought, so film a coach added beside it stays.
+  // Takes away only what the sample brought, so film a coach added beside it and reps saved in practice stay.
   async function removeSample() {
     const s = VB.SAMPLE;
     for (const m of s.matches) if (data.matches.has(m.id)) await deleteMatch(m.id);
     const left = matchesOf(s.workspace.id);
-    if (!left.length) return deleteWorkspace(s.workspace.id);
+    if (!left.length && !(kv.reps || []).some((r) => r.wsId === s.workspace.id)) return deleteWorkspace(s.workspace.id);
     await forgetTeams(...s.teams.map((t) => t.id).filter((id) => !left.some((m) => m.teamA === id || m.teamB === id)));
   }
 
@@ -295,7 +300,7 @@
   }
 
   VB.store = {
-    open, data, kv, put, del, setKV, putHandle, getHandle, settings, saveSettings, uid,
+    open, data, kv, put, del, setKV, dropKV, putHandle, getHandle, settings, saveSettings, uid,
     delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, forgetTeams, addSample, removeSample, backup, fresh, restore, listen: (fn) => { heard = fn; },
     get saving() { return !!db; },
   };

@@ -75,6 +75,8 @@
 
     const timing = VB.views.blockTiming({ faced, team, play, again: () => VB.app.render(), minN: cfg.minN });
     if (timing) root.append(timing);
+    const shades = VB.views.blockShadow({ faced, team, play, again: () => VB.app.render() });
+    if (shades) root.append(shades);
 
     const groups = {
       type: () => S.mix(faced, (r) => r.type || null).map((m) => [VB.setName(m.id), m.rows]),

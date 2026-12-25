@@ -34,10 +34,10 @@ const CODECS = [
   ['vp9', 'vp09.00.31.08'],
 ];
 
-export async function pickCodec(width, height) {
+export async function pickCodec(width, height, more = {}) {
   if (typeof VideoEncoder === 'undefined') return null;
   for (const [kind, codec] of CODECS) {
-    const config = { codec, width, height, framerate: FPS, bitrate: Math.round(width * height * FPS * 0.19), latencyMode: 'quality', ...(kind === 'avc' ? { avc: { format: 'avc' } } : {}) };
+    const config = { codec, width, height, framerate: FPS, bitrate: Math.round(width * height * FPS * 0.19), latencyMode: 'quality', ...(kind === 'avc' ? { avc: { format: 'avc' } } : {}), ...more };
     try {
       if ((await VideoEncoder.isConfigSupported(config)).supported) return { kind, config };
     } catch {
@@ -127,6 +127,15 @@ export async function recorder(canvas) {
       if (enc.state !== 'closed') enc.close();
     },
   };
+}
+
+/* Puts pictures that are encoded already into an MP4 as they are. pieces: [{ data, type, ts, dur }], times in microseconds, starting at a key picture. */
+export function pack(pieces, { kind, width, height, config }) {
+  const target = new ArrayBufferTarget();
+  const mux = new Muxer({ target, video: { codec: kind, width, height }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+  pieces.forEach((c, i) => mux.addVideoChunkRaw(c.data, c.type, c.ts, c.dur, i ? undefined : { decoderConfig: config }));
+  mux.finalize();
+  return new Blob([target.buffer], { type: 'video/mp4' });
 }
 
 /* draw(frame) paints one frame on canvas. Resolves with { blob, kind }, or null if `on` says stop. */

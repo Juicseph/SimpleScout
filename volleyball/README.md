@@ -17,7 +17,9 @@ If your copy was made from one of your own matches, that match opens first. The 
 
 ## What is automatic and what is not
 
-**Nothing is detected from the video.** You tag every attack or every touch, or import a stats file someone else coded. The app only does bookkeeping from the tags:
+**No player, touch or attack is detected from the video.** You tag every attack or every touch, or import a stats file someone else coded. Two things do read the picture, each on its own screen: the [practice replay](#practice-replay) looks for the ball, and the [scoreboard reader](#read-the-scoreboard) reads the score you put a box around. Both can be wrong, and neither fills in a tag without you.
+
+The rest is bookkeeping from the tags:
 
 - score, from the result of each attack and the points you add with Q and W
 - who is serving, and rotation when a team sides out
@@ -197,11 +199,58 @@ The page then shows whether the point after a timeout was won more than usual, h
 
 **Challenges** is a log: the call, who asked, who saw it and the result, each with its clip. Add one there, or from **More** in the film room at the moment the film is stopped. Over a season it shows which calls are worth a challenge and whose eye to trust.
 
+## Read the scoreboard
+
+For broadcast film with a score graphic that stays in one place. It turns the film into a match with every rally, its score and who won it, without a stats file.
+
+1. On **Matches**, open the **⋯** menu and choose **Read the scoreboard**. It is also offered under **Quick** tagging in the film room, before you have tagged any rallies.
+2. Go to a moment where the score shows, and drag a box around each team's points. The app shows what it reads in them. If that is wrong, type the right number.
+3. Say which set it is and press **Read the whole film**. Leave the window open while it reads.
+4. Check the set scores and say who served first in the sets where it is open. The app lists the points it is not sure of. Click one to see it.
+5. **Save**. Every serve after the first follows from who won the point before.
+
+- If a score is wrong, stop the film where it goes wrong, type what the graphic says and press **Read again from here**.
+- The last point is often never shown, because the graphic goes away first. The app offers to add it.
+- **When the ball was served is a guess**, 14 seconds before the score changed. `T` in Quick tagging moves it.
+- The scoreboard does not say how a point was won, who touched the ball, or the rotations. Add the rotations at the start of a set if you know them.
+- The graphic has to stay in one place and one size. It may come and go. The digits should be at least 15 pixels tall in the film; smaller ones were not tested.
+- It was tested on made-up graphics and on the sample film, **not yet on a real broadcast**. On the last 40 made-up films, none of which it had seen before, every point was right. Real graphics will hold surprises, so always check the set scores before you save.
+
 ## Block timing
 
 On **Block and dig**, press **Mark blocks on film**. Go frame by frame and press `1`, `2` or `3` as each front-row player leaves the floor, left to right, and `4` at the hitter’s contact. `Enter` goes to the next attack.
 
 A blocker is at the top of the jump about 0.3 seconds after leaving the floor, so 0.2 to 0.4 seconds before contact counts as on time. More is early, less is late. The page shows each blocker’s usual timing, who tends to go early or late, and how attacks ended each way. Contact marked for approach timing is used here too.
+
+## Block shadow
+
+The floor a block takes away, shaded on the real film. On **Block and dig**, press **Mark swings on film** under **Block shadow**, or choose **Mark this swing's block shadow** from the layers button in the clip viewer or film room. It needs [court lines](#court-lines-serve-and-set-speed-and-arc-on-film) on that film.
+
+Stop at contact and click the ball, each hand of the block, and the diggers' feet. From the side, the app also asks for the floor under each blocker. `Backspace` takes back a click and `Enter` goes on. The floor behind the block is shaded, and each digger is marked as in the shadow, on its edge or in the open court. **Block shadow** in the layers menu turns the shading on and off, and the page adds up what you marked by where the attack came from.
+
+It is worked out from clicks on one camera, for a ball hit hard and straight at about 45 mph, with hands 20 cm over the net. The edge can be half a meter off. Tips and rolls still get into the shadow.
+
+## Practice replay
+
+**Practice replay** under **Film**. Point a camera or a laptop at the net and the screen plays everything late, so players hit, turn around and watch themselves. Nobody has to press anything. Pick 10, 15 or 20 seconds or type your own, and press **Start the camera**.
+
+| Key | Does |
+|---|---|
+| `S` or `Space` | saves the rep on the screen: 6 seconds before and 2 after |
+| a jersey number, then `S` | saves it for that player |
+| `←` `→` | a second less or more delay |
+| `P` | ball path on or off |
+| `M` | mirrors the picture |
+| `F` | full screen |
+
+Saved reps are on the same page. Play one, press **Compare** to put two side by side lined up at contact, or save one as a video.
+
+**Ball path and speed.** The app follows the moving ball in the picture and draws its path. For a speed it has to know where the camera stands: press **Set up speed** once and click the court lines. After that the camera has to stay still.
+
+- On film rendered from the 3D rallies it found about three flights in four, and most speeds were within 10%. **It has not been tried in a real gym yet.** Expect it to miss balls that cross people, bright lights or other courts.
+- A speed is the average over the flight, so it reads lower than a radar gun. The app assumes how much the air slows the ball, and that alone can put a hard hit off by up to about 10% either way. Use it to compare one player's reps, not to compare with a radar.
+- Reps stay in this browser and are **not in backups**. Save the ones you want to keep as videos.
+- It needs Chrome or Edge. Opened from a file, the browser may ask for the camera every time.
 
 ## Plan serve receive
 
@@ -280,7 +329,7 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 
 - Files play from where they are. If you move or rename one, the app asks you to find it, and the tags stay.
 - MP4 (H.264) is the safest format. iPhone video saved as HEVC may not play in some browsers; [HandBrake](https://handbrake.fr) converts it for free. Hudl downloads are normally MP4. The app opens files, not YouTube or Hudl links.
-- Tags live in this browser on this computer. **Clearing the browser's site data deletes them.**
+- Tags and practice reps live in this browser on this computer. **Clearing the browser's site data deletes them.**
 - **Automatic backup** in the top right menu fixes that in Chrome and Edge. Pick a folder once, such as your match folder, and the app saves a copy of your tags, rosters, plays, reels, line-ups, notes and settings in it, in a folder called `Side Out backups`: a few seconds after you change something, and when you leave the page. It keeps one file a day and the last 14 files, and starts a new file when a match or many tags were deleted that day, so the fuller one stays. Film is not copied. The browser may ask you to allow the folder again when you open the app; until you do, the matches page says the backup is waiting.
 - To get your tags back after clearing the browser, or on another computer, click **Bring back a backup** on the matches page and pick the same folder. You choose match by match, and nothing in the app is replaced without asking. Film in your match folder is found again by its name and size.
 - Other browsers cannot save to a folder by themselves. There, use **Back up everything** now and then, and **Open a backup or a shared match** to bring it back.
@@ -298,9 +347,11 @@ node --test volleyball/test/*.test.mjs
 
 `test/voice.cjs` stands in for the computer's voices, so what the radio call says can be checked without sound.
 
-`test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
+`test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. It also checks the block shadow from both cameras, and reads the sample film's scoreboard and compares every point with the sample's own rallies. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `shade`, `scan`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
 `test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
+
+`test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium. Its parts are `sample`, `coach`, `defense`, `swap`, `beside`, `reel`, `files` and `photo`.
 

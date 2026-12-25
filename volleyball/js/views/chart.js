@@ -433,7 +433,7 @@
         const six = (c.six && c.six[t]) || [];
         const rot = t === 'A' ? c.rotA : c.rotB;
         const lead = off(t).s;
-        return h('div', { class: 'six team-' + t }, h('div', { class: 'six-head' }, h('span', {}, `${teams[t].name} · rotation ${rot}`), h('button', { type: 'button', class: 'linkbtn', title: 'Turn one position', onclick: blur(() => { const p = turned(t, rally.NEXT_ROT[rot]); if (!setCtx(p)) room.setCtx(p); }) }, 'Turn')),
+        return h('div', { class: 'six team-' + t }, h('div', { class: 'six-head' }, h('span', {}, `${teams[t].name}${rot ? ` · rotation ${rot}` : ''}`), h('button', { type: 'button', class: 'linkbtn', title: 'Turn one position', onclick: blur(() => { const p = turned(t, rally.NEXT_ROT[rot]); if (!setCtx(p)) room.setCtx(p); }) }, 'Turn')),
           chart.full(six) ? h('div', { class: 'sixgrid' }, [4, 3, 2, 5, 6, 1].map((z) => h('button', { type: 'button', class: (lead.includes(six[z - 1]) ? 'setter ' : '') + (z === 1 && c.serve === t ? 'serves' : ''), title: `Position ${z}. Click to sub`, onclick: (e) => sub(e, t, z) }, six[z - 1])))
             : h('button', { type: 'button', class: 'btn dark small', onclick: lineups }, 'Set line-up'));
       }));
@@ -509,7 +509,7 @@
     function panel() {
       if (quick()) {
         player.floor.want(null);
-        return [room.scoreRow(), sides(), quickStatus(), !R && fresh() ? startOver() : null,
+        return [room.scoreRow(), sides(), quickStatus(), !R && fresh() ? startOver() : null, !R && !pack.rallies.length && VB.scan.can(match) ? h('p', { class: 'muted small' }, 'Broadcast film with the score on screen? ', h('button', { type: 'button', class: 'linkbtn', onclick: () => { player.video.pause(); VB.scan.open(match, { video: room.vid() }); } }, 'Read the scoreboard'), '.') : null,
           !R && !pack.rallies.length ? h('p', { class: 'muted small' }, 'Two keys a rally: N as the ball is served, then Q or W for the team that won it. That fills in film without dead time, points by rotation, scoring runs and what decided the match. You can add the touches of any rally later, under Every touch.') : null];
       }
       player.floor.want(wantsSpot() ? place : null);
@@ -527,7 +527,7 @@
       const odd = (r, i) => { const n = pack.rallies[i + 1]; return !!r.won && !!n && n.set === r.set && n.serve !== r.won; };
       const rows = pack.rallies.map((r, i) => h('tr', { class: r === R ? 'on' : '', tabindex: 0, 'data-rally': r.id, onclick: () => openRally(r), onkeydown: (e) => { if (e.key === 'Enter') { e.stopPropagation(); openRally(r); } } },
         [i + 1, h('span', { title: r.hits[0] && r.hits[0].guess ? 'The serve was not marked, so this is a guess' : null }, ui.clock(r.hits[0] ? r.hits[0].t : 0), r.hits[0] && r.hits[0].guess ? ' ?' : ''), short ? (r.won ? `${Math.round(endOf(r) - r.hits[0].t)} s` : '·') : null, r.set, `${r.a}–${r.b}`, h('span', { class: 'team-' + r.serve }, teams[r.serve].name),
-          ...(short ? [h('span', {}, h('span', { class: 'team-A' }, r.rotA), ' · ', h('span', { class: 'team-B' }, r.rotB))] : [h('span', { class: 'rally-words' }, r.quick && r.hits.length === 1 ? 'Not tagged' : words(r)), r.won ? VB.points.ending(r).t : 'Not finished']), r.won ? h('span', { class: 'team-' + r.won, title: odd(r, i) ? 'The other team serves the next rally. Check who won this one.' : null }, teams[r.won].name, odd(r, i) ? h('b', { class: 'check' }, ' check') : null) : short ? 'Not finished' : '·'].filter((c) => c != null).map((c) => h('td', {}, c))));
+          ...(short ? [h('span', {}, h('span', { class: 'team-A' }, r.rotA || '–'), ' · ', h('span', { class: 'team-B' }, r.rotB || '–'))] : [h('span', { class: 'rally-words' }, r.quick && r.hits.length === 1 ? 'Not tagged' : words(r)), r.won ? VB.points.ending(r).t : 'Not finished']), r.won ? h('span', { class: 'team-' + r.won, title: odd(r, i) ? 'The other team serves the next rally. Check who won this one.' : null }, teams[r.won].name, odd(r, i) ? h('b', { class: 'check' }, ' check') : null) : short ? 'Not finished' : '·'].filter((c) => c != null).map((c) => h('td', {}, c))));
       return { cols: short ? QUICK : COLS, title: `${pack.rallies.length} ${pack.rallies.length === 1 ? 'rally' : 'rallies'}`, rows, empty: 'No rallies yet. Play the film and press N when the ball is served.' };
     }
     function stepRally(d) {

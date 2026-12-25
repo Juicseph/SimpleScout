@@ -204,6 +204,14 @@
     const flat = ([x, y, z]) => [x, z, y]; // court x, court y, height
     return { p: flat(q), dir: flat(dir), up: flat(up), fov: (2 * Math.atan(0.5 / Math.exp(q[6])) * 180) / Math.PI, off: Math.sqrt(c / pts.length) };
   }
+  /* The same camera as 12 numbers: court x, court y and height to dots of a picture w by h, the third one how far away it is. */
+  function matrix(q, w, h) {
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const right = cross(q.up, q.dir); // court x, y and height are a left-handed set
+    const f = (0.5 * h) / Math.tan((q.fov * Math.PI) / 360);
+    const row = (a, k) => { const m = a.map((v, i) => f * v + k * q.dir[i]); return [...m, -(m[0] * q.p[0] + m[1] * q.p[1] + m[2] * q.p[2])]; };
+    return [...row(right, w / 2), ...row(q.up.map((v) => -v), h / 2), ...q.dir, -(q.dir[0] * q.p[0] + q.dir[1] * q.p[1] + q.dir[2] * q.p[2])];
+  }
   // Elimination for a small square system.
   function square(M, g) {
     const n = g.length;
@@ -222,5 +230,5 @@
   const toAttack = (from, p) => VB.geo.fromScreen(VB.geo.DIR[from] || 'up', p);
   const fromAttack = (from, p) => VB.geo.toScreen(VB.geo.DIR[from] || 'up', p);
 
-  VB.lens = { SPOTS, NET, camOf, fit, setAt, courtOf, sheet, pose, toAttack, fromAttack };
+  VB.lens = { SPOTS, NET, camOf, fit, setAt, courtOf, sheet, pose, matrix, toAttack, fromAttack };
 })(typeof window !== 'undefined' ? window : globalThis);

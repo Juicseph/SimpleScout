@@ -33,6 +33,7 @@
       return speeds.get(r.m).get(r.a.id) || null;
     };
     const facts = (r) => {
+      if (r.say) return r.say;
       const sec = hang(r);
       return [r.touch ? VB.touches.say(r) : VB.court.describe(r), `${r.m.title}, set ${r.set}, ${r.own}–${r.opp}`, sec ? `Set to hit ${sec.toFixed(2)} s` : ''].filter(Boolean);
     };
@@ -44,12 +45,13 @@
       const at = () => r.a.t + (r.a.contactFix || 0);
       const view = h('div', { class: 'cmp-view' }, player.screens);
       const says = h('div', { class: 'cmp-facts' });
+      if (pool.some((x) => x.paths)) VB.trail.layer(player, () => r.paths);
       const groups = new Map();
-      pool.forEach((x, i) => { const g = `${VB.store.data.teams.get(x.a.team === 'A' ? x.m.teamA : x.m.teamB).name} #${x.a.num || '?'}`; groups.set(g, [...(groups.get(g) || []), h('option', { value: String(i) }, `${x.touch ? VB.touches.say(x) : VB.court.describe(x).replace(/^#\S+ · /, '')} (set ${x.set}, ${x.own}–${x.opp}${groups.size > 1 || pool.some((y) => y.m !== x.m) ? ', ' + x.m.title : ''})`)]); });
+      pool.forEach((x, i) => { const g = x.group || `${VB.store.data.teams.get(x.a.team === 'A' ? x.m.teamA : x.m.teamB).name} #${x.a.num || '?'}`; groups.set(g, [...(groups.get(g) || []), h('option', { value: String(i) }, x.label || `${x.touch ? VB.touches.say(x) : VB.court.describe(x).replace(/^#\S+ · /, '')} (set ${x.set}, ${x.own}–${x.opp}${groups.size > 1 || pool.some((y) => y.m !== x.m) ? ', ' + x.m.title : ''})`)]); });
       const pick = h('select', { class: 'dark', 'aria-label': name, onchange: () => { r = pool[+pick.value]; pick.blur(); zoomTo(1); open(); } }, [...groups].map(([label, os]) => h('optgroup', { label }, os)));
       const move = (d) => {
         r.a.contactFix = Math.round(((r.a.contactFix || 0) + d * FRAME) * 1000) / 1000 || 0;
-        if (!r.touch && store.data.attacks.get(r.a.id) === r.a) store.put('attacks', r.a);
+        if (r.moved) r.moved(); else if (!r.touch && store.data.attacks.get(r.a.id) === r.a) store.put('attacks', r.a);
         paintFacts(); hold();
       };
       const zoom = VB.zoomer(view, player.screens, { tap: () => toggle(), changed: (k) => { out.disabled = k <= 1; } });

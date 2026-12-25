@@ -7,20 +7,24 @@
 (function () {
   const VB = window.VB;
   const { h, s, ui, store, lens, flight } = VB;
-  const SWITCHES = [['lines', 'Court lines'], ['spots', 'Landing spots'], ['serve', 'Serve speed'], ['speed', 'Set speed'], ['arc', 'Ball arc']];
+  const SWITCHES = [['lines', 'Court lines'], ['spots', 'Landing spots'], ['serve', 'Serve speed'], ['speed', 'Set speed'], ['arc', 'Ball arc'], ['block', 'Block shadow']];
   const NETS = [{ value: '2.24', label: "Women, 2.24 m" }, { value: '2.43', label: "Men, 2.43 m" }, { value: '2.13', label: "Lower, 2.13 m" }];
 
   const chosen = () => store.settings().film || {};
 
-  /* opts.spots(): attack rows to mark on the floor. opts.from(): where on screen the attackers of those rows are. */
+  /*
+   * opts.spots(): attack rows to mark on the floor. opts.from(): where on screen the attackers of those rows are.
+   * opts.swing(): the attack row on screen, to mark its block shadow. opts.shade(): an attack whose shadow is always drawn.
+   * opts.on: fixed switches, and opts.save(match, video): somewhere else to keep the lines, for a camera that is no match.
+   */
   VB.floor = function floor(player, opts = {}) {
     const { stage, video } = player;
     const heat = h('canvas', { class: 'floor-heat' });
     const svg = s('svg', { class: 'floor-svg', 'aria-hidden': 'true' });
     const card = h('div', { class: 'floor-speed', hidden: true });
     const tag = h('div', { class: 'floor-tag', hidden: true }, 'Arc worked out from touch times and spots. An estimate');
-    const [gLines, gSpots, gArc, gEdit] = [0, 1, 2, 3].map(() => s('g'));
-    svg.append(gLines, gSpots, gArc, gEdit);
+    const [gLines, gShade, gSpots, gArc, gEdit] = [0, 1, 2, 3, 4].map(() => s('g'));
+    svg.append(gLines, gShade, gSpots, gArc, gEdit);
     stage.append(heat, svg, card, tag);
     let want = null; // the click being waited for
     let edit = null; // court lines being set up
@@ -31,6 +35,7 @@
     const film = () => player.at && player.at.video;
     const setNow = () => { const v = film(); return v && (lens.setAt(v, video.currentTime) || match().courtAll || null); };
     let memo = {};
+    let sighted = {};
     function fit(c = edit ? edit.c : setNow()) {
       if (!c) return null;
       const key = JSON.stringify([c.marks, c.netH, match().camera]);
@@ -120,7 +125,7 @@
 
     /* ---------- the ball: serve speed, set speed and arc ---------- */
     let data = null; // { match, times, pack, flown }
-    const refresh = () => { data = null; last = {}; paint(); };
+    const refresh = () => { data = null; shaded = null; last = {}; paint(); };
     function ball() {
       const m = match();
       if (!m) return null;
@@ -197,16 +202,32 @@
       ui.swap(card, h('strong', {}, now[0]), h('span', {}, now[1]));
     }
 
+    /* ---------- the block's shadow, for swings a coach marked ---------- */
+    let shaded = null; // { match, list }
+    function shades() {
+      const m = match();
+      if (!m) return [];
+      if (!shaded || shaded.match !== m) shaded = { match: m, list: store.attacksOf(m.id).filter((a) => VB.shadow.whole(a)) };
+      return shaded.list;
+    }
+    function shadeNow(on) {
+      if (opts.shade) return opts.shade();
+      const v = film();
+      return on.block && v ? shades().find((a) => a.videoId === v.id && video.currentTime > a.shadow.t - 0.12 && video.currentTime < a.shadow.t + 0.9) : null;
+    }
+
     /* ---------- drawing ---------- */
     let last = {};
     const once = (key, val, fn) => { if (last[key] !== val) { last[key] = val; fn(); } };
     function paint() {
       const ready = player.ready && !!film() && box.w > 2;
-      const on = chosen();
+      const on = opts.on || chosen();
       const c = ready && (edit ? edit.c : setNow());
       const F = c ? fit(c) : null;
       const sig = F ? memo.key : '';
       once('lines', sig + (on.lines || edit || want), () => gLines.replaceChildren(...(F && (on.lines || edit || want) ? drawLines(F) : [])));
+      const shade = F && F.tall && !edit ? shadeNow(on) : null;
+      once('shade', shade ? sig + shade.id + shade.result + JSON.stringify(shade.shadow) : '', () => gShade.replaceChildren(...(shade ? VB.shadow.draw(F, shade, { trail, px }) : [])));
       const rows = F && on.spots && !edit && opts.spots ? opts.spots() : [];
       const from = rows.length ? opts.from() : null;
       once('spots', `${sig}|${from}|${opts.now && opts.now()}|${rows.map((r) => r.a.id + r.a.land + r.result).join()}`, () => {
@@ -224,7 +245,7 @@
       if (panel) paintPanel();
     }
     player.watch(paint);
-    for (const k of ['seeked', 'loadedmetadata', 'pause']) video.addEventListener(k, () => { if (k === 'loadedmetadata') { data = null; place(); } paint(); });
+    for (const k of ['seeked', 'loadedmetadata', 'pause']) video.addEventListener(k, () => { if (k === 'loadedmetadata') { data = null; shaded = null; place(); } paint(); });
 
     /* ---------- clicks on the floor ---------- */
     const at = (e) => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
@@ -339,8 +360,7 @@
       edit = null;
       if (keep && F) {
         if (all) { m.courtAll = { ...c, from: 0 }; for (const x of m.videos) delete x.court; } else v.court = [...(v.court || []).filter((x) => x.from !== c.from), c].sort((a, b) => a.from - b.from);
-        store.put('matches', m);
-        store.saveSettings({ film: { ...chosen(), lines: true } });
+        if (opts.save) opts.save(m, v); else { store.put('matches', m); store.saveSettings({ film: { ...chosen(), lines: true } }); }
         ui.toast(fresh ? 'New court lines from here on.' : 'Court lines saved for this film.');
         if (opts.onset) opts.onset();
       }
@@ -349,6 +369,7 @@
       gEdit.replaceChildren();
       last = {};
       paint();
+      if (opts.ondone) opts.ondone();
     }
 
     /* ---------- the switches ---------- */
@@ -363,6 +384,7 @@
       if (id === 'serve') return !store.ralliesOf(match().id) ? 'Needs the touches: a .dvw file, or rallies you chart.' : !serveTimed() ? 'Needs exact times: the .dvw with its .xml, or a serve and pass charted with the film stopped on them.' : '';
       if (!F) return 'Set up the court lines first.';
       if (id === 'spots') return opts.spots ? '' : 'Not for these clips.';
+      if (id === 'block') return !F.tall ? 'Needs two clicks on the top of the net.' : shades().length ? '' : 'Mark a swing first.';
       if (id === 'arc') return !store.ralliesOf(match().id) ? 'Needs the touches: a .dvw file, or rallies you chart.' : F.tall ? '' : 'Needs two clicks on the top of the net.';
       return '';
     }
@@ -378,7 +400,12 @@
         return h('div', { class: 'floor-row' }, h('label', { class: 'switch' + (no ? ' off' : '') }, h('input', { type: 'checkbox', role: 'switch', checked: !!on[id] && !no, disabled: !!no, onchange: async (e) => { await store.saveSettings({ film: { ...chosen(), [id]: e.target.checked } }); last = {}; paint(); } }), h('i'), h('span', {}, label)), no ? h('span', { class: 'muted small' }, no) : null);
       }), h('div', { class: 'floor-links' }, player.ready ? link(c ? 'Fix the court lines' : 'Set up court lines', () => setup()) : null,
         c && fit(c) && !fit(c).tall ? link('Add the net', () => setup({ net: true })) : null,
-        c ? link('Camera moved: new lines from here', () => setup({ fresh: true })) : null),
+        c ? link('Camera moved: new lines from here', () => setup({ fresh: true })) : null,
+        player.ready && opts.swing && opts.swing() ? link(VB.shadow.whole(opts.swing().a) ? 'Change this swing’s block shadow' : 'Mark this swing’s block shadow', () => {
+          const r = opts.swing();
+          closePanel(); video.pause();
+          VB.shadow.film([r], { closed: () => { refresh(); if (VB.shadow.whole(r.a)) store.saveSettings({ film: { ...chosen(), block: true } }).then(paint); } });
+        }) : null),
       h('p', { class: 'muted small' }, 'The camera has to stay still. Speeds and arc are worked out from touch times and spots, not measured on the picture.'));
     }
     const away = (e) => { if (panel && !panel.contains(e.target) && !button.contains(e.target)) closePanel(); };
@@ -402,6 +429,11 @@
       /* Wait for clicks on the floor. fn gets the spot as seen on screen, in court metres. null stops waiting. */
       want(fn) { want = fn; if (!fn) ring.remove(); last = {}; paint(); },
       get ready() { return player.ready && !!fit(setNow()); },
+      // For the block shadow: the fitted court, whether it knows the net, a click as a share of the picture, and that click as a line through the gym.
+      fit: () => fit(), at,
+      get court() { return setNow(); },
+      get tall() { const F = player.ready && fit(setNow()); return !!F && F.tall; },
+      sight(from) { const c = setNow(); const k = memo.key + from; if (sighted.key !== k) sighted = { key: k, see: VB.shadow.sight(lens.pose(c.marks, match().camera, c.netH, box.w / box.h), box.w / box.h, from) }; return sighted.see; },
       get editing() { return !!edit; },
       cancel() { if (edit) finish(false); },
       destroy() { closePanel(); if (edit) finish(false); },

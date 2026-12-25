@@ -292,7 +292,7 @@
       onink: () => paintInk(),
       onangle: () => two.on && beside(),
       onview: (v) => root.classList.toggle('wide', v === 'both'), // two pictures need the room
-      floor: { spots: () => { const a = rows[i]; return a.touch ? [] : rows.filter((r) => !r.touch && r.m === a.m); }, from: () => rows[i].a.from, now: () => rows[i].a.id },
+      floor: { spots: () => { const a = rows[i]; return a.touch ? [] : rows.filter((r) => !r.touch && r.m === a.m); }, from: () => rows[i].a.from, now: () => rows[i].a.id, swing: () => (rows[i].touch || rows[i].point || !Number.isFinite(rows[i].a.t) ? null : rows[i]) },
       instead: () => (VB.replay.ready(rows[i]) ? VB.replay.button(in3d) : null),
       has3d: () => two.on || VB.replay.ready(rows[i]),
       three: () => (VB.replay.ready(rows[i]) ? [{ label: 'Watch in 3D', run: in3d }, player.ready ? { label: two.on ? 'Film only' : 'Film and 3D side by side', run: beside } : null] : two.on ? [{ label: 'Film only', run: beside }] : []),

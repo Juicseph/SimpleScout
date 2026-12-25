@@ -250,7 +250,7 @@
     if (was) by[was] -= out(R.serve, was);
     if (R.won) by[R.won] += out(R.serve, R.won);
     let [old, now] = [was || R.serve, R.won || R.serve];
-    const move = (x) => { for (const t of ['A', 'B']) { const n = ((by[t] % 6) + 6) % 6; if (!n) continue; const k = t === 'A' ? 'rotA' : 'rotB'; x[k] = ((x[k] - 1 - n + 12) % 6) + 1; if (x.six && full(x.six[t])) x.six = { ...x.six, [t]: turn(x.six[t], n) }; } };
+    const move = (x) => { for (const t of ['A', 'B']) { const n = ((by[t] % 6) + 6) % 6; const k = t === 'A' ? 'rotA' : 'rotB'; if (!n || !x[k]) continue; x[k] = ((x[k] - 1 - n + 12) % 6) + 1; if (x.six && full(x.six[t])) x.six = { ...x.six, [t]: turn(x.six[t], n) }; } };
     const later = pack.rallies.slice(pack.rallies.indexOf(R) + 1).filter((x) => x.set === R.set);
     for (const x of later) {
       if (!x.quick) return;

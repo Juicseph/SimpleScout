@@ -66,6 +66,7 @@
         spots: () => { const who = sel ? [sel.team, sel.num] : filter.num ? [filter.num[0], filter.num.slice(1)] : null; return who ? attacks.filter((a) => a.team === who[0] && a.num === who[1]).map(row) : []; },
         from: () => (sel || attacks.find((a) => a.team === filter.num[0])).from,
         now: () => sel && sel.id,
+        swing: () => (sel && sel.from ? row(sel) : null),
         onset: () => paintPanel(),
       },
     });
