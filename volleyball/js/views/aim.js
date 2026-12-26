@@ -63,7 +63,7 @@
     if (at !== 'count') {
       if (!rows.length) return root.append(h('p', { class: 'lede' }, 'Read a clip or count a drill live first.'));
       return root.append(at === 'next' ? P.next(rows, clips.filter((c) => pick.num === 'all' || !c.plan || pick.num in c.plan), { again, lean: (rs) => lean(rs, true), live, film: async (d) => add(await VB.media.pick(false), d), open: (c) => R.open(c, { closed: again }) })
-        : at === 'release' ? P.release(rows, go) : at === 'ends' ? P.ends(rows, go) : P.records(rows, clips, go, { type: pick.type, team: VB.app.team() }));
+        : at === 'release' ? P.release(rows, go) : at === 'ends' ? P.ends(rows, go) : P.records(rows, clips, go, { type: pick.type, team: VB.app.home() || VB.app.team() }));
     }
     root.append(challenges(clips.filter((c) => c.game && (pick.clip === 'all' || c.id === pick.clip)), go), progress(all.filter(fits), clips), shelf(clips, again));
   };

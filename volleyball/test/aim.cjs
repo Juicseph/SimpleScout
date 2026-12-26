@@ -284,6 +284,8 @@ const PARTS = {
     await close('aiming');
 
     await tab('Records');
+    await p.evaluate(() => { const them = [...VB.store.data.teams.values()].find((t) => t.name === 'Copper Valley'); VB.app.setScope({ teamId: them.id, matchIds: null }); VB.app.render(); });
+    ok(/Ridgeline/.test(await main()) && !/Copper Valley/.test(await main()), 'the board is that of the coach\'s own team, whoever is being scouted');
     const board = await main();
     ok(/BEST STREAK|Best streak/.test(board) && /Best 20 in a row/.test(board) && /Best session/.test(board) && /Most makes in a day/.test(board), 'the board has the records');
     const [streak] = await p.evaluate(() => { let [best, run] = [0, 0]; for (const c of VB.aimroom.clips()) { run = 0; for (const r of VB.aimroom.rowsOf(c)) { run = r.call === 'make' ? run + 1 : 0; best = Math.max(best, run); } } return [best]; });
