@@ -7,10 +7,12 @@
   const PARTS = [{ value: '', label: 'Everything' }, { value: 'sets', label: 'Sets' }, { value: 'shots', label: 'Shots' }, { value: 'serve', label: 'Serving' }, { value: 'numbers', label: 'Results' }];
   const see = { teams: '', players: '', conf: '', pconf: '', open: null, more: false };
   let player = { team: null, num: null };
+  // A number wears its own team's color, whichever team is on view.
+  const suit = (teamId) => { const c = VB.tone.team(library.team(teamId).colors); return { '--team': c.band, '--team-ink': c.ink }; };
 
   const kindsOf = (feats, part) => feats.filter((x) => !part || x.part === part);
   const val = (x, p) => (p.v == null ? '–' : x.fmt(p.v));
-  const shared = (list) => list.slice(0, 3).map((e) => h('li', {}, `${e.x.label} `, h('b', {}, `${val(e.x, e.p)} and ${val(e.x, e.q)}`), h('span', { class: 'muted' }, ` (average ${e.x.fmt(e.x.mu)})`)));
+  const shared = (list) => list.slice(0, 3).map((e) => h('li', {}, `${e.x.label} `, h('b', {}, `${val(e.x, e.p)} and ${val(e.x, e.q)}`), h('span', { class: 'muted' }, ` (avg ${e.x.fmt(e.x.mu)})`)));
   const split = (list) => list.slice(0, 2).map((e) => h('li', {}, `${e.x.label} `, h('b', {}, `${val(e.x, e.p)} against ${val(e.x, e.q)}`)));
 
   /* The list both pages show. one: { name, badge }. face(u): how someone is shown. acts(u): buttons in the opened line. */
@@ -116,7 +118,7 @@
         h('div', { class: 'picks' }, ui.segmented(parts, see.players, (v) => { see.players = v; see.open = null; again(); }, 'Compare by'), confPick(units, see.pconf, (v) => { see.pconf = v; again(); })),
         head('Player'), table({
           one: name, got: narrow(got, see.pconf), repaint: again, what: at,
-          face: (u) => h('div', { class: 'alike-who' }, VB.teams.badge(library.team(u.teamId)), h('div', {}, h('b', {}, VB.views.named(at(u))), h('small', {}, `${library.team(u.teamId).name}, ${line(u)}`))),
+          face: (u) => h('div', { class: 'alike-who', style: suit(u.teamId) }, VB.teams.badge(library.team(u.teamId)), h('div', {}, h('b', {}, VB.views.named(at(u))), h('small', {}, `${library.team(u.teamId).name}, ${line(u)}`))),
           acts: (u) => [h('button', { type: 'button', class: 'btn primary', onclick: () => watch(u) }, ui.icon('play', 14), `Watch ${at(u)}`), u.x.hit && pos !== 'S' && pos !== 'DS' ? h('button', { type: 'button', class: 'btn', onclick: () => goTo(u.teamId, `attackers/${u.num}`) }, 'Their hitter page') : null],
         }), h('p', { class: 'muted small' }, `${scale} ${trust(check, MANY[pos])}`));
     }
