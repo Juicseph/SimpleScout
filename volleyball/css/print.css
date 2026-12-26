@@ -1,0 +1,27 @@
+/* Only the scouting sheet prints as designed; the other pages print as they read. */
+@page { size: auto; margin: .4in; }
+html, body { background: #fff !important; min-height: 0 !important; }
+* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.topbar, .subbar, .teams, .page-head, .toasts, .tip, .menu, .warnbar, .filters, .sidelist { display: none !important; }
+.page { max-width: none; padding: 0; }
+.split { display: block; }
+.sheet-wrap { overflow: visible; }
+.sheet { outline: 0; margin: 0 auto; width: 7.4in; min-height: 0; height: 9.95in; overflow: hidden; break-after: avoid; break-inside: avoid; }
+.sheet-notes:empty::before { content: ""; }
+.cut, .rcard, .maps, tr { break-inside: avoid; }
+
+/* Wristbands: the cards at their real size with lines to cut along, or the coach's sheet. */
+.page.cards > :not(.wb-paper) { display: none; }
+.wb-paper { display: block; } .wb-paper[data-print=cards] .wb-sheet, .wb-paper[data-print=sheet] .wb-cards { display: none; }
+@page wristbands { size: auto; margin: .28in; }
+.wb-cards { page: wristbands; font-size: 0; } .wb-cut { display: inline-flex; flex-wrap: wrap; gap: .1in; margin: 0 .1in .1in 0; vertical-align: top; break-inside: avoid; }
+.wb-paper .wc { --u: 1in; border-radius: 0; outline: 1px dashed #8a827b; outline-offset: -1px; break-inside: avoid; }
+.wb-sheet h1 { font: 800 30px/1 var(--head); margin: 0; } .wb-sheet > p { margin: 2px 0 12px; font-size: 15px; }
+.wb-groups { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 26px; } .wb-sheet h3 { margin: 0 0 4px; font: 800 20px var(--head); border-bottom: 2px solid #14110f; }
+.wb-sheet ul { margin: 0; padding: 0; list-style: none; } .wb-sheet li { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid #ddd6cf; font-size: 15px; break-inside: avoid; } .wb-sheet li b { width: 30px; text-align: right; font: 800 21px/1 var(--head); }
+.wb-sheet .wb-fine { margin: 8px 0 0; font-size: 12px; color: #5a534d; }
+.wb-sheet table { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 14px; } .wb-sheet caption { text-align: left; font: 800 20px var(--head); padding-bottom: 4px; } .wb-sheet th, .wb-sheet td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid #ddd6cf; } .wb-sheet td b { font: 800 21px/1 var(--head); }
+
+/* The set tracker's record board on one page, and its other tabs without their buttons. */
+.no-print, .settracker > :is(.tabs, .aim-pick), .settracker .aim-row { display: none !important; }
+.rec-board { padding: 0; background: #fff; color: #14110f; } .rec-board .muted, .rec small, .rec-head p { color: #4a443f; } .rec th, .rec td { border-color: #b9b1a9; break-inside: avoid; } .rec td.top strong, .rec em { color: #14110f; } .rec sup { color: #14110f; } .rec td.none { color: #6f665f; } .rec td small, .rec td em { display: inline; } .rec td em { margin-left: 6px; } .rec-board .tablewrap { overflow: visible; border: 0; background: none; }
