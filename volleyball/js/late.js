@@ -144,6 +144,14 @@
     }
     return {
       stop,
+      /* The packed pictures from a to b, to keep: from the key picture before a, or from where the last ones left off (after, in microseconds). */
+      take(a, b, after = -Infinity) {
+        let i = 0;
+        held.forEach((c, k) => { if (c.key && c.ts / 1e6 <= a) i = k; });
+        const j = held.findIndex((c) => c.ts > after);
+        return j < 0 ? [] : held.slice(held[i].ts > after ? i : j).filter((c) => c.ts / 1e6 <= b);
+      },
+      pack: (pieces) => VB.recorder.pack(pieces, { kind, width: size[0], height: size[1], config }),
       get size() { return size; },
       get delay() { return delay; },
       /* A new delay. Going back is at once when the pictures are still there; otherwise the picture waits until they are old enough. */

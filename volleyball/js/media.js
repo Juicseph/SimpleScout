@@ -52,6 +52,12 @@
   async function source(video) {
     if (live.has(video.id)) return { url: live.get(video.id) };
     if (video.src) return { url: video.src };
+    if (video.kept) { // film of a live count, kept in the browser itself
+      const file = VB.store.kv['setfilm:' + video.id];
+      if (!file) return { need: 'gone' };
+      await attach(video.id, { file });
+      return { url: live.get(video.id) };
+    }
     const handle = await VB.store.getHandle(video.id).catch(() => null);
     if (!handle) return { need: 'file' };
     try {

@@ -243,6 +243,8 @@ It is worked out from clicks on one camera, for a ball hit hard and straight at 
 | `M` | mirrors the picture |
 | `F` | full screen |
 
+**Count sets live** turns the screen into a set tracker during the drill. See [Set tracker](#set-tracker).
+
 Saved reps are on the same page. Play one, press **Compare** to put two side by side lined up at contact, or save one as a video.
 
 **Ball path and speed.** The app follows the moving ball in the picture and draws its path. For a speed it has to know where the camera stands: press **Set up speed** once and click the court lines. After that the camera has to stay still.
@@ -327,7 +329,7 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 
 ## Set tracker
 
-**Set tracker** under **Film** works like a shot tracker for setters. Add a clip of a setting drill, put a target in the air, and the app finds each set, draws its arc and counts makes, close ones and misses. The count runs over the film while it plays. Two sample clips are there to try. They are drawn by a computer, not real players.
+**Set tracker** under **Film** works like a shot tracker for setters. Add a clip of a setting drill, put a target in the air, and the app finds each set, draws its arc and counts makes, close ones and misses. The count runs over the film while it plays, or during the drill itself. Two sample clips are there to try, one of them with two cameras. They are drawn by a computer, not real players.
 
 1. **Add a clip** and say where the camera stood: beside the net, or behind the end line. Click the court lines and the top of the net once. The next clip from the same spot can take them over.
 2. Pick the setter and the set. For a drill with several kinds of set, pick **Mixed** and say which ones are in it. The app then goes by where the ball came down.
@@ -338,16 +340,52 @@ A **make** is a ball that comes down through the box. **Close** is within the di
 
 The page shows makes and attempts, streaks, each setter, each kind of set, a chart from above, the arcs, how sets miss, and progress from clip to clip.
 
+**Several setters in one clip.** Add them in the order they rotate and say how many balls each one takes. The app gives every set to the right setter. If a turn was cut short, change the setter on that set and the turns go on from there. With "when I say so" only you change them.
+
+**A target for each hitter.** Pick who is hitting, then move the target. That hitter keeps it from then on, and everyone else keeps the usual one. **Same as everyone** takes it back. The page has a table by hitter.
+
+**Challenges.** First to a number of makes, a number in a row, or a target that shrinks after every make until three misses. Each setter plays their own rounds, and the page keeps the best ones.
+
+**Two cameras.** Film the drill from both spots at the same time, add the second film with **Add a second camera**, and click its court lines. The phones do not have to start together. The app lines the films up by the sets both saw, places each set from the two together, and still counts a set only one of them saw. `C` switches the picture. If it cannot line them up, do it by hand on one ball.
+
+**Count live.** On the practice replay screen press **Count sets live**, set the lines, the setters and the target, and start. Each set is called out in big letters within about 2 seconds, with the score, the streak and who is next. Or let the call wait for the replay, so setters judge it themselves first.
+
+| Key | Does |
+|---|---|
+| `N` | next setter |
+| `C` | pauses the count |
+| `U` | takes the last set back |
+
+Click a set along the bottom to change its call. When you finish, the film of just the sets is kept in this browser with the count. A ball already in the air when you press start is left out. **Try it with a film** plays a clip as if it were the camera.
+
 **How to film it.** Put the camera on a tripod and do not move it. It has to see the net, the court lines and the top of the arc. Film at normal speed, not in slow motion.
 
-| | Beside the net | Behind the end line |
-|---|---|---|
-| Best for | tight or off | inside or outside |
-| Weaker for | inside or outside, most of all near the camera | tight or off |
+| | Beside the net | Behind the end line | Both together |
+|---|---|---|---|
+| Best for | tight or off | inside or outside | all of it |
+| Weaker for | inside or outside, most of all near the camera | tight or off | nothing special |
 
-**How far to trust it.** On computer-made film with known answers, 20 sets from beside the net and 12 from behind the end line, it found all 32 and nothing else. It called 29 of the 32 right, and the 3 wrong ones were among the 8 it listed to check. Time was within 0.05 seconds and the top of the arc within 2 inches. Beside the net, sets came out within 9 inches along the net and 1 inch off it. From the end line, sets to the pins came out within 2 inches along the net and 6 inches off it, but quick sets to the middle were up to 2 feet out on tight or off. **It has not been tried in a real gym yet.** Expect trouble with a second ball in the picture, bright lights, a ball the color of the wall, and quick sets caught out of the air. The screen says how exact your camera is before you read the clip. Watch a few sets against their calls before you trust a count.
+**How far to trust it.** All of this was measured on computer-made film with known answers. **It has not been tried in a real gym yet.**
 
-Clips stay where they are on your computer. The sets, calls and targets are in the backups, the film is not.
+| Film | Sets | Found | Right | To check | Within |
+|---|---|---|---|---|---|
+| Dropped balls, beside the net | 44 | 44 | 43 | 6 | 17 in along the net, 2 in off it |
+| Dropped balls, behind the end line | 12 | 12 | 11 | 1 | 2 in along, 11 in off |
+| Dropped balls, both cameras | 12 | 12 | 12 | 1 | 2 in along, 1 in off |
+| Caught balls, beside the net | 9 | 9 | 5 | 9 | 42 in along, 2 in off |
+| Caught balls, behind the end line | 9 | 8 | 6 | 6 | 10 in along, 20 in off |
+| Caught balls, both cameras | 9 | 9 | 8 | 5 | 9 in along, 20 in off |
+
+Time was within 0.1 seconds, and the top of the arc within 2 inches. Nothing that was not a set was counted.
+
+- "To check" are the calls the app itself says could go either way. In these films every wrong call was one of them. In larger tests with calculated ball paths, up to about 1 wrong call in 20 was not, on quick sets.
+- **Balls caught out of the air** are carried on along their curve to the target, so they are rougher. Quick sets most of all, because they are only seen for about a third of a second. From beside the net nearly every caught ball comes back as one to check. Two cameras help the most here. Let sets drop when you can.
+- **Live** the app sees each ball once, at the speed the computer manages. It needs about 25 pictures a second, and the screen warns you when it gets fewer, because then it misses sets. With a film as the camera and nothing else running it found 23 of 23 sets, within 9 inches. With other heavy programs running, some landed 2 to 3 feet off and the app did not flag them. Close other programs first, and for numbers that matter film with a phone too and read that clip.
+- Expect trouble with a second ball in the picture, bright lights, and a ball the color of the wall.
+
+The screen says how exact your camera is before you read the clip. Watch a few sets against their calls before you trust a count.
+
+Clips stay where they are on your computer. The sets, calls and targets are in the backups, the film is not. That goes for the film of a live count too, so save the ones you want to keep.
 
 ## Your video and your tags
 
@@ -377,7 +415,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
 
-`test/aim.cjs` drives the set tracker with the two sample clips, whose sets are known: court lines, reading, the count, corrections, a film the phone turned, backups and phone size. Its parts are `read`, `end`, `ways` and `keep`. `js/core/aim.js` holds the scoring and `js/sees.js` finds the ball.
+`test/aim.cjs` drives the set tracker with the sample clips, whose sets are known: court lines, reading, two cameras, the count, corrections, setters taking turns, targets for a hitter, challenges, the live count, a film the phone turned, backups and phone size. Its parts are `read`, `end`, `two`, `ways`, `keep`, `drill` and `live`. `js/core/aim.js` holds the scoring, `js/sees.js` finds the ball and `js/aimlive.js` counts live.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium. Its parts are `sample`, `coach`, `defense`, `swap`, `beside`, `reel`, `files` and `photo`.
 

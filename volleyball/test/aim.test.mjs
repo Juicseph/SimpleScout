@@ -113,7 +113,7 @@ function fly(a, b, s, k, after = 0) {
   }
   return { s: (path.length - 1) * dt, at: (t) => path[Math.max(0, Math.min(path.length - 1, Math.round(t / dt)))] };
 }
-function film(name, id, spots, { half = 1, hidden = () => false } = {}) {
+function film(name, id, spots, { half = 1, hidden = () => false, ahead = 0, sec: long = null } = {}) {
   let s = 4711;
   const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const g = () => r() + r() + r() - 1.5;
@@ -124,7 +124,7 @@ function film(name, id, spots, { half = 1, hidden = () => false } = {}) {
   const marks = {};
   for (const [l, z] of [[VB.lens.SPOTS[cam], 0], [VB.lens.NET[cam], 2.24]]) for (const m of l) { const [u, v, q] = K.place(P, m.at[0], m.at[1], z); if (q > 0.3 && u > 0 && u < W && v > 0 && v < H) marks[m.id] = [(u + g()) / W, (v + g()) / H]; }
   const frames = [];
-  const sec = { Go: 0.95, 4: 1.3 }[id];
+  const sec = long || { Go: 0.95, 4: 1.3 }[id];
   const reps = spots.map(([x, d], i) => {
     const a = [5.8 + g() * 0.1, 0.9 + g() * 0.1, 2.15];
     const t0 = 0.6 + i * 4;
@@ -141,15 +141,17 @@ function film(name, id, spots, { half = 1, hidden = () => false } = {}) {
       const [u, v, z] = K.place(P, ...A.back(o, side, half));
       if (u > 3 && v > 3 && u < W - 3 && v < H - 3) blobs.push({ x: u + g() * 0.5, y: v + g() * 0.5, d: ((F * 0.21) / z) * (1 + g() * 0.08), n: 40, long: 1.1 });
     });
-    frames.push({ t, blobs });
+    frames.push({ t: t + ahead, blobs });
   }
   const cams = A.cameras({ marks, netH: 2.24 }, cam, W, H);
   const o = { w: W, h: H, P: cams[0], side };
-  const list = K.mend(K.flights(frames, o), frames, o).map((f) => { const y = f.alone(); return { ...f, t0: y.t0, begun: f.begun || y.cut, space: y.at, blur: y.blur, speed: y.speed }; });
+  const see = (l) => K.mend(K.flights(l, o), l, o).map((f) => { const y = f.alone(); return { ...f, t0: y.t0, begun: f.begun || y.cut, space: y.at, blur: y.blur, speed: y.speed, others: [] }; });
+  const list = see(frames);
   const goal = A.usual(type(id));
   const pick = A.pickSets(list, side, goal);
   const rows = pick.list.map((f) => A.read(A.record(f, side, pick.half, cams.slice(1).map((Q) => f.alone(Q)).filter(Boolean), 'x'), goal));
-  return { rows, half: pick.half, sec, sight: A.sight(cams, side, half, goal) };
+  const all = list.map((f, i) => A.record(f, side, pick.half, cams.slice(1).map((Q) => f.alone(Q)).filter(Boolean), `${name}${i}`));
+  return { rows, frames, see, opts: o, goal, view: { all, picks: pick.list.map((f) => all[list.indexOf(f)]) }, half: pick.half, sec, sight: A.sight(cams, side, half, goal) };
 }
 const SPOTS = [[0.6, 1], [1.4, 1.1], [0.5, 0.35], [0.7, 1.9], [0.65, 0.95]];
 
@@ -217,4 +219,117 @@ test('a ball first seen high up is followed back to the hands for its time', () 
   const from = (t0, joined) => ({ joined, p: Array.from({ length: 16 }, (_, i) => { const t = t0 + i * 0.05; return [t, 5 - 3 * t, 1, z(t), 0.03, 0.03]; }) });
   for (const joined of [true, false]) near(A.begin(from(0.3, joined)), 0, 0.03, `joined ${joined}`);
   near(A.begin(from(0.05, true)), 0.05, 0.001, 'one that starts where another ended, at hand height, is believed');
+});
+
+test('setters take turns, and a turn marked by the coach counts from there', () => {
+  const sets = (n, marks = {}) => Array.from({ length: n }, (_, i) => ({ turn: marks[i] }));
+  assert.equal(A.turns(sets(7), ['4', '8', '9'], 2, 'turn').join(''), '4488994');
+  assert.equal(A.turns(sets(7, { 3: '9' }), ['4', '8', '9'], 2, 'turn').join(''), '4489944', 'one ball too many before, right again after');
+  assert.equal(A.turns(sets(5, { 2: '8' }), ['4', '8'], 0, 'turn').join(''), '44888', 'with no number of balls only the coach changes them');
+  assert.equal(A.turns(sets(3, { 1: '77' }), ['4', '8'], 1, 'turn').join(''), '484', 'someone not in the drill is passed over');
+});
+
+test('challenges run for each setter by themselves', () => {
+  const rows = (text, who = () => '4') => [...text].map((c, i) => ({ num: who(i), t: i + 1, set: { t0: i }, call: { o: 'make', c: 'close', x: 'miss' }[c] }));
+  const first = A.play(rows('ooxoxo'), { kind: 'first', n: 3 });
+  assert.deepEqual(first.rounds.map((o) => [o.no, o.n, o.make, o.done]), [[1, 4, 3, true], [2, 2, 1, false]]);
+  assert.deepEqual(first.at.map((x) => x.ends), [false, false, false, true, false, false]);
+  const row = A.play(rows('oocooo'), { kind: 'row', n: 3 });
+  assert.deepEqual([row.rounds.length, row.rounds[0].n, row.rounds[0].done], [1, 6, true], 'close ends a streak');
+  const two = A.play(rows('oxoxox', (i) => (i % 2 ? '8' : '4')), { kind: 'first', n: 3 });
+  assert.deepEqual(two.rounds.map((o) => [o.num, o.make, o.done]), [['4', 3, true], ['8', 0, false]]);
+  // A target that shrinks: what was a make at first is close later on.
+  const asked = [];
+  const shrink = A.play(rows('ooooxxx'), { kind: 'shrink', n: 3 }, (r, level) => { asked.push(level); return r.call === 'make' && level > 1 ? 'close' : r.call; });
+  assert.deepEqual(asked, [0, 1, 2, 2, 2, 2, 2]);
+  assert.deepEqual([shrink.rounds[0].make, shrink.rounds[0].strikes, shrink.rounds[0].done], [2, 3, true]);
+  assert.ok(A.better({ kind: 'first', n: 3 }, { n: 4, make: 3 }, { n: 5, make: 3 }) && A.better({ kind: 'shrink', n: 3 }, { n: 9, make: 6 }, { n: 8, make: 5 }));
+  const T = A.usual(type('Go'));
+  assert.ok(A.shrunk(T, 1).w < T.w && A.shrunk(T, 0).w === T.w && A.shrunk(T, 60).w === A.FT && A.shrunk(T, 60).l === A.FT);
+  assert.ok(!A.okGame({ kind: 'first', n: 0 }) && !A.okGame({ kind: 'toString', n: 3 }) && A.okGame({ kind: 'row', n: 5 }));
+});
+
+test('a hitter’s own target goes before the one for everybody', () => {
+  const go = type('Go');
+  const saved = { Go: { ...A.usual(go), x: 1.1 }, 'Go@11': { ...A.usual(go), x: 0.4 } };
+  assert.deepEqual([A.target(go, saved, '11').x, A.target(go, saved, '2').x, A.target(go, saved).x, A.target(go, {}, '11').x], [0.4, 1.1, 1.1, A.usual(go).x]);
+  assert.ok(A.owns('Go', saved, '11') && !A.owns('Go', saved, '2') && !A.owns('4', saved, '11'));
+});
+
+test('two films of one drill are lined up and each set is placed from both', () => {
+  const a = film('side', 'Go', SPOTS);
+  const b = film('end', 'Go', SPOTS, { ahead: 1.37 });
+  const q = A.lineUp(a.view.picks, b.view.picks);
+  near(q.off, 1.37, 0.03, 'how far the second clock is ahead');
+  assert.equal(q.pairs, SPOTS.length);
+  const sets = A.merge(a.view, b.view, q);
+  assert.equal(sets.length, SPOTS.length);
+  sets.forEach((x, i) => { const r = A.read(x, a.goal); assert.equal(x.eyes, 2); near(r.x / IN, SPOTS[i][0] / IN, 3, `${i} along the net`); near(r.d / IN, SPOTS[i][1] / IN, 2, `${i} off the net`); });
+  // One camera lost a set: it still counts, from the other one.
+  const some = A.merge({ all: a.view.all.filter((x) => x !== a.view.picks[2]), picks: a.view.picks.filter((_, i) => i !== 2) }, b.view, q);
+  assert.deepEqual(some.map((x) => x.eyes), [2, 2, 1, 2, 2]);
+  // One camera has the ball two pictures later: the path still begins smoothly.
+  const later = (x) => ({ ...x, t0: x.t0 + 0.05, p: x.p.slice(1) });
+  const rough = (x) => ({ ...x, p: x.p.map((o) => [o[0], o[1] + 0.5, o[2], o[3], 0.5, o[5], o[6]]) }); // and the first one is well off in depth, and knows it
+  const smooth = A.merge({ all: a.view.all.map(rough), picks: a.view.picks.map(rough) }, { all: b.view.all.map(later), picks: b.view.picks.map(later) }, q);
+  smooth.forEach((x, i) => { const [s, t, u] = x.p; assert.ok(Math.abs(s[1] - 2 * t[1] + u[1]) < 0.12 && Math.abs(s[2] - 2 * t[2] + u[2]) < 0.12, `${i} begins with a kink`); });
+  assert.equal(A.lineUp(a.view.picks, []), null);
+  near(A.second(A.first(9.4, { off: 1.2, rate: 1e-4 }), { off: 1.2, rate: 1e-4 }), 9.4, 1e-9, 'there and back');
+});
+
+test('a quick set taken out of the air is found, from where the pass came down', () => {
+  const quick = [[4.9, 0.7], [5, 0.9], [4.8, 0.8], [4.9, 1]];
+  const { frames, see } = film('end', '1', quick, { sec: 0.5, hidden: (k, t) => t > 0.3 });
+  const got = A.pickSets(see(frames), false, A.usual(type('1')));
+  assert.ok(got.list.length >= 3, `${got.list.length} of 4 found`);
+  const r = A.read(A.record(got.list[0], false, got.half, [], 'x'), A.usual(type('1')));
+  assert.ok(r && r.early > 0.05, 'and it is said that the end was worked out');
+});
+
+test('a set does not leave the hands while its pass is still on the way to them', () => {
+  const { frames, opts } = film('side', 'Go', SPOTS);
+  const list = K.flights(frames, opts);
+  const set = list.find((f, i) => i && list[i - 1].pts.length > 11 && f.t0 - list[i - 1].t1 < 0.2);
+  const said = set.t0;
+  set.t0 -= 0.17; // as when the curves of the two cross at a flat angle
+  const got = K.mend(list, frames, opts).find((f) => f.pts[0].t === set.pts[0].t);
+  assert.ok(Math.abs(got.t0 - said) < 0.05, `begins ${(got.t0 - said).toFixed(2)} s from where it did`);
+});
+
+test('a set whose first pictures are missing is placed from where its pass came down', () => {
+  const whole = film('side', 'Go', SPOTS);
+  const half = film('side', 'Go', SPOTS, { hidden: (k, t) => t < 0.32 });
+  assert.equal(half.rows.length, SPOTS.length, 'none is lost');
+  half.rows.forEach((r, i) => { near(r.x / IN, whole.rows[i].x / IN, 9, `${i} along the net`); near(r.d / IN, whole.rows[i].d / IN, 3, `${i} off the net`); });
+});
+
+test('counting while it happens gives the same sets, each one once, and no passes', () => {
+  const { frames, see, goal, rows } = film('side', 'Go', SPOTS);
+  let sets = [];
+  let id = 0;
+  const born = [];
+  for (let now = 1; now < 20; now += 0.7) {
+    const some = frames.filter((f) => f.t <= now && f.t > now - 9);
+    const next = A.feed(sets, see(some), { side: true, half: 1, goals: [goal], now, id: () => `n${++id}` });
+    for (const x of next) if (!sets.some((o) => o.id === x.id)) born.push(now - x.t1);
+    sets = next;
+  }
+  assert.equal(sets.length, SPOTS.length);
+  assert.equal(born.length, SPOTS.length, 'nothing counted and taken back');
+  assert.ok(Math.max(...born) < 1.8, `the slowest call came ${Math.max(...born).toFixed(1)} s after the set`);
+  sets.forEach((x, i) => { const r = A.read(x, goal); near(r.x, rows[i].x, 0.08, `${i} along`); near(r.d, rows[i].d, 0.08, `${i} off`); });
+  // Counting that begins with a ball in the air leaves that one out, and takes the next.
+  const late = frames.filter((f) => f.t > sets[1].t0 + 0.1);
+  const from = A.whole(see(late), late[0].t);
+  const then = A.feed([], from, { side: true, half: 1, goals: [goal], now: 99, id: () => `m${++id}` });
+  assert.equal(then.length, SPOTS.length - 2);
+  // What the coach said stays when the same ball is looked at again.
+  const kept = A.feed([{ ...sets[4], call: 'miss', seen: 1 }], see(frames.filter((f) => f.t > 11)), { side: true, half: 1, goals: [goal], now: 20, id: () => 'new' });
+  assert.equal(kept.find((x) => x.id === sets[4].id).call, 'miss');
+});
+
+test('a clip with the new parts is checked too', () => {
+  const c = { id: 'a', wsId: 'w', at: 1, video: { id: 'v' }, camera: 'side', type: 'Go', sets: [] };
+  assert.ok(A.okClip({ ...c, setters: ['4', '8'], every: 5, hitters: { Go: ['11'] }, game: { kind: 'row', n: 5 }, second: { video: { id: 'q' }, camera: 'end', sync: { off: 1, rate: 0 } } }));
+  for (const bad of [{ setters: [4] }, { every: 1.5 }, { hitters: { Go: '11' } }, { game: { kind: 'x', n: 1 } }, { second: { video: {}, camera: 'end' } }, { second: { video: { id: 'q' }, camera: 'end', sync: { off: 'x' } } }]) assert.ok(!A.okClip({ ...c, ...bad }), JSON.stringify(bad));
 });

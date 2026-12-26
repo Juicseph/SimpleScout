@@ -4,7 +4,7 @@
   const { h, s, ui } = VB;
   const A = VB.aim;
   const S = VB.stats;
-  const pick = { num: 'all', type: 'all', clip: 'all' };
+  const pick = { num: 'all', type: 'all', clip: 'all', hit: 'all' };
   const mid = (v) => { const l = v.filter((x) => x != null).sort((a, b) => a - b); return l.length ? (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2 : null; };
   const day = (c) => new Date(c.at).toLocaleDateString([], { month: 'short', day: 'numeric' });
   const NAMES = () => VB.aimroom.NAMES;
@@ -23,30 +23,39 @@
       R.open(made[0], { closed: again });
     }
     const adder = h('button', { type: 'button', class: 'btn primary', onclick: async () => add(await VB.media.pick(true)) }, ui.icon('plus'), 'Add a clip');
-    root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Set tracker'), clips.length ? adder : null, clips.length ? h('button', { type: 'button', class: 'btn', onclick: () => ui.modal('How to film it', filming(), [{ label: 'Close', run() {} }], { wide: true }) }, 'How to film it') : null));
-    if (!clips.length) return root.append(empty(adder, again));
+    const counter = () => h('button', { type: 'button', class: 'btn', onclick: () => { VB.views.practice.next = 'count'; VB.app.go('practice'); } }, ui.icon('camera'), 'Count live');
+    root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Set tracker'), clips.length ? [adder, counter()] : null, clips.length ? h('button', { type: 'button', class: 'btn', onclick: () => ui.modal('How to film it', filming(), [{ label: 'Close', run() {} }], { wide: true }) }, 'How to film it') : null));
+    if (!clips.length) return root.append(empty(adder, counter(), again));
+
+    const fresh = clips.find((c) => c.id === VB.views.settracker.at); // just counted live
+    VB.views.settracker.at = null;
+    if (fresh) setTimeout(() => R.open(fresh, { closed: again }));
 
     const nums = [...new Set(all.map((r) => r.num))].sort((a, b) => a - b);
     const kinds = [...new Set(all.map((r) => r.type))];
+    const hits = [...new Set(all.map((r) => r.hit).filter(Boolean))].sort((a, b) => a - b);
+    if (pick.hit !== 'all' && !hits.includes(pick.hit)) pick.hit = 'all';
     if (pick.num !== 'all' && !nums.includes(pick.num)) pick.num = 'all';
     if (pick.type !== 'all' && !kinds.includes(pick.type)) pick.type = 'all';
     if (pick.clip !== 'all' && !clips.some((c) => c.id === pick.clip)) pick.clip = 'all';
-    const rows = all.filter((r) => (pick.num === 'all' || r.num === pick.num) && (pick.type === 'all' || r.type === pick.type) && (pick.clip === 'all' || r.clip.id === pick.clip)).sort((a, b) => a.clip.at - b.clip.at || a.t - b.t);
+    const fits = (r) => (pick.num === 'all' || r.num === pick.num) && (pick.type === 'all' || r.type === pick.type) && (pick.hit === 'all' || r.hit === pick.hit);
+    const rows = all.filter((r) => fits(r) && (pick.clip === 'all' || r.clip.id === pick.clip)).sort((a, b) => a.clip.at - b.clip.at || a.t - b.t);
     const set = (k) => (v) => { pick[k] = v; again(); };
     if (all.length) {
       root.append(h('div', { class: 'aim-pick' },
         nums.length > 1 ? ui.select([{ value: 'all', label: 'All setters' }, ...nums.map((n) => ({ value: n, label: R.nameOf(n) || 'No name' }))], pick.num, set('num'), { 'aria-label': 'Setter' }) : null,
         kinds.length > 1 ? ui.segmented([{ value: 'all', label: 'All sets' }, ...kinds.map((k) => ({ value: k, label: VB.setName(k) }))], pick.type, set('type'), 'Kind of set') : null,
+        hits.length ? ui.select([{ value: 'all', label: 'All hitters' }, ...hits.map((n) => ({ value: n, label: R.nameOf(n) }))], pick.hit, set('hit'), { 'aria-label': 'Hitter' }) : null,
         clips.length > 1 ? ui.select([{ value: 'all', label: 'All clips' }, ...clips.map((c) => ({ value: c.id, label: `${day(c)}, ${c.name}` }))], pick.clip, set('clip'), { 'aria-label': 'Clip' }) : null));
       if (rows.length) root.append(count(rows), body(rows, go));
     }
-    root.append(progress(all.filter((r) => (pick.num === 'all' || r.num === pick.num) && (pick.type === 'all' || r.type === pick.type)), clips), shelf(clips, again));
+    root.append(challenges(clips.filter((c) => c.game && (pick.clip === 'all' || c.id === pick.clip)), go), progress(all.filter(fits), clips), shelf(clips, again));
   };
 
-  function empty(adder, again) {
+  function empty(adder, counter, again) {
     const R = VB.aimroom;
     return h('section', { class: 'aim-start' }, h('p', { class: 'lede' }, 'Film setters from beside the net or behind the end line. The app finds each set, draws its arc, and counts makes, close ones and misses at a target you place.'),
-      h('div', { class: 'aim-row' }, adder, R.samples().map((x) => h('button', { type: 'button', class: 'btn', onclick: () => R.open(x, { closed: again }) }, x.camera === 'side' ? 'See a sample from beside the net' : 'See a sample from the end line'))),
+      h('div', { class: 'aim-row' }, adder, counter, R.samples().map((x) => h('button', { type: 'button', class: 'btn', onclick: () => R.open(x, { closed: again }) }, x.camera === 'side' ? 'See a sample from beside the net' : 'See a sample from the end line'))),
       h('h2', {}, 'How to film it'), filming());
   }
   // The two places a camera can stand, drawn from above. The setter's half is the bottom one.
@@ -64,7 +73,7 @@
       way('side', 'Beside the net', 'Best for tight or off the net.', 'Stand in line with the net, 10 to 20 feet back from the sideline, about chest high.'),
       way('end', 'Behind the end line', 'Best for inside or outside, and for watching the arc.', 'Stand on the setter’s side, in the middle, 10 to 20 feet behind the line. Higher up is better, such as from the bleachers. Tight or off is a rougher call from here, most of all for quick sets to the middle, so make the target deeper.')),
     h('ul', { class: 'aim-how' }, h('li', {}, h('strong', {}, 'Use a tripod. '), 'The camera must not move or zoom during the clip.'), h('li', {}, h('strong', {}, 'Turn the phone sideways. '), 'The whole net and the top of the arc have to be in the picture. If they are not, use the wide lens.'),
-      h('li', {}, h('strong', {}, 'One ball at a time, at normal speed. '), 'Let sets drop when you can. A set caught early is harder to place, and quick sets that get caught are often not found.')));
+      h('li', {}, h('strong', {}, 'One ball at a time, at normal speed. '), 'Let sets drop when you can. A set a hitter takes out of the air is carried on along its curve, so its call is rougher, most of all for quick sets.'), h('li', {}, h('strong', {}, 'Two phones are better than one. '), 'Film from both spots at the same time and add the second film to the clip. Each camera covers what the other cannot tell.')));
   }
 
   /* ---------- the count ---------- */
@@ -92,13 +101,19 @@
     const table = (first, lines) => h('div', { class: 'tablewrap' }, h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, [first, 'Makes', 'In the target', 'Close', 'Misses', 'Best streak', 'Usual miss'].map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, lines)));
     if (nums.length > 1) box.append(h('h2', {}, 'By setter'), table('Setter', nums.sort((a, b) => b[1].length - a[1].length).map(([n, rs]) => line(R.nameOf(n) || 'No name', rs))));
     if (kinds.length > 1) box.append(h('h2', {}, 'By kind of set'), table('Set', kinds.map(([k, rs]) => line(VB.setName(k), rs))));
+    const hit = [...S.groupBy(rows.filter((r) => r.hit), (r) => r.hit)].sort((a, b) => b[1].length - a[1].length);
+    if (hit.length) box.append(h('h2', {}, 'By hitter'), table('Hitter', [...hit, ...(rows.some((r) => !r.hit) ? [['', rows.filter((r) => !r.hit)]] : [])].map(([n, rs]) => line(n ? [R.nameOf(n), rs.some((r) => R.ownTarget(r.type, n)) ? h('small', { class: 'aim-tag' }, 'own target') : null] : 'No hitter named', rs))));
     const few = []; // one or two sets make no picture. They are drawn when only that kind is picked
-    for (const [type, rs] of kinds) {
+    // One picture, one target: a hitter with a target of their own gets a picture of their own.
+    const own = (r) => (r.hit && R.ownTarget(r.type, r.hit) ? r.hit : 'all');
+    const views = kinds.flatMap(([type, rs]) => [...S.groupBy(rs, own)].sort((a, b) => b[1].length - a[1].length).map(([who, l]) => [type, l, who === 'all' ? '' : who]));
+    for (const [type, rs, who] of views) {
+      const name = who ? `${VB.setName(type)} to ${R.nameOf(who)}` : VB.setName(type);
       const at = rs.filter((r) => r.r);
       if (!at.length) continue;
-      if (at.length < 3 && kinds.length > 1) { few.push(VB.setName(type)); continue; }
+      if (at.length < 3 && views.length > 1) { few.push(name); continue; }
       const w = ways(rs);
-      box.append(h('section', { class: 'aim-spot' }, h('h2', {}, VB.setName(type)),
+      box.append(h('section', { class: 'aim-spot' }, h('h2', {}, name),
         h('div', { class: 'maps' }, h('div', {}, h('h3', {}, 'Where they came down'), chart(at, go), h('p', { class: 'muted small' }, 'From above, as the setter’s team faces the net. Click one to watch it.')),
           h('div', {}, h('h3', {}, 'The arcs'), arcs(at, go), lean(rs) ? h('p', { class: 'aim-say' }, lean(rs)) : null,
             w.length ? h('div', { class: 'aim-ways' }, h('h3', {}, 'How they miss'), w.map(([id, k]) => h('div', { class: 'aim-way' }, h('span', {}, A.WAYS[id][0].toUpperCase() + A.WAYS[id].slice(1)), h('i', {}, h('u', { style: { width: (k / w[0][1]) * 100 + '%' } })), h('b', {}, String(k)))), h('p', { class: 'muted small' }, 'Close ones and misses. One ball can miss in two ways.')) : null))));
@@ -181,6 +196,23 @@
     return svg;
   }
 
+  /* ---------- challenges ---------- */
+  function challenges(clips, go) {
+    const R = VB.aimroom;
+    const all = clips.flatMap((c) => { const g = R.gameOf(c); return g.rounds.filter((o) => pick.num === 'all' || o.num === pick.num).map((o) => ({ clip: c, g: c.game, o, row: g.rows.find((r) => r.play && r.play.round === o) })); });
+    if (!all.length) return '';
+    const kinds = [...S.groupBy(all, (x) => `${x.g.kind}/${x.g.n}`)];
+    return h('section', { class: 'aim-challenges' }, h('h2', {}, 'Challenges'), kinds.map(([, l]) => {
+      const { g } = l[0];
+      const over = l.filter((x) => x.o.done);
+      const best = over.reduce((a, b) => (!a || A.better(g, b.o, a.o) ? b : a), null);
+      const long = (o) => { const s_ = Math.round(o.t1 - o.t0); return s_ >= 60 ? `${Math.floor(s_ / 60)} min ${s_ % 60} s` : `${s_} s`; };
+      return h('div', {}, h('h3', {}, R.gameName(g)), h('div', { class: 'tablewrap' }, h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Setter', 'Clip', 'Round', g.kind === 'shrink' ? 'Makes' : 'Sets it took', g.kind === 'shrink' ? 'Sets' : 'In the target', 'Time', ''].map((x) => h('th', { scope: 'col' }, x)))),
+        h('tbody', {}, [...over.sort((a, b) => (A.better(g, a.o, b.o) ? -1 : 1)), ...l.filter((x) => !x.o.done)].map((x) => h('tr', { class: x.o.done ? '' : 'muted' }, h('th', { scope: 'row' }, R.nameOf(x.o.num) || 'No name', x === best && over.length > 1 ? h('small', { class: 'aim-tag' }, 'best') : null), h('td', {}, `${day(x.clip)}, ${x.clip.name}`), h('td', {}, String(x.o.no)),
+          x.o.done ? [h('td', {}, String(g.kind === 'shrink' ? x.o.make : x.o.n)), h('td', {}, g.kind === 'shrink' ? String(x.o.n) : S.pct(x.o.make / x.o.n))] : h('td', { colspan: 2 }, `Not finished: ${R.standing(g, x.o)}`), h('td', {}, long(x.o)), h('td', {}, h('button', { type: 'button', class: 'btn small', onclick: () => go(x.row) }, 'Watch'))))))));
+    }), clips.some((c) => c.game.kind === 'shrink') ? h('p', { class: 'muted small' }, 'A shrinking target only counts for the challenge. Everywhere else on this page those sets are scored at the full target.') : null);
+  }
+
   /* ---------- from clip to clip ---------- */
   function progress(rows, clips) {
     const by = clips.map((c) => [c, rows.filter((r) => r.clip.id === c.id)]).filter(([, rs]) => rs.length).sort((a, b) => a[0].at - b[0].at);
@@ -196,11 +228,12 @@
       const check = R.rowsOf(c).filter((r) => r.check).length;
       const open = () => R.open(c, { closed: again });
       return h('article', { class: 'aim-clip' }, h('div', { class: 'aim-clip-n' }, c.read ? [h('strong', {}, `${n.make} / ${n.n}`), h('span', {}, S.pct(n.pct))] : h('span', {}, 'Not read yet')),
-        h('div', { class: 'aim-clip-who' }, h('strong', {}, c.name), h('span', { class: 'muted small' }, [day(c), R.nameOf(c.num), c.type === R.MIX ? 'Mixed sets' : VB.setName(c.type), check ? `${check} to check` : '', R.isSample(c.id) ? 'Computer-made sample, not real film' : ''].filter(Boolean).join(' · '))),
+        h('div', { class: 'aim-clip-who' }, h('strong', {}, c.name), h('span', { class: 'muted small' }, [day(c), R.crew(c).map(R.nameOf).join(', '), c.type === R.MIX ? 'Mixed sets' : VB.setName(c.type), c.second ? '2 cameras' : '', c.live ? 'Counted live' : '', c.game ? R.gameName(c.game) : '', check ? `${check} to check` : '', R.isSample(c.id) ? 'Computer-made sample, not real film' : ''].filter(Boolean).join(' · '))),
         h('button', { type: 'button', class: 'btn' + (c.read ? '' : ' primary'), onclick: open }, c.read ? 'Watch the count' : 'Set it up'),
         h('button', { type: 'button', class: 'btn icon-only', 'aria-label': `More for ${c.name}`, 'aria-haspopup': 'menu', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Rename', run: () => { const input = h('input', { value: c.name, maxlength: 60, 'aria-label': 'Name of the clip' }); ui.modal('Rename the clip', h('div', { class: 'form' }, input), [{ label: 'Cancel', run() {} }, { label: 'Save', kind: 'primary', run: async () => { c.name = input.value.trim() || c.name; await R.keep(c); again(); } }]); } },
-          { label: 'Delete', run: () => ui.confirm(`Delete ${c.name}?`, 'Its sets leave the count. The film itself stays where it is on this computer.', 'Delete', async () => { await R.drop(c); again(); }) }]) }, ui.icon('more')));
+          c.video.kept ? { label: 'Save the film', run: () => { const b = VB.store.kv[R.FILM + c.video.id]; if (b) ui.download(`${c.name.replace(/[^\w .-]+/g, '')}.mp4`, b); else ui.toast('The film of this count is gone from this browser.'); } } : null,
+          { label: 'Delete', run: () => ui.confirm(`Delete ${c.name}?`, c.video.kept ? 'Its sets leave the count, and the film kept in this browser goes too.' : 'Its sets leave the count. The film itself stays where it is on this computer.', 'Delete', async () => { await R.drop(c); again(); }) }]) }, ui.icon('more')));
     })));
   }
 })();

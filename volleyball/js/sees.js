@@ -71,10 +71,10 @@
           if ((a > first && m < a + LAP / 2) || (a + LONG < end && m >= a + LONG - LAP / 2)) continue; // the next stretch, or the one before, sees it better
           const times = [];
           const g = f.alone();
-          if (!g || f.t1 - g.t0 < 0.2) continue;
+          if (!g || f.t1 - g.t0 < 0.16) continue;
           for (let t = g.t0; t <= f.t1 + 1.5 && times.length < 160; t += 0.04) times.push(t);
           const through = cams.slice(1).map((P) => f.alone(P)).filter(Boolean);
-          out.push({ t0: g.t0, t1: f.t1, n: f.n, begun: f.begun || g.cut, joined: f.joined, speed: g.speed, sure: f.sure, space: times.map(g.at), blur: times.map(g.blur), others: through.map((o) => times.map(o.at)) });
+          out.push({ t0: g.t0, t1: f.t1, n: f.n, begun: f.begun || g.cut, joined: f.joined, quick: f.quick, speed: g.speed, sure: f.sure, space: times.map(g.at), blur: times.map(g.blur), others: through.map((o) => times.map(o.at)) });
         }
         self.postMessage({ upto: Math.min(1, (a + LONG - first) / (end - first)) });
       }
@@ -206,14 +206,29 @@
   }
 
   /* The flights in what read() gave. cams: from VB.aim.cameras. Each has space(t), blur(t) and others, the same through the other cameras, as plain look-ups. */
-  async function flights({ frames, w, h }, cams, side, onprogress = () => {}) {
+  async function flights(got, cams, side, onprogress = () => {}) {
+    const J = judge();
+    try { return await J.ask(got, cams, side, onprogress); } finally { J.stop(); }
+  }
+  /* The same again and again, for a live picture: one helper that stays. */
+  function judge() {
     const H = helper();
-    try {
-      const { flights: list } = await ask(H, { fit: { frames, w, h, cams, side } }, 'flights', (m) => onprogress(m.upto), []);
-      const at = (f, rows) => (t) => { const q = Math.max(0, Math.min(rows.length - 1.0001, (t - f.t0) / 0.04)); const i = Math.floor(q); return rows[i].map((v, j) => v + ((rows[i + 1] || rows[i])[j] - v) * (q - i)); };
-      return list.map((f) => ({ ...f, space: at(f, f.space), blur: at(f, f.blur), others: f.others.map((o) => ({ at: at(f, o) })) }));
-    } finally { H.stop(); }
+    const held = [];
+    let busy = false;
+    const at = (f, rows) => (t) => { const q = Math.max(0, Math.min(rows.length - 1.0001, (t - f.t0) / 0.04)); const i = Math.floor(q); return rows[i].map((v, j) => v + ((rows[i + 1] || rows[i])[j] - v) * (q - i)); };
+    return {
+      get busy() { return busy; },
+      async ask({ frames, w, h }, cams, side, onprogress = () => {}) {
+        busy = true;
+        held.length = 0;
+        try {
+          const { flights: list } = await ask(H, { fit: { frames, w, h, cams, side } }, 'flights', (m) => onprogress(m.upto), held);
+          return list.map((f) => ({ ...f, space: at(f, f.space), blur: at(f, f.blur), others: f.others.map((o) => ({ at: at(f, o) })) }));
+        } catch (e) { if (e.stopped) return null; throw e; } finally { busy = false; }
+      },
+      stop() { held.forEach((f) => f()); H.stop(); },
+    };
   }
 
-  VB.sees = { read, flights };
+  VB.sees = { read, flights, judge };
 })();

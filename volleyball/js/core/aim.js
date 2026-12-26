@@ -4,8 +4,9 @@
  * Everything is in the setter's own frame, whichever half of the court was filmed and from wherever: x is metres along the net from the
  * left antenna as the setter's team faces it, 0 to 9. d is metres off the net, below 0 on the other side. z is height.
  *
- * A set: { id, t0, t1, p: [[t, x, d, z, sx, sd]], sp, seen, joined, type?, num?, call?, by?, out? }. p is the ball's path in seconds of
- * film from the hands down to the floor, seen as far as t1 and carried on along its curve after that; sx and sd are how far off it may be.
+ * A set: { id, t0, t1, p: [[t, x, d, z, sx, sd, sz]], sp, seen, joined, type?, num?, call?, by?, out? }. p is the ball's path in seconds of
+ * film from the hands down to the floor, seen as far as t1 and carried on along its curve after that; sx, sd and sz are how far off it may
+ * be. Records from before sz was kept have six numbers.
  * A target: { x, d, h, w, l, near, sec, peak }: the middle of a hoop lying flat at height h, w along the net and l off it. near is how far
  * outside still counts as close. sec and peak are ranges to aim for, or null.
  */
@@ -35,7 +36,10 @@
   }
   const range = (v) => v === null || (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && v[0] < v[1]);
   const okTarget = (t) => !!t && ['x', 'd', 'h', 'w', 'l', 'near'].every((k) => Number.isFinite(t[k])) && t.w > 0 && t.l > 0 && t.near >= 0 && range(t.sec) && range(t.peak);
-  const target = (t, saved) => ({ ...usual(t), ...(saved && okTarget(saved[t.id]) ? saved[t.id] : {}) });
+  // A hitter with a target of their own has it under the kind of set and their number. Everyone else shares the one for the kind.
+  const keyOf = (type, hit) => (hit ? `${type}@${hit}` : type);
+  const owns = (type, saved, hit) => !!(hit && saved && okTarget(saved[keyOf(type, hit)]));
+  const target = (t, saved, hit) => ({ ...usual(t), ...(owns(t.id, saved, hit) ? saved[keyOf(t.id, hit)] : saved && okTarget(saved[t.id]) ? saved[t.id] : {}) });
 
   /* ---------- which flights are sets ---------- */
   /*
@@ -46,7 +50,7 @@
   function pickSets(flights, side, goals, half = 0) {
     const all = [].concat(goals);
     const fits = (f, k) => {
-      if (f.t1 - f.t0 < 0.28) return false;
+      if (f.t1 - f.t0 < (f.quick ? 0.16 : 0.28)) return false;
       const at = (t) => own(f.space(t), side, k);
       const a = at(f.t0);
       if (a[2] < 1.35 || a[2] > (f.begun ? 3.4 : 4.4) || a[1] < -0.4 || a[1] > 4.2 || a[0] < -1 || a[0] > 10) return false;
@@ -76,11 +80,11 @@
       const t = f.t0 + i * STEP;
       const at = f.space(t);
       const o = own(at, side, half);
-      const s = f.blur ? f.blur(t) : [0, 0];
+      const s = f.blur ? f.blur(t) : [0, 0, 0];
       const off = others.map((g) => g.at(t).map((v, j) => v - at[j]));
-      const wide = [0, 1].map((j) => Math.sqrt(s[j] ** 2 + (off.length ? mean(off.map((v) => v[j] ** 2)) : 0)));
+      const wide = [0, 1, 2].map((j) => Math.sqrt(s[j] ** 2 + (off.length ? mean(off.map((v) => v[j] ** 2)) : 0)));
       const [sx, sd] = side ? [wide[1], wide[0]] : wide;
-      out.push([t, o[0], o[1], o[2], sx, sd].map(r3));
+      out.push([t, o[0], o[1], o[2], sx, sd, wide[2]].map(r3));
       if (i > 3 && o[2] < BALL && out[i][3] < out[i - 1][3]) break;
       if (t > f.t1 + 1.4 || i > 100) break;
     }
@@ -98,8 +102,11 @@
       if (p[i][3] >= h) continue;
       const [a, b] = [p[i - 1], p[i]];
       const k = (a[3] - h) / (a[3] - b[3]);
-      const [t, x, d, , sx, sd] = a.map((v, j) => v + (b[j] - v) * k);
-      return { t, x, d, sx, sd };
+      const [t, x, d, , sx, sd, sz = 0] = a.map((v, j) => v + (b[j] - v) * k);
+      // Not knowing the height to the inch means not knowing the moment, and the ball moves on meanwhile. Near the top it hangs, which makes it worse.
+      const [vx, vd, vz] = [1, 2, 3].map((j) => (b[j] - a[j]) / (b[0] - a[0]));
+      const late = Math.min(sz / Math.max(0.1, -vz), Math.sqrt((2 * sz) / 9.81));
+      return { t, x, d, sx: Math.hypot(sx, vx * late), sd: Math.hypot(sd, vd * late) };
     }
     const e = p[p.length - 1];
     return { t: e[0], x: e[1], d: e[2], sx: e[4], sd: e[5] };
@@ -112,7 +119,7 @@
 
   /*
    * What the app makes of a set at a target: { call, x, d, t (when), dx, dd (metres past the middle), past (outside the edge), sec, peak,
-   *   low, over, sure (how likely the call is right), time: 'fast' | 'slow' | 'ok' | null, arc: 'low' | 'high' | 'ok' | null }.
+   *   low, over, early (seconds it was carried on along its curve after it was last seen, for a ball a hitter took), sure (how likely the call is right), time: 'fast' | 'slow' | 'ok' | null, arc: 'low' | 'high' | 'ok' | null }.
    */
   function read(set, T) {
     if (!set.p || !set.p.length) return null; // added by hand
@@ -120,7 +127,8 @@
     const top = peak(set.p);
     let hi = set.p[0];
     for (const q of set.p) if (q[3] > hi[3]) hi = q;
-    const at = e || { t: hi[0], x: hi[1], d: hi[2], sx: hi[4], sd: hi[5] };
+    // A ball hangs at its top, so where it was at the very top is not known to the inch either.
+    const at = e || (() => { const [a, b] = [set.p[0], set.p[Math.min(2, set.p.length - 1)]]; const hang = Math.sqrt((2 * (hi[6] || 0)) / 9.81); const v = [1, 2].map((j) => (b === a ? 0 : (b[j] - a[j]) / (b[0] - a[0]))); return { t: hi[0], x: hi[1], d: hi[2], sx: Math.hypot(hi[4], v[0] * hang), sd: Math.hypot(hi[5], v[1] * hang) }; })();
     // A ball that never got as high as the target is no make. It is close when it was over the target and not far under it.
     const call = e ? kindOf(at.x, at.d, T) : T.h - top <= T.near && kindOf(at.x, at.d, T) !== 'miss' ? 'close' : 'miss';
     const [sx, sd] = [at.sx, at.sd].map((v) => Math.hypot(v, 0.03));
@@ -133,16 +141,17 @@
       share[kindOf(at.x + u * sx, at.d + v * sd, T)] += (below(u + step / 2) - below(u - step / 2)) * (below(v + step / 2) - below(v - step / 2));
     }
     // And its top may have been a little higher or lower: up to the target, near it, or well under.
-    const up = below((top - T.h) / HIGH);
+    const tall = Math.hypot(HIGH, hi[6] || 0);
+    const up = below((top - T.h) / tall);
     const over = share.make + share.close;
-    const under = Math.max(0, below((top - T.h + T.near) / HIGH) - up) * over; // close, for being low
+    const under = Math.max(0, below((top - T.h + T.near) / tall) - up) * over; // close, for being low
     const sure = call === 'make' ? share.make * up : call === 'close' ? share.close * up + under : 1 - over * up - under;
     const from = begin(set);
     const sec = from == null ? null : at.t - from;
     const goal = (v, g) => (v == null || !g ? null : v < g[0] ? -1 : v > g[1] ? 1 : 0);
     const [a, b] = [goal(sec, T.sec), goal(top, T.peak)];
     return {
-      call, t: at.t, x: at.x, d: at.d, dx: at.x - T.x, dd: at.d - T.d, sx, sd, past: past(at.x, at.d, T), sec, peak: top, low: !e, over: at.d < 0, sure: Math.min(1, sure),
+      call, t: at.t, x: at.x, d: at.d, dx: at.x - T.x, dd: at.d - T.d, sx, sd, past: past(at.x, at.d, T), sec, peak: top, low: !e, over: at.d < 0, early: set.t1 != null && at.t - set.t1 > 0.1 ? at.t - set.t1 : 0, sure: Math.min(1, sure),
       time: a == null ? null : a < 0 ? 'fast' : a > 0 ? 'slow' : 'ok', arc: b == null ? null : b < 0 ? 'low' : b > 0 ? 'high' : 'ok',
     };
   }
@@ -204,6 +213,58 @@
     return o;
   }
   const until = (rows, t) => tally(rows.filter((r) => r.t <= t));
+
+  /* ---------- taking turns ---------- */
+  /*
+   * Who had each ball when they take turns. sets: in order. order: their numbers. every: balls each before the next one comes in, or 0 when a
+   * change happens only where it was marked. mark: the field of a set that says somebody's turn starts there, whatever the count says.
+   */
+  function turns(sets, order, every, mark) {
+    let [i, k] = [0, 0];
+    return sets.map((x) => {
+      const j = x[mark] == null ? -1 : order.indexOf(x[mark]);
+      if (j >= 0) [i, k] = [j, 0]; else if (every && k >= every) [i, k] = [(i + 1) % order.length, 0];
+      k++;
+      return order[i];
+    });
+  }
+
+  /* ---------- challenges ---------- */
+  const GAMES = { first: 10, row: 5, shrink: 3 }; // makes to reach, makes in a row, misses until it is over
+  const okGame = (g) => !!g && Object.prototype.hasOwnProperty.call(GAMES, g.kind) && Number.isInteger(g.n) && g.n >= 1 && g.n <= 100;
+  // The target after that many makes: a little smaller each time, and never under a foot.
+  const shrunk = (T, level) => ({ ...T, w: Math.min(T.w, Math.max(FT, T.w * 0.88 ** level)), l: Math.min(T.l, Math.max(FT, T.l * 0.88 ** level)) });
+  /*
+   * A challenge over rows in order: { rounds, at }. Each setter plays their own, and the next one starts by itself when one is over.
+   *   rounds: [{ num, no (their first, second...), n (sets used), make, streak, best, strikes, level, done, t0, t1 }], in the order they began
+   *   at:     for each row { round, level (makes the target had shrunk by), call, ends (the set that ended the round) }
+   * callAt(row, level): what the set was at a target shrunk that far.
+   */
+  function play(rows, g, callAt = (r) => r.call) {
+    const now = new Map(); // setter -> their round
+    const count = new Map();
+    const rounds = [];
+    const at = rows.map((row) => {
+      let o = now.get(row.num);
+      if (!o || o.done) {
+        count.set(row.num, (count.get(row.num) || 0) + 1);
+        o = { num: row.num, no: count.get(row.num), n: 0, make: 0, streak: 0, best: 0, strikes: 0, level: 0, done: false, t0: row.set ? row.set.t0 : row.t, t1: row.t };
+        now.set(row.num, o);
+        rounds.push(o);
+      }
+      const level = g.kind === 'shrink' ? o.level : 0;
+      const call = callAt(row, level);
+      o.n++; o.t1 = row.t;
+      if (call === 'make') { o.make++; o.streak++; o.level++; } else o.streak = 0;
+      if (call === 'miss') o.strikes++;
+      o.best = Math.max(o.best, o.streak);
+      o.done = g.kind === 'first' ? o.make >= g.n : g.kind === 'row' ? o.streak >= g.n : o.strikes >= g.n;
+      return { round: o, level, call, ends: o.done };
+    });
+    return { rounds, at };
+  }
+  // The better of two finished rounds: fewer sets to get there, or more makes before the target won.
+  const better = (g, a, b) => (g.kind === 'shrink' ? a.make > b.make || (a.make === b.make && a.n < b.n) : a.n < b.n);
 
   const FEW = 5;
   /*
@@ -288,7 +349,163 @@
     return out;
   }
 
+  /* ---------- two cameras ---------- */
+  // The path at a moment, or null outside it.
+  function on(p, t) {
+    if (t < p[0][0] || t > p[p.length - 1][0]) return null;
+    let i = 1;
+    while (p[i][0] < t) i++;
+    const k = (t - p[i - 1][0]) / (p[i][0] - p[i - 1][0]);
+    return p[i - 1].map((v, j) => v + (p[i][j] - v) * k);
+  }
+  // When it was at its top: gravity's curve through the three spots around the highest.
+  function top(p) {
+    let k = 0;
+    p.forEach((q, i) => { if (q[3] > p[k][3]) k = i; });
+    k = clamp(k, 1, p.length - 2);
+    const [a, b, c] = [p[k - 1], p[k], p[k + 1]];
+    const [u, v] = [(b[3] - a[3]) / (b[0] - a[0]), (c[3] - b[3]) / (c[0] - b[0])];
+    const [s, e] = [(a[0] + b[0]) / 2, (b[0] + c[0]) / 2];
+    return u === v ? b[0] : s + ((e - s) * u) / (u - v);
+  }
+  /* How unlike two paths are, in their own spreads, with b's clock ahead by off. Null when they were not seen at the same time long enough to say. */
+  function apart(a, b, off) {
+    const [from, to] = [Math.max(a.t0, b.t0 - off), Math.min(a.t1, b.t1 - off)];
+    if (to - from < 0.15) return null;
+    let sum = 0;
+    const N = 6;
+    for (let i = 0; i < N; i++) {
+      const t = from + ((to - from) * (i + 0.5)) / N;
+      const [p, q] = [on(a.p, t), on(b.p, t + off)];
+      if (!p || !q) return null;
+      for (const [j, s] of [[1, 4], [2, 5], [3, 6]]) sum += (p[j] - q[j]) ** 2 / ((p[s] || 0) ** 2 + (q[s] || 0) ** 2 + 0.07 ** 2);
+    }
+    return Math.sqrt(sum / (3 * N));
+  }
+  const SAME = 2.6; // further apart than that is not one ball
+  /*
+   * How far the second film's clock is ahead of the first one's, from the sets in both. a, b: set records. near: a first guess, when the coach
+   * pointed at one moment in both. Gives { off, rate, pairs, rival (pairs at the next best place), n } with t2 = t1 * (1 + rate) + off, or null.
+   */
+  function lineUp(a, b, near = null) {
+    const tops = [a, b].map((l) => l.map((x) => top(x.p)));
+    const all = [];
+    a.forEach((x, i) => b.forEach((y, j) => {
+      const off = tops[1][j] - tops[0][i];
+      if (near != null && Math.abs(off - near) > 0.6) return;
+      const q = apart(x, y, off);
+      if (q != null && q < SAME) all.push({ i, j, off, q });
+    }));
+    if (!all.length) return null;
+    const count = (off, wide) => { const [is, js] = [new Set(), new Set()]; const l = all.filter((c) => Math.abs(c.off - off) < wide).sort((x, y) => x.q - y.q).filter((c) => { if (is.has(c.i) || js.has(c.j)) return false; is.add(c.i); js.add(c.j); return true; }); return { off, l, worth: l.reduce((n, c) => n + 1 - c.q / 6, 0) }; };
+    const tried = all.map((c) => count(c.off, 0.1)).sort((x, y) => y.worth - x.worth);
+    const best = tried[0];
+    const other = tried.find((c) => Math.abs(c.off - best.off) > 0.35);
+    const off = mid(best.l.map((c) => c.off));
+    const at = best.l.map((c) => [tops[0][c.i], c.off]).sort((x, y) => x[0] - y[0]);
+    // Two phones never run at quite the same speed. Over a long clip that is worth taking out.
+    let rate = 0;
+    if (at.length >= 8 && at[at.length - 1][0] - at[0][0] > 90) {
+      const s = [];
+      at.forEach((p, i) => at.slice(i + 1).forEach((q) => { if (q[0] - p[0] > 30) s.push((q[1] - p[1]) / (q[0] - p[0])); }));
+      const m = mid(s);
+      if (m != null && Math.abs(m) < 4e-4) rate = m;
+    }
+    return { off: rate ? mid(at.map(([t, o]) => o - rate * t)) : off, rate, pairs: best.l.length, rival: other ? other.l.length : 0, n: Math.min(a.length, b.length) };
+  }
+  const first = (t, sync) => (t - sync.off) / (1 + (sync.rate || 0)); // the second film's time on the first one's clock
+  const second = (t, sync) => t * (1 + (sync.rate || 0)) + sync.off;
+  const moved = (x, sync) => ({ ...x, t0: r3(first(x.t0, sync)), t1: r3(first(x.t1, sync)), p: x.p.map(([t, ...o]) => [r3(first(t, sync)), ...o]) });
+  // One camera often has the ball a picture or two before the other. The other one's path is carried back that far, or the first point would be the word of one camera.
+  function ahead(p, t) {
+    if (p.length < 2 || t >= p[0][0] || t < p[0][0] - 0.1) return null;
+    const k = (t - p[0][0]) / (p[1][0] - p[0][0]);
+    return p[0].map((v, j) => (j < 1 ? t : j < 4 ? v + (p[1][j] - v) * k : v));
+  }
+  /*
+   * One set out of two views of it, both on the first film's clock. Each camera counts for as much as it can tell in each direction, so the
+   * one beside the net settles tight or off, and the one behind the end line inside or outside.
+   */
+  function both(a, b) {
+    const starts = [a, b].filter((x) => x.p[0][3] <= HANDS + 0.8);
+    const from = (starts.length ? starts : [a, b]).map((x) => x.p[0]);
+    const near = from.reduce((x, y) => (Math.abs(y[3] - HANDS) < Math.abs(x[3] - HANDS) ? y : x))[0];
+    const t0 = from.length > 1 && Math.abs(from[0][0] - from[1][0]) < 0.08 ? mean(from.map((q) => q[0])) : near;
+    const end = Math.max(a.p[a.p.length - 1][0], b.p[b.p.length - 1][0]);
+    const p = [];
+    for (let t = t0; t <= end + 1e-6; t += 0.06) {
+      const l = [a.p, b.p].map((q) => on(q, t) || ahead(q, t)).filter(Boolean);
+      if (!l.length) break;
+      const o = [t];
+      for (const [j, s] of [[1, 4], [2, 5], [3, 6]]) {
+        const w = l.map((q) => 1 / ((q[s] || 0) ** 2 + 0.02 ** 2));
+        const all = w.reduce((x, y) => x + y, 0);
+        o[j] = l.reduce((n, q, i) => n + q[j] * w[i], 0) / all;
+        // Two cameras that do not agree are both less sure than they say.
+        const off = l.length > 1 ? Math.abs(l[0][j] - l[1][j]) / Math.sqrt(1 / w[0] + 1 / w[1]) : 0;
+        o[s] = Math.sqrt(1 / all) * Math.max(1, off / 1.5);
+      }
+      p.push(o.map(r3));
+      if (p.length > 4 && o[3] < BALL && o[3] < p[p.length - 2][3]) break;
+    }
+    const best = (b.sure || 9) < (a.sure || 9) ? b : a;
+    return { ...a, t0: r3(t0), t1: Math.max(a.t1, b.t1), p, sp: best.sp, seen: a.seen + b.seen, joined: a.joined || b.joined, sure: Math.min(a.sure || 9, b.sure || 9), eyes: 2 };
+  }
+  /*
+   * The sets of two films as one list on the first one's clock. a, b: { picks: the sets each film gave, all: every flight in it }, as records.
+   * A set only one camera has counts too, with what that one could tell.
+   */
+  function merge(a, b, sync) {
+    const [B, all] = [b.picks, b.all].map((l) => l.map((x) => moved(x, sync)));
+    const used = new Set();
+    const twin = (x, l) => { let best = null; for (const y of l) { const q = used.has(y.t0) ? null : apart(x, y, 0); if (q != null && q < SAME && (!best || q < best.q)) best = { y, q }; } return best && best.y; };
+    const out = a.picks.map((x) => { const y = twin(x, B) || twin(x, all); if (y) used.add(y.t0); return y ? both(x, y) : { ...x, eyes: 1 }; });
+    for (const y of B) {
+      if (used.has(y.t0) || out.some((o) => Math.min(o.t1, y.t1) - Math.max(o.t0, y.t0) > 0.5 * Math.min(o.t1 - o.t0, y.t1 - y.t0))) continue;
+      const x = a.all.find((q) => { const w = apart(q, y, 0); return w != null && w < SAME; });
+      out.push(x ? { ...both(x, y), id: y.id } : { ...y, eyes: 1 });
+    }
+    return out.sort((x, y) => x.t0 - y.t0);
+  }
+
+  /* ---------- while it happens ---------- */
+  /*
+   * The sets so far, with what the last few seconds of a live picture add. flights: from those seconds. now: the time of the newest picture.
+   * A set counts once it has come down or was taken out of the air, not while it is still flying. A ball that ends where the setter stands
+   * may be the pass, so that one waits to see whether a set follows, and is taken back if one is found later.
+   */
+  /* A ball that was already in the air at the first picture was only half seen. Half a flight can come out feet away, and half a pass can look like a set. */
+  const whole = (flights, since) => flights.filter((f) => f.t0 > since + 0.35);
+  function feed(sets, flights, { side, half, goals, now, id }) {
+    const list = pickSets(flights, side, goals, half).list;
+    const from = sets.filter((o) => o.p).map((o) => o.p[0]);
+    const spot = from.length >= 2 ? [1, 2].map((j) => mid(from.map((p) => p[j]))) : null;
+    const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const on = (f, t) => own(f.space(t), side, half);
+    // A set out of the setter's hands within a moment of where and when this one ended: this one was the pass.
+    const passed = (t1, end) => list.some((f) => { const a = on(f, f.t0); return f.t0 > t1 - 0.2 && f.t0 < t1 + 0.7 && gap(a, end) < 1.2 && (!spot || gap(a, spot) < 1.5); });
+    const ended = (o) => { const e = o.p.reduce((a, q) => (Math.abs(q[0] - o.t1) < Math.abs(a[0] - o.t1) ? q : a)); return [e[1], e[2]]; };
+    const was_ = (o) => o.p && !o.call && !o.out && passed(o.t1, ended(o));
+    let out = sets.some(was_) ? sets.filter((o) => !was_(o)) : sets;
+    for (const f of list) {
+      const [ex, ed] = on(f, f.t1);
+      if (passed(f.t1, [ex, ed])) continue;
+      if (now - f.t1 < (spot && gap([ex, ed], spot) > 1.8 ? 0.35 : 0.95)) continue;
+      const x = record(f, side, half, f.others, null);
+      const e = fall(x.p, Math.min(...[].concat(goals).map((g) => g.h)));
+      if (e && e.t > now) continue;
+      const seen = out.filter((o) => o.p);
+      if (seen.length >= 5) { const [u, v] = [1, 2].map((j) => mid(seen.map((o) => o.p[0][j]))); if (Math.hypot(x.p[0][1] - u, x.p[0][2] - v) > 2.6) continue; }
+      const was = out.find((o) => o.p && Math.min(o.t1, x.t1) - Math.max(o.t0, x.t0) > 0.4 * Math.min(o.t1 - o.t0, x.t1 - x.t0));
+      if (!was) out = [...out, { ...x, id: id() }].sort((a, b) => a.t0 - b.t0);
+      else if (x.seen > was.seen * 1.15) out = out.map((o) => (o === was ? { ...x, id: was.id, ...said(was) } : o)); // a longer look at the same ball
+    }
+    return out;
+  }
+
   /* ---------- records ---------- */
+  const SAID = ['call', 'num', 'hit', 'type', 'turn', 'line', 'out']; // what a coach can say about a set
+  const said = (o) => Object.fromEntries(SAID.filter((q) => o[q] != null).map((q) => [q, o[q]]));
   /* Sets of a new reading, keeping what the coach had said about the same ball: a call, a number, a type, or not a set at all. */
   function carry(fresh, was) {
     const left = [...was];
@@ -297,16 +514,21 @@
       left.forEach((o, i) => { if (o.p && Math.abs(o.t0 - f.t0) < 0.4 && (k < 0 || Math.abs(o.t0 - f.t0) < Math.abs(left[k].t0 - f.t0))) k = i; });
       if (k < 0) return f;
       const [o] = left.splice(k, 1);
-      return { ...f, id: o.id, ...Object.fromEntries(['call', 'num', 'type', 'out'].filter((q) => o[q] != null).map((q) => [q, o[q]])) };
+      return { ...f, id: o.id, ...said(o) };
     });
     return [...out, ...left.filter((o) => !o.p && !fresh.some((f) => o.t0 > f.t0 - 0.3 && o.t0 < f.t1 + 0.5))].sort((a, b) => a.t0 - b.t0);
   }
   const CALLS = ['make', 'close', 'miss'];
   const okSet = (s) => !!s && typeof s.id === 'string' && Number.isFinite(s.t0) && (!s.call || CALLS.includes(s.call))
-    && (s.p == null ? CALLS.includes(s.call) : Array.isArray(s.p) && s.p.length > 1 && s.p.every((q) => Array.isArray(q) && q.length === 6 && q.every(Number.isFinite)));
+    && (s.p == null ? CALLS.includes(s.call) : Array.isArray(s.p) && s.p.length > 1 && s.p.every((q) => Array.isArray(q) && (q.length === 6 || q.length === 7) && q.every(Number.isFinite)));
   /* From a backup: only a clip the page can show. */
-  const okClip = (c) => !!c && typeof c.id === 'string' && typeof c.wsId === 'string' && Number.isFinite(c.at) && !!c.video && typeof c.video.id === 'string' && ['side', 'end'].includes(c.camera)
-    && typeof c.type === 'string' && (!c.kinds || (Array.isArray(c.kinds) && c.kinds.every((k) => typeof k === 'string'))) && Array.isArray(c.sets) && c.sets.every(okSet);
+  const words_ = (l) => Array.isArray(l) && l.every((k) => typeof k === 'string');
+  const plain = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+  const okVideo = (v) => !!v && typeof v.id === 'string';
+  const okClip = (c) => !!c && typeof c.id === 'string' && typeof c.wsId === 'string' && Number.isFinite(c.at) && okVideo(c.video) && ['side', 'end'].includes(c.camera)
+    && typeof c.type === 'string' && (!c.kinds || words_(c.kinds)) && Array.isArray(c.sets) && c.sets.every(okSet)
+    && (!c.setters || words_(c.setters)) && (c.every == null || (Number.isInteger(c.every) && c.every >= 0)) && (!c.hitters || (plain(c.hitters) && Object.values(c.hitters).every(words_))) && (!c.game || okGame(c.game))
+    && (!c.second || (okVideo(c.second.video) && ['side', 'end'].includes(c.second.camera) && (!c.second.sync || (Number.isFinite(c.second.sync.off) && Math.abs(c.second.sync.rate || 0) < 0.01))));
 
-  VB.aim = { FT, SURE, HANDS, FEW, CALLS, WAYS, own, back, usual, target, okTarget, okClip, pickSets, guess, line, record, fall, peak, read, begin, why, words, inches, feet, tally, until, group, sight, cameras, carry, clamp };
+  VB.aim = { whole, FT, SURE, HANDS, FEW, CALLS, WAYS, own, back, usual, target, okTarget, okClip, pickSets, guess, line, record, fall, peak, read, begin, why, words, inches, feet, tally, until, group, sight, cameras, carry, clamp, keyOf, owns, turns, GAMES, okGame, shrunk, play, better, top, apart, lineUp, first, second, moved, both, merge, feed };
 })(typeof window !== 'undefined' ? window : globalThis);

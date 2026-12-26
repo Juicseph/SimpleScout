@@ -142,7 +142,8 @@
    * Each contact is one spot in the gym, and between two of them the ball is on a parabola. That makes every row a straight line in the
    * spots, and a slow high set pins down where a short hard hit began.
    *
-   * legs: [{ pts, t0, t1, fast, land, soft (set or tossed: next to no spin, so gravity alone pulls it down) }]. Free: the contacts, and how hard each leg curves: gravity, plus what spin adds to a hit.
+   * legs: [{ pts, t0, t1, fast, land, soft (set or tossed: next to no spin, so gravity alone pulls it down), from and wide (where it is
+   * known to have started, and how loosely), sized (how large this film shows a ball, as a share of what the lens would give) }]. Free: the contacts, and how hard each leg curves: gravity, plus what spin adds to a hit.
    */
   function chain(legs, P, px = 1.2) {
     const C = legs.length + 1;
@@ -155,6 +156,16 @@
     // What the air does to a leg: how far it moves the ball off the plain parabola between the same two contacts, at NODES + 1 moments.
     const NODES = 20;
     let air = legs.map(() => null);
+    /*
+     * A dozen pictures of a ball that flies away from the camera hardly say how far it went. Its size does, to about 12% where it is known
+     * how large this film shows a ball. Over a longer flight the background spoils the size and the curve says it better.
+     */
+    const deep = legs.map((l) => {
+      if (!l.sized || l.pts.length < 5) return null;
+      const end = l.pts.slice(-Math.max(3, Math.round(l.pts.length / 3)));
+      const z = (Math.hypot(P[0], P[1], P[2]) * 2 * R * l.sized) / mid(end.map((p) => p.d));
+      return { t: mean_(end.map((p) => p.t)), z, off: z * 0.12 * Math.max(1, l.pts.length / 12) ** 2 };
+    });
     const pushed = (k, t) => {
       if (!air[k]) return [0, 0, 0];
       const q = ((t - legs[k].t0) / span[k]) * NODES;
@@ -209,7 +220,18 @@
       // Loose sense about the gym, for what the picture does not settle: a ball is played near the court and below the roof.
       for (let i = 0; i < C; i++) for (const [j, mid, off] of [[0, 4.5, 6], [1, 0, 9], [2, 1.6, 1.6]]) { const g = new Array(n).fill(0); g[i * 3 + j] = 1; rows.push([g, mid, 1 / off ** 2]); }
       // A hard ball ends on the floor or in a dig. low: it is known to have ended, not just gone out of sight.
+      legs.forEach((l, k) => { if (l.from) for (let j = 0; j < 3; j++) { const g = new Array(n).fill(0); g[k * 3 + j] = 1; rows.push([g, l.from[j], 1 / l.wide[j] ** 2]); } });
       legs.forEach((l, k) => { if (l.land || (l.fast && l.low)) { const g = new Array(n).fill(0); g[(k + 1) * 3 + 2] = 1; rows.push([g, l.land ? R : 0.6, 1 / (l.land ? 0.05 : 0.5) ** 2]); } });
+      deep.forEach((o, k) => {
+        if (!o) return;
+        const s = (o.t - legs[k].t0) / span[k];
+        const c = [P[8], P[9], P[10]];
+        const push = pushed(k, o.t);
+        const g = new Array(n).fill(0);
+        for (let j = 0; j < 3; j++) { g[k * 3 + j] = c[j] * (1 - s); g[k * 3 + 3 + j] = c[j] * s; }
+        g[C * 3 + k] = c[2] * 0.5 * s * (1 - s) * span[k] ** 2;
+        rows.push([g, o.z - P[11] - c.reduce((q, v, j) => q + v * push[j], 0), 1 / o.off ** 2]);
+      });
       got = least(rows, n);
       if (!got) return null;
       const X = got.x;
@@ -255,8 +277,16 @@
     const n = l.pts.length;
     let pts = n > 9 ? l.pts.slice(n > 20 ? 3 : n > 13 ? 2 : 1, n > 20 ? -2 : -1) : l.pts;
     let g = null;
+    if (l.from && n < 24) { // so short that one picture of the ball still in the hands bends all of it: start where the rest fits as well as it ever will
+      const usual = mid(l.pts.map((p) => p.d));
+      const own = l.pts.filter((p) => p.d < usual * 1.25); // larger than that it is the ball and a hand
+      const all = own.length > 5 ? own : l.pts;
+      const tries = [0, 1, 2, 3, 4].map((k) => all.slice(k, n > 9 ? -1 : undefined)).filter((q, k) => !k || q.length > 6).map((q) => { const y = chain([{ pts: q, t0: l.t0, t1: l.t1, soft: true, from: l.from, wide: l.wide, sized: l.sized }], P, 0.6); return { q, rms: y ? y[0].rms : 99 }; });
+      const best = Math.min(...tries.map((q) => q.rms));
+      pts = tries.find((q) => q.rms < Math.max(0.55, best * 1.25)).q;
+    }
     for (let turn = 0; turn < 3; turn++) {
-      const y = chain([{ pts, t0: l.t0, t1: l.t1, soft: true }], P, 0.6);
+      const y = chain([{ pts, t0: l.t0, t1: l.t1, soft: true, from: l.from, wide: l.wide, sized: l.sized }], P, 0.6);
       if (!y) return g;
       g = y[0];
       const err = pts.map((p) => { const [a, b] = place(P, ...g.at(p.t)); return Math.hypot(a - p.x, b - p.y); });
@@ -271,6 +301,7 @@
     const cut = i > (l.t0 < l.pts[0].t ? 1 : 0); // a touch found from the flight before it says when better, unless it is well off
     return { ...g, t0: cut ? Math.max((l.pts[i].t + l.pts[i - 1].t) / 2, l.pts[i].t - 0.03) : l.t0, cut };
   }
+  const mean_ = (v) => v.reduce((a, b) => a + b, 0) / v.length;
   function spot(X, C, legs, k, t) {
     const l = legs[k];
     const T = Math.max(0.05, l.t1 - l.t0);
@@ -453,9 +484,9 @@
       return k > 0.5 && k < 1.7;
     };
     const index = new Map(frames.map((f, i) => [f.t, i]));
-    const grow = (from) => {
-      let pts = [...from];
-      const fit = () => alone({ pts, t0: pts[0].t, t1: pts[pts.length - 1].t }, P);
+    const grow = (start, held = {}) => {
+      let pts = [...start];
+      const fit = () => alone({ pts, t0: pts[0].t, t1: pts[pts.length - 1].t, ...held }, P);
       // A picture or two of something else in the piece would send the search the wrong way.
       const clean = (g) => { const err = pts.map((p) => { const [x, y] = place(P, ...g.at(p.t)); return Math.hypot(x - p.x, y - p.y); }); const lim = Math.max(0.9, 2.2 * mid(err)); const good = pts.filter((_, i) => err[i] < lim); if (good.length < pts.length && good.length >= 6) pts = good; };
       let g = fit();
@@ -484,7 +515,8 @@
       }
       return sound(g, pts) && g.rms < 1 ? { pts, g } : null;
     };
-    const pieces = runs(fresh(frames), { w }).flatMap((r) => part(r)).filter((r) => r.length >= 6 && far(r) > 2.5 * mid(r.map((p) => p.d)));
+    const bits = runs(fresh(frames), { w }).flatMap((r) => part(r));
+    const pieces = bits.filter((r) => r.length >= 6 && far(r) > 2.5 * mid(r.map((p) => p.d)));
     const taken = new Set();
     const share = (pts) => pts.filter((p) => taken.has(p.b)).length / pts.length;
     const whole = [];
@@ -507,9 +539,85 @@
     }
     // A few pictures beside a long flight at the same time are something else.
     const real = whole.filter((f) => f.n >= 14 || !whole.some((g) => g.n > f.n * 1.4 && Math.min(f.t1, g.t1) - Math.max(f.t0, g.t0) > 0.4 * (f.t1 - f.t0))).sort((a, b) => a.t0 - b.t0);
+    // A ball does not leave the hands while its pictures still show it on the way to them: where two curves meet at a flat angle, the touch worked out from them can be too early.
+    for (const f of real) {
+      const one = f.pts[0];
+      const e = real.find((x) => x !== f && x.n > 11 && x.t0 < f.t0 - 0.2 && x.pts[x.pts.length - 1].t > f.t0 + 0.04 && x.pts[x.pts.length - 1].t < one.t + 0.08 && Math.hypot(x.pts[x.pts.length - 1].x - one.x, x.pts[x.pts.length - 1].y - one.y) < w * 0.05);
+      if (!e) continue;
+      const l = { pts: f.pts, t0: Math.min(one.t, (e.pts[e.pts.length - 1].t + one.t) / 2), t1: f.t1 };
+      Object.assign(f, { t0: l.t0, begun: true, alone: (Q = P) => alone(l, Q) });
+    }
     // One that starts where another came down was touched there.
     for (const f of real) if (!f.begun) f.begun = real.some((e) => e !== f && e.t0 < f.t0 - 0.2 && Math.abs(e.t1 - f.t0) < 0.16 && Math.hypot(...e.space(e.t1).map((v, j) => v - f.space(f.t0)[j])) < 0.9);
-    return real;
+    /*
+     * A quick set is taken out of the air a dozen pictures after it leaves the hands, too short to know for a ball by itself. What gives it
+     * away is the pass: where that one came down, this one starts, and that also says how far from the camera it is.
+     */
+    const large = (a, at = a.space, Q = P) => mid(a.pts.map((p) => (p.d * Math.max(0.3, place(Q, ...at(p.t))[2])) / (Math.hypot(Q[0], Q[1], Q[2]) * 2 * R)));
+    const held = (at, s, sized) => ({ from: at, wide: s.map((v, j) => Math.hypot(v, j === 2 ? 0.2 : 0.12)), sized });
+    const tied = (l, a) => (Q = P) => { const o = Q === P ? a : a.alone(Q); return o && alone({ ...l, ...held((o.space || o.at)(a.t1), a.blur(a.t1), large(a, o.space || o.at, Q)) }, Q); };
+    for (const f of real) {
+      if (f.n > 24 || f.speed > 14) continue;
+      const a = real.find((e) => e !== f && e.n > 11 && e.t0 < f.t0 - 0.2 && Math.abs(e.t1 - f.t0) < 0.25 && Math.hypot(...e.space(e.t1).map((v, j) => v - f.space(f.t0)[j])) < 0.9);
+      if (a) f.alone = tied({ pts: f.pts, t0: f.t0, t1: f.t1 }, a);
+    }
+    for (const a of [...real]) {
+      const e = a.space(a.t1);
+      if (a.n < 12 || e[2] < 1.4 || e[2] > 3.3 || a.speed > 14) continue;
+      const after = real.filter((f) => f !== a && f.t0 > a.t1 - 0.2 && f.t0 < a.t1 + 0.4);
+      const first = (f) => f.t0 < a.t1 + 0.2; // later than that it is what came after the set, like the ball coming down in the catcher's hands
+      if (after.some((f) => first(f) && f.n > 24)) continue;
+      const [x, y] = place(P, ...e);
+      const near = size(e) * 3;
+      const big = large(a);
+      let best = null;
+      // A set that goes straight away from the camera hardly moves in the picture, so here nothing is left out for standing still.
+      const [i0, i1] = [a.t1 - 0.1, a.t1 + 1.1].map((t) => frames.findIndex((f) => f.t >= t));
+      const here = runs(frames.slice(Math.max(0, i0), i1 < 0 ? undefined : i1).map((F) => ({ t: F.t, blobs: F.blobs.filter((b) => Math.abs(b.x - x) < near * 9 && b.y < y + near) })), { w }).flatMap((q) => [...part(q), ...(q.length > 13 ? [q.slice(0, 10)] : [])]); // caught, the ball goes on in the catcher's hands: the start alone may be the set
+      for (const r of [...bits, ...after.map((f) => f.pts), ...here]) {
+        const known = after.some((f) => f.pts === r); // a flight whose start was missed: tied to the pass it may find its way back to the hands
+        if (r.length < 5 || r[0].t < a.t1 - 0.12 || r[0].t > a.t1 + (known ? 0.45 : 0.3) || (!known && (Math.hypot(r[0].x - x, r[0].y - y) > near || share(r) > 0.4))) continue;
+        const m = grow(r, held(e, a.blur(a.t1), big));
+        if (!m || m.pts.length < 6) continue;
+        const [t0, t1] = [m.pts[0].t, m.pts[m.pts.length - 1].t];
+        const up = (m.g.at(t0 + 0.05)[2] - m.g.at(t0)[2]) / 0.05;
+        if (t1 - t0 < 0.17 || t0 < a.t1 - 0.12 || t0 > a.t1 + 0.3 || up < 1.2 || m.g.rms > 0.9 || far(m.pts) < 1.5 * mid(m.pts.map((p) => p.d))) continue;
+        if (!best || m.pts.length > best.m.pts.length) best = { m, t0, t1 };
+      }
+      if (!best || after.some((f) => (first(f) || Math.min(f.t1, best.t1) - f.t0 > 0.5 * (best.t1 - best.t0)) && f.n > best.m.pts.length + 2)) continue;
+      for (const f of after) if (first(f) || Math.min(f.t1, best.t1) - f.t0 > 0.4 * (f.t1 - f.t0)) real.splice(real.indexOf(f), 1);
+      const { m, t0, t1 } = best;
+      m.pts.forEach((p) => taken.add(p.b));
+      const l = { pts: m.pts, t0, t1 };
+      let peak = 0;
+      for (let i = 0; i <= 20; i++) peak = Math.max(peak, m.g.at(t0 + ((t1 - t0) * i) / 20)[2]);
+      real.push({ ...l, n: m.pts.length, joined: false, begun: true, quick: true, space: m.g.at, blur: m.g.blur, alone: tied(l, a), at: (t) => place(P, ...m.g.at(t)).slice(0, 2), speed: m.g.speed, sure: m.g.sure / m.g.speed, peak, over: false, from: m.g.from, to: m.g.to, pull: m.g.pull, rms: m.g.rms });
+    }
+    /*
+     * A longer one whose first pictures are missing, as when a busy computer drops some: half a flight says little about how far away it is.
+     * The pass says where and when it began. How long the hands had the ball is not known, so that is held loosely.
+     */
+    for (const f of real) {
+      if (f.quick) continue;
+      const y = f.alone();
+      if (!y) continue;
+      const seen = f.pts.find((p) => p.t >= y.t0 - 0.02) || f.pts[0];
+      const a = real.find((e) => e !== f && e.n > 11 && e.t0 < f.t0 - 0.2 && seen.t - e.t1 > 0.12 && seen.t - e.t1 < 0.5);
+      if (!a || real.some((o) => o !== f && o !== a && o.t0 > a.t1 - 0.2 && o.t0 < f.t0)) continue; // one has left the hands already: this is what came after it
+      const e = a.space(a.t1);
+      const [x, z] = [y.at(a.t1), a.blur(a.t1)];
+      const deep = y.blur(a.t1);
+      if (e[2] < 1.4 || e[2] > 3.3 || a.speed > 14 || x.some((v, j) => Math.abs(v - e[j]) > [1.2, 1.2, 1.6][j] + 2.5 * Math.hypot(z[j], deep[j]))) continue;
+      // It leaves the hands when it is nearest to where the pass came down: a guess first, then the moment itself.
+      const from = (t0, wide) => (Q = P) => { const o = Q === P ? a : a.alone(Q); if (!o) return null; const b = o.blur(a.t1); return alone({ pts: f.pts, t0, t1: f.t1, from: (o.space || o.at)(a.t1), wide: wide.map((v, n) => Math.hypot(v, b[n])) }, Q); };
+      const g = from(Math.min(a.t1 + 0.06, seen.t), [0.35, 0.35, 0.45])();
+      if (!g || g.rms > 1.2) continue;
+      let t0 = a.t1;
+      const apart = (t) => Math.hypot(...g.at(t).map((v, n) => v - e[n]));
+      for (let t = a.t1; t <= Math.min(a.t1 + 0.2, seen.t); t += 0.01) if (apart(t) < apart(t0)) t0 = t;
+      Object.assign(f, { alone: from(t0, [0.2, 0.2, 0.2]), begun: true, tied: true });
+    }
+    return real.sort((a, b) => a.t0 - b.t0);
   }
   // Without court lines: a clean curve that bends down, and nothing more is claimed.
   function plain(l) {

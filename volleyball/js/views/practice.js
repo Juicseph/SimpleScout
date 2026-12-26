@@ -145,8 +145,22 @@
       ok ? h('section', { class: 'late-start' },
         h('div', { class: 'late-set' }, h('span', { class: 'mini-label' }, 'How late'), box, h('label', { class: 'late-custom' }, custom, 'seconds')),
         h('button', { type: 'button', class: 'btn primary', onclick: () => live(delay, list) }, 'Start the camera'),
-        h('p', { class: 'muted small' }, 'The browser asks to use the camera. The picture stays on this computer, and only reps you save are kept.'))
+        h('p', { class: 'muted small' }, 'The browser asks to use the camera. The picture stays on this computer, and only reps you save are kept.'),
+        h('div', { class: 'late-count' }, h('div', {}, h('strong', {}, 'Setting drill?'), h('p', { class: 'muted small' }, 'Count makes and misses while they set, with the target drawn over the picture.')),
+          h('button', { type: 'button', class: 'btn', onclick: () => live(delay, list, { count: true }) }, 'Count sets live'), h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onclick: (e) => tryIt(e.currentTarget) }, 'Try it with a film')))
         : h('section', { class: 'late-start' }, h('p', {}, 'This needs Chrome or Edge on a computer with a camera. This browser cannot hold and replay a live picture.')));
+    // A film in place of the camera, to see how it works before going to the gym.
+    async function film_(got) {
+      const known = VB.aimbook.clips().concat(VB.aimbook.samples()).flatMap(VB.aimbook.films).find((f) => f.video.name === got.name && (f.video.court || [])[0]);
+      live(delay, list, { count: true, from: { url: got.url, camera: known && known.camera, court: known && structuredClone(known.video.court[0]) } });
+    }
+    function tryIt(at) {
+      const own = async () => { const [g] = await VB.media.pick(false); if (g) film_({ name: g.file.name, url: URL.createObjectURL(g.file) }); };
+      if (location.protocol === 'file:') return ui.modal('Try it with a film', h('p', {}, 'Choose a clip of setting practice and it plays as if it were the camera. The two sample films are in the app’s own folder, under sample, and come with their court lines.'), [{ label: 'Cancel', run() {} }, { label: 'Choose a film', kind: 'primary', run: () => { own(); } }]);
+      ui.menu(at, [...VB.SAMPLE_SETS.clips.map((c) => ({ label: `The sample, ${c.camera === 'side' ? 'beside the net' : 'end line'}`, run: () => film_({ name: c.video.name, url: c.video.src }) })), '-', { label: 'Choose a film', run: own }]);
+    }
+    if (ok && VB.views.practice.next === 'count') setTimeout(() => live(delay, list, { count: true }));
+    VB.views.practice.next = null;
     const shelf = h('section');
     root.append(shelf);
     function list() {
@@ -168,7 +182,8 @@
   };
 
   /* ---------- the screen by the net ---------- */
-  async function live(delay, done) {
+  // from: { file, url, court, camera } of a film to use in place of the camera. count: open the set count straight away.
+  async function live(delay, done, { from = null, count: first = false } = {}) {
     let P = prefs();
     let stream = null;
     let late = null;
@@ -179,7 +194,7 @@
     let quiet = 0;
     let lock = null;
     let count = 0;
-    const cam = h('video', { muted: true, playsinline: true, autoplay: true, class: 'late-cam' });
+    const cam = h('video', { muted: true, playsinline: true, autoplay: true, loop: !!from, class: 'late-cam' });
     cam.muted = true;
     const canvas = h('canvas', { class: 'late-view' });
     const big = h('div', { class: 'late-wait', role: 'status' });
@@ -190,19 +205,21 @@
     const root = h('dialog', { class: 'watch late', 'aria-label': 'Practice replay' }, stage, bar);
 
     /* court lines for this camera, for the speed */
-    const court = store.kv.practiceCourt || { camera: 'end', c: null };
+    const court = from ? { camera: from.camera || 'side', c: from.court || null } : store.kv.practiceCourt || { camera: 'end', c: null };
     const spot = { id: 'practice-camera', videos: [{ id: 'cam', court: court.c ? [court.c] : [] }], camera: court.camera };
     const box = () => { const [W, H, w, k] = [stage.clientWidth, stage.clientHeight, cam.videoWidth || 16, cam.videoHeight || 9]; const f = Math.min(W / w, H / k); return { x: (W - w * f) / 2, y: (H - k * f) / 2, w: w * f, h: k * f }; };
     const floor = VB.floor({ stage, video: cam, box, bar, watch() {}, at: { match: spot, video: spot.videos[0] }, ready: true }, {
-      on: { lines: false }, save: () => { court.c = spot.videos[0].court[0]; court.camera = spot.camera; store.setKV('practiceCourt', { camera: court.camera, c: court.c }); tell(); },
-      ondone: () => { root.classList.remove('setting'); cam.play().catch(() => {}); paint(); },
+      on: { lines: false }, save: () => { court.c = spot.videos[0].court[0]; court.camera = spot.camera; if (!from) store.setKV('practiceCourt', { camera: court.camera, c: court.c }); tell(); counter.aimed(); },
+      ondone: () => { root.classList.remove('setting'); cam.play().catch(() => {}); paint(); counter.place(); },
     });
+    const counter = VB.aimlive({ stage, root, box, late: () => late, finder: () => finder, size: () => late && late.size, court: () => court, lines, say: (t) => say(t), changed: () => paint(),
+      closed: async (clip) => { close(); VB.views.settracker.at = clip.id; VB.app.go('settracker'); } });
     const lined = () => !!court.c;
     function tell() { if (finder && late && late.size) { const ok = finder.court(court.c, court.camera, ...late.size); if (court.c && !ok) ui.toast('The court lines do not fit this camera. Set them again for the speed.'); } }
     function lines() {
       const go = (camera) => { spot.camera = camera; if (camera !== court.camera) spot.videos[0].court = []; root.classList.add('setting'); floor.setup(); };
-      ui.modal('Court lines for the speed', h('div', {}, h('p', {}, 'Click the corners and lines of the court and the top of the net once. Then the app knows how far away the ball is and can work out its speed. The camera has to stay where it is.'), h('p', {}, 'Where does the camera stand?')),
-        [{ label: 'From the side', run: () => { go('side'); } }, { label: 'Behind the end line', kind: 'primary', run: () => { go('end'); } }]);
+      ui.modal('Court lines', h('div', {}, h('p', {}, 'Click the corners and lines of the court and the top of the net once. Then the app knows where the ball is, for its speed and for counting sets. The camera has to stay where it is.'), h('p', {}, 'Where does the camera stand?')),
+        [{ label: 'Beside the net', run: () => { go('side'); } }, { label: 'Behind the end line', kind: 'primary', run: () => { go('end'); } }]);
     }
 
     function setDelay(v) {
@@ -246,22 +263,23 @@
       const custom = h('input', { type: 'number', min: SHORT, max: LONG, value: String(delay), 'aria-label': 'Seconds late', onchange: (e) => { setDelay(+e.target.value || delay); } });
       ui.swap(bar, h('span', { class: 'mini-label' }, 'Late by'), ui.segmented(PRESETS.map((n) => ({ value: n, label: String(n) })), delay, setDelay, 'Seconds late'), custom, h('span', { class: 'mini-label' }, 'seconds'),
         h('span', { class: 'grow' }),
-        cams.length > 1 ? ui.select(cams.map((c, i) => ({ value: c.deviceId, label: c.label || `Camera ${i + 1}` })), P.camera || (stream && stream.getVideoTracks()[0].getSettings().deviceId) || '', (v) => { P.camera = v; setPrefs({ camera: v }); start(); }, { class: 'dark', 'aria-label': 'Camera' }) : null,
+        counter.counting ? counter.bar(b) : b('Count sets', () => (counter.panel ? counter.shut() : counter.open()), { on: counter.panel, title: 'Count makes and misses while they set' }),
+        cams.length > 1 && !from && !counter.counting ? ui.select(cams.map((c, i) => ({ value: c.deviceId, label: c.label || `Camera ${i + 1}` })), P.camera || (stream && stream.getVideoTracks()[0].getSettings().deviceId) || '', (v) => { P.camera = v; setPrefs({ camera: v }); start(); }, { class: 'dark', 'aria-label': 'Camera' }) : null,
         b('Mirror', () => { P.mirror = !P.mirror; setPrefs({ mirror: P.mirror }); paint(); }, { on: !!P.mirror }),
         b('Ball path', () => { P.path = !P.path; setPrefs({ path: P.path }); paint(); }, { on: !!P.path }),
-        b(lined() ? 'Court lines' : 'Set up speed', lines, { title: 'Click the court lines once so the app can work out speeds' }),
+        counter.counting ? null : b(lined() ? 'Court lines' : 'Set up speed', lines, { title: 'Click the court lines once so the app can work out speeds and count sets' }),
         b(ui.icon('full'), full, { cls: 'icon-only', name: 'Full screen (F)', title: 'Full screen (F)' }),
         b(['Save this rep ', h('kbd', {}, 'S')], keep, { cls: 'primary' }),
         b(ui.icon('x'), () => close(), { cls: 'icon-only', name: 'Stop the camera', title: 'Stop the camera' }));
-      ui.swap(badge, h('span', {}, `${secs(delay)} late`), typed ? h('strong', {}, nameOf(typed)) : null, count ? h('span', {}, `${count} saved`) : null);
+      ui.swap(badge, h('span', {}, `${from ? 'A film, ' : ''}${secs(delay)} late`), typed ? h('strong', {}, nameOf(typed)) : null, count ? h('span', {}, `${count} saved`) : null);
     }
     const full = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen().catch(() => {}));
-    function stir() { root.classList.remove('quiet'); clearTimeout(quiet); quiet = setTimeout(() => { if (!bar.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') root.classList.add('quiet'); }, 4000); }
+    function stir() { root.classList.remove('quiet'); clearTimeout(quiet); quiet = setTimeout(() => { if (!counter.panel) if (!bar.contains(document.activeElement) || document.activeElement.tagName !== 'INPUT') root.classList.add('quiet'); }, 4000); }
     function key(e) {
       if ([...document.querySelectorAll('dialog[open]')].pop() !== root || e.metaKey || e.ctrlKey || e.altKey || floor.editing || /^(INPUT|SELECT)$/.test(e.target.tagName)) return;
       if (/^\d$/.test(e.key)) { typed = (typed + e.key).slice(-2); clearTimeout(key.t); e.preventDefault(); return paint(); }
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const f = { s: keep, ' ': keep, ArrowRight: () => setDelay(delay + 1), ArrowLeft: () => setDelay(delay - 1), f: full, m: () => { P.mirror = !P.mirror; setPrefs({ mirror: P.mirror }); paint(); }, p: () => { P.path = !P.path; setPrefs({ path: P.path }); paint(); }, Backspace: () => { typed = ''; paint(); } }[k];
+      const f = { s: keep, ' ': keep, ArrowRight: () => setDelay(delay + 1), ArrowLeft: () => setDelay(delay - 1), f: full, m: () => { P.mirror = !P.mirror; setPrefs({ mirror: P.mirror }); paint(); }, p: () => { P.path = !P.path; setPrefs({ path: P.path }); paint(); }, Backspace: () => { typed = ''; paint(); } }[k] || counter.key(k);
       if (!f || (k === ' ' && e.target.tagName === 'BUTTON') || (e.repeat && !k.startsWith('Arrow'))) return;
       e.preventDefault();
       f();
@@ -279,13 +297,19 @@
     let turn = 0;
     async function start() {
       const mine = ++turn;
+      if (counter.counting) counter.finish(); // another camera, another count
       drop();
       big.hidden = false;
-      ui.swap(big, h('span', {}, 'Waiting for the camera. The browser may ask first.'));
+      ui.swap(big, h('span', {}, from ? 'Opening the film.' : 'Waiting for the camera. The browser may ask first.'));
       try {
         const want = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
         let got;
-        try { got = await navigator.mediaDevices.getUserMedia({ audio: false, video: P.camera ? { ...want, deviceId: { exact: P.camera } } : { ...want, facingMode: { ideal: 'environment' } } }); } catch (e) {
+        if (from) {
+          cam.src = from.url;
+          await new Promise((yes, no) => { cam.onloadeddata = yes; cam.onerror = () => no(new Error('This browser cannot play that film.')); });
+          await cam.play();
+          got = cam.captureStream();
+        } else try { got = await navigator.mediaDevices.getUserMedia({ audio: false, video: P.camera ? { ...want, deviceId: { exact: P.camera } } : { ...want, facingMode: { ideal: 'environment' } } }); } catch (e) {
           if (!P.camera || e.name === 'NotAllowedError') throw e;
           P.camera = null; // that one is not plugged in today
           got = await navigator.mediaDevices.getUserMedia({ audio: false, video: want });
@@ -293,17 +317,18 @@
         if (mine !== turn || !root.isConnected) return got.getTracks().forEach((t) => t.stop());
         stream = got;
         stream.getVideoTracks()[0].addEventListener('ended', () => { if (stream === got) lost('The camera went away. Plug it in and start again.'); });
-        cam.srcObject = stream;
-        await cam.play().catch(() => {});
+        if (!from) { cam.srcObject = stream; await cam.play().catch(() => {}); }
         finder = VB.trail.finder({ keep: LONG + 20, onpaths: (list) => { paths = list; } });
-        late = VB.late.open({ stream, video: cam, canvas, delay, onframe: (f, t) => finder && finder.see(f, t), onsize: () => { tell(); paint(); }, ondraw: (g, w, k, t) => { if (P.path) VB.trail.draw(g, w, k, paths, t, { flip: !!P.mirror }); }, onerror: (e) => lost(e.message) });
-        cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+        late = VB.late.open({ stream, video: cam, canvas, delay, onframe: (f, t) => finder && finder.see(f, t), onsize: () => { tell(); paint(); counter.aimed(); }, ondraw: (g, w, k, t) => { if (P.path) VB.trail.draw(g, w, k, counter.counting ? paths.map((p) => ({ ...p, mph: null })) : paths, t, { flip: !!P.mirror }); counter.drawn(t); }, onerror: (e) => lost(e.message) });
+        cams = from ? [] : (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
         paint(); stir();
+        if (first) { first = false; counter.open(); }
       } catch (e) {
         lost({ NotAllowedError: 'The browser was not allowed to use the camera. Allow it in the address bar, then start again.', NotFoundError: 'No camera found on this computer.', NotReadableError: 'Another program is using the camera. Close it there, then start again.' }[e.name] || e.message);
       }
     }
     function lost(text) {
+      if (counter.counting) counter.finish();
       drop();
       root.classList.remove('waiting');
       big.hidden = false;
@@ -312,18 +337,23 @@
     const awake = async () => { try { if (navigator.wakeLock && document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may go dark by itself */ } };
     function close() {
       turn++;
+      if (counter.counting) counter.finish({ ask: false }).then((c) => { if (c) ui.toast('The count is saved in the set tracker.'); done(); });
+      still.disconnect();
       clearInterval(clock); clearTimeout(quiet); clearTimeout(say.t);
       document.removeEventListener('keydown', key); document.removeEventListener('visibilitychange', awake);
       floor.destroy();
       drop();
       cam.srcObject = null;
+      if (from) { cam.removeAttribute('src'); cam.load(); }
       if (lock) lock.release().catch(() => {});
       if (document.fullscreenElement) document.exitFullscreen();
       if (root.open) root.close();
       root.remove();
       done();
     }
-    root.addEventListener('cancel', (e) => { e.preventDefault(); if (floor.editing) floor.cancel(); else close(); });
+    root.addEventListener('cancel', (e) => { e.preventDefault(); if (floor.editing) floor.cancel(); else if (counter.panel) counter.shut(); else close(); });
+    const still = new ResizeObserver(() => counter.place());
+    still.observe(stage);
     root.addEventListener('pointermove', stir);
     document.addEventListener('keydown', key);
     document.addEventListener('visibilitychange', awake);
@@ -335,6 +365,6 @@
     clock = setInterval(count_, 200);
     awake();
     await start();
-    VB.views.practice.now = { get late() { return late; }, get paths() { return paths; }, close, setDelay, keep };
+    VB.views.practice.now = { get late() { return late; }, get paths() { return paths; }, close, setDelay, keep, counter };
   }
 })();

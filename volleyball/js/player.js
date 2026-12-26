@@ -207,6 +207,7 @@
         loaded = null;
         video.removeAttribute('src'); video.load();
         if (v.pending) showCover('Add the film for this match', 'The stats file has every attack but not the video. Show the app where the video is on this computer, and each stat plays its clips.', current, 'Choose video');
+        else if (src.need === 'gone') showCover('No film of this count', 'The sets and their calls are kept, but the browser had no room for the film, or has cleared it since.', null);
         else if (src.need === 'permission') showCover('Reopen the video', `The browser needs your OK to read ${v.name} again.`, current, 'Open ' + v.name);
         else showCover('Video not linked', `Show the app where ${v.name} is on this computer. Your tags are safe either way.`, current, 'Find ' + v.name);
         return false;

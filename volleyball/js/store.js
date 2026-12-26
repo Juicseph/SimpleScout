@@ -101,7 +101,7 @@
     await forgetTeams(...teamsOf(id).map((t) => t.id));
     await del('workspaces', id);
     if (kv.plays) await setKV('plays', kv.plays.filter((p) => p.wsId !== id));
-    if (kv.aim) { for (const c of kv.aim.clips) if (c.wsId === id) await delHandle(c.video.id); await setKV('aim', { ...kv.aim, clips: kv.aim.clips.filter((c) => c.wsId !== id) }); }
+    if (kv.aim) { for (const c of kv.aim.clips) if (c.wsId === id) for (const f of VB.aimbook.films(c)) { await delHandle(f.video.id); if (f.video.kept) await dropKV('setfilm:' + f.video.id); } await setKV('aim', { ...kv.aim, clips: kv.aim.clips.filter((c) => c.wsId !== id) }); }
   }
 
   // Teams, and what was drawn up for them. Their matches are not touched, so only for teams without any.
@@ -290,7 +290,7 @@
     }
     if (plain(json.aim)) { // practice sets and their targets
       const mine = { targets: {}, clips: [], ...(kv.aim || {}) };
-      const good = (Array.isArray(json.aim.clips) ? json.aim.clips : []).filter((c) => VB.aim.okClip(c) && data.workspaces.has(c.wsId)).map((c) => { const v = { ...c.video }; if (!VB.SAMPLE_SETS.clips.some((x) => x.video.src === v.src)) delete v.src; return { ...c, video: v }; });
+      const good = (Array.isArray(json.aim.clips) ? json.aim.clips : []).filter((c) => VB.aim.okClip(c) && data.workspaces.has(c.wsId)).map((c) => { const known = VB.SAMPLE_SETS.clips.flatMap((x) => VB.aimbook.films(x).map((f) => f.video.src)); const bare = (f) => { const v = { ...f.video }; if (!known.includes(v.src)) delete v.src; return { ...f, video: v }; }; return { ...bare(c), ...(c.second ? { second: bare(c.second) } : {}) }; });
       const targets = Object.fromEntries(Object.entries(plain(json.aim.targets) ? json.aim.targets : {}).filter(([, t]) => VB.aim.okTarget(t)));
       const has = (l, c) => l.some((x) => x.id === c.id);
       await setKV('aim', { ...mine, targets: both(mine.targets, targets), clips: keep ? [...mine.clips, ...good.filter((c) => !has(mine.clips, c))] : [...mine.clips.filter((c) => !has(good, c)), ...good] });

@@ -28,14 +28,14 @@
       frames.push({ t, blobs: look(g.getImageData(0, 0, w, h).data) });
       while (frames[0].t < t - 8) frames.shift();
       let paths = null;
-      if (t - last > 0.7) {
+      if (t - last > (data.tap ? 1.6 : 0.7)) { // less often while the set tracker looks at the same pictures
         last = t;
         paths = T.flights(frames, { w, h, P, side }).map((f) => {
           const n = Math.max(2, Math.ceil((f.t1 - f.t0) * 40));
           return { t0: f.t0, t1: f.t1, speed: f.speed || null, sure: f.sure == null ? null : f.sure, p: Array.from({ length: n + 1 }, (_, i) => { const s = f.t0 + ((f.t1 - f.t0) * i) / n; const [x, y] = f.at(s); return [s, x / w, y / h]; }) };
         });
       }
-      self.postMessage({ t, from: frames[0].t, paths });
+      self.postMessage({ t, from: frames[0].t, paths, blobs: data.tap ? frames[frames.length - 1].blobs : null, w, h });
     };
   }
 
@@ -47,8 +47,10 @@
     let out = 0; // pictures it has not answered for yet
     let was = -1;
     let paths = [];
+    let tap = null;
     worker.onmessage = ({ data }) => {
       out--;
+      if (tap && data.blobs) tap(data);
       if (!data.paths) return;
       // The newest look at a stretch is the best one, except where its start was cut off.
       const cut = data.from + 1.2;
@@ -63,8 +65,10 @@
         const k = Math.sqrt(AREA / (frame.displayWidth * frame.displayHeight));
         const f = frame.clone();
         out++;
-        worker.postMessage({ frame: f, t, w: Math.round(frame.displayWidth * k), h: Math.round(frame.displayHeight * k) }, [f]);
+        worker.postMessage({ frame: f, t, w: Math.round(frame.displayWidth * k), h: Math.round(frame.displayHeight * k), tap: !!tap }, [f]);
       },
+      /* fn({ t, blobs, w, h }): what moved in every picture, for the set tracker. Null stops it. */
+      tap(fn) { tap = fn; },
       /* fit: { marks, netH } from the court lines, camera: 'end' or 'side'. Null takes them away again. */
       court(c, camera, w, h) {
         const k = Math.sqrt(AREA / (w * h));
