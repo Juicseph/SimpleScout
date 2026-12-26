@@ -81,7 +81,7 @@
   }
   const take = async (file) => { if (file.size !== MODEL.size) throw new Error('size'); await settle(await file.arrayBuffer()); };
   async function forget() {
-    rest(); model = null; here = false; made.clear();
+    rest(); model = null; here = false; made.clear(); kept.clear(); bad.clear();
     if (db) { await req(box('model', 'readwrite').clear()); await req(box('lines', 'readwrite').clear()); }
     tell();
   }
@@ -130,17 +130,21 @@ onmessage = async ({ data: d }) => {
   const cfg = () => { const c = (VB.store.kv && VB.store.kv.radio) || {}; const id = String(c.name || '').replace(/^own:/, ''); return { voice: VOICES.some((v) => v.id === id) ? id : VOICES[0].id, speed: { 1.1: 1, 1.3: 1.12, 1.5: 1.25 }[c.speed] || 1.12 }; };
   // The stop at the end gives a line its tune: up for a call in the middle of a rally, strong for its ending, down for the score.
   const written = ({ text, kind }) => { const t = text.trim().replace(/[\s,.;:]+$/, ''); return /[!?]$/.test(t) ? t : t + (kind === 'end' ? '!' : ['score', 'serve', 'name'].includes(kind) ? '.' : ','); };
-  const keyOf = (line, c = cfg()) => `${MODEL.sha.slice(0, 6)}|${c.voice}|${c.speed}|${written(line)}`;
+  /* A line is made sentence by sentence, and a score apart from the team that leads: those come back all the time, in every match. */
+  const pieces = (line) => written(line).split(/(?<=[.!?])(?<!\bSt\.)(?<!\b[A-Z]\.) (?=[A-Z0-9])/).flatMap((x) => { const m = x.match(/^(\d+–\d+), (.+)$/); return m ? [m[1] + ',', m[2]] : [x]; });
+  const keyOf = (piece, c = cfg()) => `${MODEL.sha.slice(0, 6)}|${c.voice}|${c.speed}|${piece}`;
+  const keysOf = (line, c = cfg()) => pieces(line).map((x) => keyOf(x, c));
   const made = new Map(); // key -> { x: Int16Array, secs, buf }
   const asked = new Map(); // key -> what is being made or looked up
-  const bad = new Set(); // lines that cannot be made
+  const bad = new Set(); // what cannot be made
+  const kept = new Set(); // what is known to be on this computer, though maybe not in memory
   const lists = new Map(); // who -> { lines, level }
   let crew = [];
   let idle = 0;
   let broken = '';
   let cost = 0; // seconds to make one line here, lately
 
-  const remember = (key, x) => { made.delete(key); made.set(key, { x, secs: x.length / HZ }); if (made.size > 600) made.delete(made.keys().next().value); };
+  const remember = (key, x) => { made.delete(key); made.set(key, { x, secs: x.length / HZ }); kept.add(key); if (made.size > 600) made.delete(made.keys().next().value); };
   /* Cut the silence before and after, and bring every line to the same loudness. */
   function tidy(x) {
     const step = 240;
@@ -178,17 +182,22 @@ onmessage = async ({ data: d }) => {
     const c = cfg();
     for (const level of [0, 1, 2]) for (const l of lists.values()) {
       if (l.level !== level) continue;
-      for (const line of l.lines) { const key = keyOf(line, c); if (!made.has(key) && !asked.has(key) && !bad.has(key)) return { line, key, c }; }
+      // In the background it is enough that a line is kept. For somebody who waits it has to be in memory.
+      for (const line of l.lines) for (const piece of pieces(line)) { const key = keyOf(piece, c); if (!made.has(key) && !asked.has(key) && !bad.has(key) && !(level === 2 && kept.has(key))) return { piece, key, c }; }
     }
     return null;
   }
-  async function make(w, { line, key, c }) {
+  async function make(w, { piece, key, c }) {
     const P = await load();
     if (db) {
       const old = await req(box('lines').get(key)).catch(() => null);
-      if (old) { learn(line.text, (old.x.length / HZ) * c.speed); return remember(key, old.x); }
+      if (old) {
+        if (Date.now() - old.at > 7 * 864e5) box('lines', 'readwrite').put({ ...old, at: Date.now() }, key); // still in use, so not the next to go
+        learn(piece, (old.x.length / HZ) * c.speed);
+        return remember(key, old.x);
+      }
     }
-    const said = P.speech.sounds(written(line));
+    const said = P.speech.sounds(piece);
     const ids = [...said].map((ch) => P.letters[ch]).filter((n) => n !== undefined).slice(0, 500);
     if (ids.length < 2) { bad.add(key); return; }
     const row = Math.min(ids.length, P.long - 1) * 256;
@@ -197,7 +206,7 @@ onmessage = async ({ data: d }) => {
     const took = (performance.now() - t0) / 1000;
     cost = cost ? cost * 0.8 + took * 0.2 : took;
     const out = tidy(x);
-    learn(line.text, out.length / HZ * c.speed);
+    learn(piece, (out.length / HZ) * c.speed);
     remember(key, out);
     if (db) box('lines', 'readwrite').put({ x: out, at: Date.now() }, key);
   }
@@ -235,17 +244,19 @@ onmessage = async ({ data: d }) => {
     pump();
   }
   /* How much of a list is made: { done, all }. */
-  function progress(lines) { const c = cfg(); const keys = new Set(lines.map((l) => keyOf(l, c))); return { done: [...keys].filter((k) => made.has(k) || bad.has(k) || kept.has(k)).length, all: keys.size }; }
+  function progress(lines) { const c = cfg(); const keys = new Set(lines.flatMap((l) => keysOf(l, c))); return { done: [...keys].filter((k) => made.has(k) || bad.has(k) || kept.has(k)).length, all: keys.size }; }
   const left = (n) => (cost * n) / Math.max(1, crew.length); // seconds, 0 when nothing was made yet
-  const kept = new Set(); // keys known to be on this computer though not in memory
-  async function look(lines) { await opened; if (!db) return; const c = cfg(); const s = box('lines'); await Promise.all([...new Set(lines.map((l) => keyOf(l, c)))].map(async (k) => { if (await req(s.count(k))) kept.add(k); })); }
+  async function look(lines) { await opened; if (!db) return; const c = cfg(); const s = box('lines'); await Promise.all([...new Set(lines.flatMap((l) => keysOf(l, c)))].map(async (k) => { if (await req(s.count(k))) kept.add(k); })); }
 
   /* ---------- how long a line takes ---------- */
   let per = 0.068; // seconds a letter at speed 1, learned as lines are made
-  const sizes = new Map(); // text -> seconds at speed 1
+  const GAP = 0.14; // between two sentences
+  const sizes = new Map(); // words -> seconds at speed 1
+  const bare = (piece) => piece.replace(/[,.!?]$/, '');
   const weight = (text) => 4 + text.replace(/\d/g, 'nnnn').replace(/[^\p{L}]/gu, '').length;
-  function learn(text, secs) { sizes.set(text, secs); per = per * 0.95 + (secs / weight(text)) * 0.05; }
-  const secs = (text) => (sizes.get(text) || per * weight(text)) / cfg().speed;
+  function learn(piece, secs) { sizes.set(bare(piece), secs); per = per * 0.95 + (secs / weight(piece)) * 0.05; }
+  const pause = (piece) => (/,$/.test(piece) ? 0 : GAP);
+  const secs = (text) => { const { speed } = cfg(); return pieces({ text }).reduce((n, x, i, all) => n + (sizes.get(bare(x)) || per * weight(x)) / speed + (i < all.length - 1 ? pause(x) : 0), 0); };
 
   /* ---------- saying them ---------- */
   let ctx = null;
@@ -262,37 +273,47 @@ onmessage = async ({ data: d }) => {
     return way[0];
   }
   const LIFT = 1.05; // the ending of a rally: a touch higher and faster
-  function put(c, into, m, kind) {
-    if (!m.buf) { m.buf = c.createBuffer(1, m.x.length, HZ); const ch = m.buf.getChannelData(0); for (let i = 0; i < m.x.length; i++) ch[i] = m.x[i] / 32768; }
-    const src = c.createBufferSource();
-    const g = c.createGain();
-    src.buffer = m.buf;
-    if (kind === 'end') { src.playbackRate.value = LIFT; g.gain.value = 1.2; }
-    src.connect(g).connect(into);
-    return { src, g };
+  /* Lays a line down from a moment on. Gives its pieces and when it is over, or null when one is not made yet. */
+  function lay(c, into, line, at) {
+    const all = pieces(line).map((x) => ({ x, m: made.get(keyOf(x)) }));
+    if (!all.every((p) => p.m)) return null;
+    const rate = line.kind === 'end' ? LIFT : 1;
+    let t = at;
+    const srcs = all.map(({ x, m }) => {
+      if (!m.buf) { m.buf = c.createBuffer(1, m.x.length, HZ); const ch = m.buf.getChannelData(0); for (let i = 0; i < m.x.length; i++) ch[i] = m.x[i] / 32768; }
+      const src = c.createBufferSource();
+      src.buffer = m.buf;
+      src.playbackRate.value = rate;
+      src.connect(into);
+      src.start(t);
+      t += m.secs / rate + pause(x);
+      return src;
+    });
+    return { srcs, end: t };
   }
+  const level = (c, line, into) => { const g = c.createGain(); g.gain.value = line.kind === 'end' ? 1.2 : 1; g.connect(into); return g; };
   /* Lines at their times as one piece of sound, the way they are heard: for checking. lines: [{ text, kind, at }], all of them made. */
   async function record(lines, long) {
     const c = new OfflineAudioContext(1, Math.ceil(long * HZ), HZ);
     const into = booth(c);
-    for (const l of lines) { const m = made.get(keyOf(l)); if (m) put(c, into, m, l.kind).src.start(l.at); }
+    for (const l of lines) lay(c, level(c, l, into), l, l.at);
     return (await c.startRendering()).getChannelData(0);
   }
-  const ready = (line) => made.has(keyOf(line));
-  const failed = (line) => !!broken || bad.has(keyOf(line));
+  const ready = (line) => keysOf(line).every((k) => made.has(k));
+  const failed = (line) => !!broken || keysOf(line).some((k) => bad.has(k));
   function play(line, done) {
-    const m = made.get(keyOf(line));
-    if (!m) return null;
+    if (!ready(line)) return null;
     if (!ctx) { ctx = new (window.AudioContext || window.webkitAudioContext)(); desk = booth(ctx); }
     if (ctx.state === 'suspended') ctx.resume();
-    const { src, g } = put(ctx, desk, m, line.kind);
+    const g = level(ctx, line, desk);
+    const now = ctx.currentTime;
+    const { srcs, end } = lay(ctx, g, line, now);
     let over = false;
     const finish = () => { if (over) return; over = true; clearTimeout(late); done(); };
-    const late = setTimeout(finish, (m.secs + 1.5) * 1000); // a browser that keeps sound switched off never says that it is done
-    src.onended = finish;
-    src.start();
-    return () => { if (over) return; g.gain.setTargetAtTime(0, ctx.currentTime, 0.015); src.stop(ctx.currentTime + 0.08); };
+    const late = setTimeout(finish, (end - now + 1.5) * 1000); // a browser that keeps sound switched off never says that it is done
+    srcs[srcs.length - 1].onended = finish;
+    return () => { if (over) return; g.gain.setTargetAtTime(0, ctx.currentTime, 0.015); srcs.forEach((x) => x.stop(ctx.currentTime + 0.08)); };
   }
 
-  VB.voice = { MODEL, VOICES, opened, has, get getting() { return getting; }, get broken() { return broken; }, fetch: fetchModel, stop: () => stopGetting && stopGetting(), take, forget, want, look, progress, left, ready, failed, play, record, secs, heard, written, rest };
+  VB.voice = { MODEL, VOICES, opened, has, get getting() { return getting; }, get broken() { return broken; }, fetch: fetchModel, stop: () => stopGetting && stopGetting(), take, forget, want, look, progress, left, ready, failed, play, record, secs, heard, written, pieces, rest };
 })();

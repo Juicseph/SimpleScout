@@ -1741,7 +1741,7 @@ async function voice(b) {
     const { start, stop } = AudioBufferSourceNode.prototype;
     const cut = new WeakMap(); // the end of a rally cuts in on the line before, which then fades within a tenth of a second
     AudioBufferSourceNode.prototype.stop = function (...a) { if (cut.has(this)) cut.get(this).on = false; return stop.apply(this, a); };
-    AudioBufferSourceNode.prototype.start = function (...a) { const now = performance.now(); const secs = this.buffer.duration / this.playbackRate.value; const x = { secs, on: true, till: now + secs * 1000, over: HEARD.some((y) => y.on && now < y.till - 60) }; HEARD.push(x); cut.set(this, x); return start.apply(this, a); };
+    AudioBufferSourceNode.prototype.start = function (at) { const now = performance.now() + Math.max(0, at - this.context.currentTime) * 1000; const secs = this.buffer.duration / this.playbackRate.value; const x = { secs, on: true, till: now + secs * 1000, over: HEARD.some((y) => y.on && now < y.till - 60) }; HEARD.push(x); cut.set(this, x); return start.call(this, at); };
   });
   const dialog = () => p.evaluate(() => { document.querySelectorAll('dialog').forEach((d) => d.remove()); VB.call.dialog(VB.store.data.matches.get('sample-m1')); });
   const box = p.locator('dialog.radio-dialog');
@@ -1763,14 +1763,18 @@ async function voice(b) {
   eq(await box.locator('select option').allTextContents(), ['Michael (man)', 'Onyx (man, deep)', 'Fenrir (man, lively)', 'Heart (woman)', 'Bella (woman)'], 'the app\'s own voices are there, the ones on the internet are not');
   ok(seen.every((x) => x.url === seen[0].url && !x.body), 'only the model was fetched, and nothing was sent', seen);
   await box.getByRole('button', { name: 'Hear it' }).click();
-  await p.waitForFunction(() => HEARD.length === 1);
-  ok(await p.evaluate(() => HEARD[0].secs > 0.5 && HEARD[0].secs < 20 && !SAID.length), 'and it speaks by itself', '');
+  await p.waitForFunction(() => HEARD.length === 2); // two sentences
+  ok(await p.evaluate(() => HEARD.every((x) => x.secs > 0.3 && x.secs < 20 && !x.over) && !SAID.length), 'and it speaks by itself', '');
   await box.getByRole('button', { name: 'Hear #11' }).first().click();
-  await p.waitForFunction(() => HEARD.length === 2);
+  await p.waitForFunction(() => HEARD.length === 3);
   // The whole match ahead of time.
   await box.getByRole('button', { name: 'Make them all now' }).click();
   await p.waitForFunction(() => /^All \d+ lines are ready$/.test(document.querySelector('.radio-dialog .radio-set:last-of-type')?.parentNode.innerText.match(/All \d+ lines are ready/)?.[0] || ''), null, { timeout: 40000 });
   console.log('ok  every line of a match can be made ahead of time');
+  eq(await p.evaluate(() => ['12–10, St. Ridge. K. Kim to serve', '8 all', 'Kim to Hart'].map((text) => VB.voice.pieces({ text, kind: 'serve' }))), [['12–10,', 'St. Ridge.', 'K. Kim to serve.'], ['8 all.'], ['Kim to Hart.']], 'a score, a team and a sentence are made once and used again');
+  // More lines than fit in memory: each is made once, and then it stops.
+  const many = await p.evaluate(async () => { const lines = Array.from({ length: 640 }, (_, i) => ({ text: `Number ${i}`, kind: 'pass' })); VB.voice.want('many', lines, 2); await new Promise((ok) => { const f = () => { if (VB.voice.progress(lines).done === 640) { VB.voice.heard.delete(f); ok(); } }; VB.voice.heard.add(f); }); await new Promise((f) => setTimeout(f, 300)); let more = 0; const n = () => more++; VB.voice.heard.add(n); await new Promise((f) => setTimeout(f, 700)); VB.voice.heard.delete(n); VB.voice.want('many', null); return more; });
+  eq(many, 0, 'a long match is made once, not over and over');
   await box.getByRole('button', { name: 'Done' }).click();
   // On film: said by the voice, on time, one at a time, and the words stay away.
   await p.evaluate(() => { HEARD.length = 0; const m = VB.store.data.matches.get('sample-m1'); const l = VB.points.list(VB.touches.list(m, VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id)), m.teamA).filter((r) => r.R.hits.length > 5); VB.watch([l[1], l[2]], 'Two rallies'); window.WORDS = 0; const w = document.querySelector('.watch .radio-line'); new MutationObserver(() => { if (!w.hidden) window.WORDS++; }).observe(w, { attributes: true, childList: true }); });
