@@ -1681,10 +1681,10 @@ async function radio(b) {
   await p.waitForFunction(() => !document.querySelector('.watch .radio-line').hidden);
   const quieter = await p.waitForFunction(() => document.querySelector('.watch video').volume < 1).then(() => true);
   ok(quieter, 'the film is turned down while the voice speaks');
-  await p.waitForFunction(() => SAID.some((x) => /^(Kill|Ace|Blocked|Hitting error|Error|Point)|misses/.test(x.text)), null, { timeout: 25000 });
+  await p.waitForFunction(() => { const end = [...VB.players].pop().radio.plan.find((x) => x.kind === 'end'); return end && SAID.some((x) => x.text === end.text); }, null, { timeout: 25000 });
   const said = await p.evaluate(() => ({ said: SAID.slice(), plan: [...VB.players].pop().radio.plan.map((x) => x.text) }));
   ok(said.said.every((x) => x.voice === 'Test voice' && !x.over), 'only the voice of this computer is used, one line at a time', said.said);
-  ok(/ to serve$/.test(said.said[0].text), 'it starts with who serves', said.said);
+  ok(/ (to serve|again|back there)( for .+)?$/.test(said.said[0].text), 'it starts with who serves', said.said);
   ok(said.said.every((x) => said.plan.includes(x.text)) && said.said.length >= said.plan.length - 2, 'and says what was planned, in time', said);
   // Stopping the film stops the voice.
   await p.evaluate(() => { const x = [...VB.players].pop(); x.seek(x.clip.start); x.play(); });
@@ -1717,6 +1717,83 @@ async function radio(b) {
   await q.waitForFunction(() => !document.querySelector('.watch .radio-line').hidden);
   eq(await q.evaluate(() => SAID.length), 0, 'and the words show without one');
   await q.close();
+}
+
+/* ---------- the app's own radio voice, with a tiny model that hums in place of the real one ---------- */
+async function voice(b) {
+  const tiny = require('./tiny-voice.cjs');
+  const sha = require('crypto').createHash('sha256').update(tiny).digest('hex');
+  const p = await b.newPage({ viewport: { width: 1300, height: 900 } });
+  p.setDefaultTimeout(15000);
+  p.on('pageerror', (e) => errors.push(`voice: ${e.message}`));
+  await p.addInitScript(require('./voice.cjs'), 'cloud');
+  const seen = [];
+  let answer = 503;
+  await p.route(/^https:/, (r) => { seen.push({ url: r.request().url(), body: r.request().postData() }); return answer === 200 ? r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: tiny }) : r.fulfill({ status: answer, headers: { 'access-control-allow-origin': '*' }, body: 'no' }); });
+  const real = fs.readFileSync(path.join(__dirname, '../js/voice.js'), 'utf8');
+  const small = real.replace(/size: \d+, sha: '[0-9a-f]+'/, `size: ${tiny.length}, sha: '${sha}'`);
+  ok(small !== real, 'the test model takes the place of the real one', '');
+  await p.route('**/js/voice.js', (r) => r.fulfill({ contentType: 'text/javascript', body: small }));
+  await p.goto(URL_ + '#/film');
+  await p.waitForSelector('.match');
+  await p.evaluate(() => { // what is played, and when
+    window.HEARD = [];
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    const cut = new WeakMap(); // the end of a rally cuts in on the line before, which then fades within a tenth of a second
+    AudioBufferSourceNode.prototype.stop = function (...a) { if (cut.has(this)) cut.get(this).on = false; return stop.apply(this, a); };
+    AudioBufferSourceNode.prototype.start = function (...a) { const now = performance.now(); const secs = this.buffer.duration / this.playbackRate.value; const x = { secs, on: true, till: now + secs * 1000, over: HEARD.some((y) => y.on && now < y.till - 60) }; HEARD.push(x); cut.set(this, x); return start.apply(this, a); };
+  });
+  const dialog = () => p.evaluate(() => { document.querySelectorAll('dialog').forEach((d) => d.remove()); VB.call.dialog(VB.store.data.matches.get('sample-m1')); });
+  const box = p.locator('dialog.radio-dialog');
+  await dialog();
+  ok(!seen.length, 'nothing is fetched until a coach asks for it', seen);
+  await box.getByRole('button', { name: /^Get the voice/ }).click();
+  await box.getByRole('alert').waitFor();
+  ok(/did not work/.test(await box.getByRole('alert').innerText()) && await box.getByRole('link').getAttribute('href') === seen[0].url, 'when the download fails there is a way to do it by hand', [await box.getByRole('alert').innerText(), await box.getByRole('link').getAttribute('href'), seen]);
+  const choose = async (body) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), box.getByRole('button', { name: 'choose it here' }).click()]); await c.setFiles({ name: 'model_quantized.onnx', mimeType: 'application/octet-stream', buffer: body }); };
+  await choose(Buffer.from('something else'));
+  await p.waitForFunction(() => /not the right file/.test(document.querySelector('.radio-own [role=alert]').textContent));
+  const broken = Buffer.from(tiny); broken[40] ^= 1;
+  await choose(broken);
+  await p.waitForFunction(() => /arrived damaged/.test(document.querySelector('.radio-own [role=alert]').textContent));
+  ok(!(await p.evaluate(() => VB.voice.has())), 'a wrong or damaged file is not taken', '');
+  answer = 200;
+  await box.getByRole('button', { name: 'Try again' }).click();
+  await box.getByRole('combobox', { name: 'Voice' }).waitFor();
+  eq(await box.locator('select option').allTextContents(), ['Michael (man)', 'Onyx (man, deep)', 'Fenrir (man, lively)', 'Heart (woman)', 'Bella (woman)'], 'the app\'s own voices are there, the ones on the internet are not');
+  ok(seen.every((x) => x.url === seen[0].url && !x.body), 'only the model was fetched, and nothing was sent', seen);
+  await box.getByRole('button', { name: 'Hear it' }).click();
+  await p.waitForFunction(() => HEARD.length === 1);
+  ok(await p.evaluate(() => HEARD[0].secs > 0.5 && HEARD[0].secs < 20 && !SAID.length), 'and it speaks by itself', '');
+  await box.getByRole('button', { name: 'Hear #11' }).first().click();
+  await p.waitForFunction(() => HEARD.length === 2);
+  // The whole match ahead of time.
+  await box.getByRole('button', { name: 'Make them all now' }).click();
+  await p.waitForFunction(() => /^All \d+ lines are ready$/.test(document.querySelector('.radio-dialog .radio-set:last-of-type')?.parentNode.innerText.match(/All \d+ lines are ready/)?.[0] || ''), null, { timeout: 40000 });
+  console.log('ok  every line of a match can be made ahead of time');
+  await box.getByRole('button', { name: 'Done' }).click();
+  // On film: said by the voice, on time, one at a time, and the words stay away.
+  await p.evaluate(() => { HEARD.length = 0; const m = VB.store.data.matches.get('sample-m1'); const l = VB.points.list(VB.touches.list(m, VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id)), m.teamA).filter((r) => r.R.hits.length > 5); VB.watch([l[1], l[2]], 'Two rallies'); window.WORDS = 0; const w = document.querySelector('.watch .radio-line'); new MutationObserver(() => { if (!w.hidden) window.WORDS++; }).observe(w, { attributes: true, childList: true }); });
+  await p.waitForFunction(() => { const v = document.querySelector('.watch video'); return v && !v.paused && v.readyState > 2 && v.volume < 1; });
+  await p.waitForFunction(() => { const x = [...VB.players].pop(); const end = x.radio.plan.find((l) => l.kind === 'end'); return end && x.video.currentTime > end.at + 0.4; }, null, { timeout: 30000 });
+  const did = await p.evaluate(() => ({ n: HEARD.length, over: HEARD.filter((x) => x.over).length, plan: [...VB.players].pop().radio.plan.length, words: WORDS, cloud: SAID.length }));
+  ok(did.n >= did.plan - 3 && did.n > 2 && !did.over && !did.words && !did.cloud, 'a rally is called by the app\'s own voice, one line at a time', did);
+  await p.evaluate(() => [...VB.players].pop().video.pause());
+  // A line that is not made yet shows instead.
+  await p.evaluate(() => { VB.voice.want = () => {}; const c = VB.store.kv.radio; VB.store.setKV('radio', { ...c, name: 'own:am_onyx' }); HEARD.length = 0; const x = [...VB.players].pop(); x.seek(x.clip.start); x.play(); });
+  await p.waitForFunction(() => WORDS > 0);
+  ok(await p.evaluate(() => !HEARD.length), 'a line that is not ready in time shows as words', '');
+  // Kept, apart from the matches, and removed again.
+  await p.reload();
+  await p.waitForSelector('.match');
+  await p.evaluate(() => VB.voice.opened);
+  ok(await p.evaluate(() => VB.voice.has() && VB.call.cfg().name === 'own:am_onyx'), 'the voice is still there the next time', '');
+  eq(await p.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).sort()), ['side-out-voice', 'side-out-volleyball'], 'and is kept apart from the matches, so no backup carries it');
+  await dialog();
+  await box.getByRole('button', { name: /^Remove the app/ }).click();
+  await box.getByRole('button', { name: /^Get the voice/ }).waitFor();
+  eq(await p.evaluate(() => [VB.voice.has(), VB.call.cfg().name]), [false, ''], 'it can be taken off the computer');
+  await p.close();
 }
 
 /*
@@ -1906,7 +1983,7 @@ async function helper(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, league, helper };
+  const parts = { matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, voice, league, helper };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

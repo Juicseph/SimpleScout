@@ -355,8 +355,10 @@ The microphone button under the film has a computer voice call the rally: who se
 
 - **It reads the tags. It does not watch the film.** A touch that was tagged wrong is called wrong too, and with only attacks tagged, only the attacks are called.
 - Fast rallies are called in fewer words. In slow motion there is room for more.
-- **Voice and names** has the voice, how fast it talks, and a box beside each player for how the name sounds. Write it the way it should be said; only the voice uses it.
-- Only voices stored on your computer are used, so names are not sent anywhere. Some browsers have none. Then the words still work.
+- **The app has its own voice**, made by an open voice model called Kokoro. Open **Voice and names** and press **Get the voice**. It is 92 MB, comes once from huggingface.co, and then works without the internet. If the download is blocked, the app gives you the link and a place to choose the file. There are five voices to pick from.
+- **The voice makes its lines on your computer.** A line can take longer to make than to say, so the app makes them ahead while a film is open, and keeps them. A line that is not ready in time shows as words. **Make them all now** prepares a whole match.
+- **Names:** there is a box beside each player for how the name sounds. Write it the way it should be said, with the strong part in capitals, like leh-GO. Only the voice uses it.
+- No line and no name leaves your computer. Without the app's own voice, only voices stored on your computer are used. Some browsers have none. Then the words still work.
 - The film's own sound is turned down while the voice speaks. Saved videos and reels do not have the voice in them.
 
 ## Fly from film into 3D
@@ -489,7 +491,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/e2e.cjs` drives the app in Chromium with Playwright. `test/fixture.cjs` writes the invented sample match out as `.dvw` and `.xml` so the importer can be tested without real match files. `tools/make-sample.cjs` rebuilds the sample matches and film.
 
-`test/voice.cjs` stands in for the computer's voices, so what the radio call says can be checked without sound.
+`test/voice.cjs` stands in for the computer's voices, so what the radio call says can be checked without sound. `test/tiny-voice.cjs` is a tiny model that hums in place of the app's own voice; the download, the check and everything around it are real.
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. It also checks the block shadow from both cameras, and reads the sample film's scoreboard and compares every point with the sample's own rallies. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `shade`, `scan`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
@@ -506,5 +508,7 @@ node --test volleyball/test/*.test.mjs
 `tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. With `--teams` it also packs a list of teams with their logos, and with `--logos` the logos of any schools on the conference list. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
 
 The movement in the 3D view was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The body model is from MakeHuman (CC0). The 3D engine is three.js (MIT). Videos are written with mp4-muxer (MIT).
+
+The radio voice is Kokoro-82M by hexgrad (Apache 2.0), run by ONNX Runtime Web (MIT). How words sound comes from misaki (Apache 2.0) and CMUdict. `js/voice/README.md` has the details, and `tools/voice/make-voice.py` builds those files.
 
 Fonts are Fira Sans Extra Condensed and Inter, both under the SIL Open Font License in `fonts/`.

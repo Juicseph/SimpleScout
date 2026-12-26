@@ -318,6 +318,7 @@
     }
     const goLike = h('button', { type: 'button', class: 'btn dark', onclick: () => { const r = rows[i]; close(); VB.views.findLike(r); } }, 'Find more like this');
     const two = VB.beside(player);
+    player.coming = () => rows.slice(i + 1, i + 4).filter((r) => r.a.videoId).map(clipOf); // for the radio call, which makes its lines ahead
     const beside = () => { player.angle.show('first'); root.classList.toggle('wide', two.toggle()); };
 
     function show() {

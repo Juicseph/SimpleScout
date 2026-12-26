@@ -1453,8 +1453,12 @@ table.stoplist { min-width: 760px; } .stoplist th, .stoplist td { text-align: le
 .radio-line { position: absolute; z-index: 6; left: 50%; width: max-content; bottom: 14px; transform: translateX(-50%); max-width: calc(100% - 28px); padding: 7px 14px 8px; border-radius: 7px; background: rgba(12, 11, 11, .84); color: #fff; font: 600 17px/1.25 var(--body, inherit); text-align: center; pointer-events: none; }
 .radio-dialog { width: min(780px, calc(100vw - 32px)); }
 .radio-set { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: center; margin: 10px 0; font-weight: 600; }
-.radio-set > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; } .radio-set select { max-width: 100%; }
+.radio-set > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; } .radio-set select { max-width: 100%; } .radio-set > div > div { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .radio-none { padding: 10px 13px; border-radius: 7px; background: var(--paper); font-weight: 600; }
+.radio-own { margin: 14px 0; padding: 14px 16px; border-radius: 7px; background: var(--paper); } .radio-own h3 { margin: 0 0 4px; } .radio-own p { margin: 0 0 12px; } .radio-own .radio-none { margin: 12px 0 0; padding: 0; background: none; }
+.radio-get { display: flex; align-items: center; gap: 12px; } .radio-get progress { flex: 1; min-width: 0; accent-color: var(--accent); } .radio-part { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.linkish { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; } .linkish.small { margin-top: 16px; font-size: 13px; }
+.radio-dialog .making { opacity: .55; animation: radio-wait 1s infinite alternate; } @keyframes radio-wait { to { opacity: 1; } } @media (prefers-reduced-motion: reduce) { .radio-dialog .making { animation: none; } }
 .radio-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; } .radio-teams h3 { margin: 12px 0 6px; }
 .radio-names { display: grid; grid-template-columns: 44px minmax(0, 1fr) 36px; gap: 5px 8px; align-items: center; }
 .radio-names input { width: 100%; min-width: 0; }

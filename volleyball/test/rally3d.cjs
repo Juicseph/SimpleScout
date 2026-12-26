@@ -535,9 +535,11 @@ async function radio() {
   await f.evaluate((id) => { const b = document.querySelector(id); b.value = b.min; b.oninput(); document.querySelector('#play').click(); }, '#seek');
   await f.waitForFunction(() => !document.querySelector('#say').hidden, null, { timeout: 40000 });
   await shot(p, '3d-radio');
-  await p.waitForFunction(() => SAID.some((x) => /^(Kill|Ace|Blocked|Hitting error|Error|Point)|misses/.test(x.text)), null, { timeout: 60000 });
+  const lines = await p.evaluate(() => VB.call.onFilm(VB.store.data.matches.get('sample-m1'), VB.store.data.matches.get('sample-m1').videos[0].id)[1].lines);
+  const ways = (l) => [l.text, l.short, l.bare].filter(Boolean);
+  await p.waitForFunction((ends) => SAID.some((x) => ends.includes(x.text)), lines.filter((l) => l.kind === 'end').flatMap(ways), { timeout: 60000 });
   const said = await p.evaluate(() => SAID.slice());
-  const who = await p.evaluate(() => VB.call.onFilm(VB.store.data.matches.get('sample-m1'), VB.store.data.matches.get('sample-m1').videos[0].id)[1].lines.flatMap((l) => [l.text, l.short]));
+  const who = lines.flatMap(ways);
   assert.ok(said.length > 2 && said.every((x) => who.includes(x.text) && !x.over), JSON.stringify(said));
   ok(`the 3D view is called too: ${said.length} lines, ending with "${said[said.length - 1].text}"`);
   await f.locator('#oradio').selectOption('setup');
