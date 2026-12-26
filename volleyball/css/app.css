@@ -75,9 +75,13 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 .subbar a { flex: none; padding: 7px 11px 8px; font-weight: 600; font-size: 13.5px; color: #cfc8c1; text-decoration: none; border-radius: 0; }
 .subbar a:first-child { margin-left: -11px; }
 .subbar a:hover { color: #fff; }
-.subbar a.on { color: #fff; box-shadow: inset 0 -3px var(--lit, #ff6a33); }
+.subbar a.idle, .topbar nav a.idle { color: #9c948d; font-weight: 500; }
+.subbar a.idle:hover, .topbar nav a.idle:hover { color: #cfc8c1; }
+.subbar a.on, .subbar a.on:hover { color: #fff; box-shadow: inset 0 -3px var(--lit, #ff6a33); }
 .subbar a:focus-visible, .topbar nav a:focus-visible { outline-offset: -3px; outline-color: var(--lit, #ff6a33); }
-.topbar .btn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.topbar .btn { max-width: 260px; }
+.topbar .btn svg { flex: none; }
+.topbar .cut-name { overflow: hidden; text-overflow: ellipsis; }
 .warnbar { background: #ffe3a8; color: #3a2a00; padding: 8px 24px; font-weight: 500; }
 
 /* Pages */
@@ -91,6 +95,7 @@ kbd { font: 600 10.5px/1 var(--body); padding: 2px 4px; border: 1px solid curren
 .tabs { display: flex; gap: 22px; margin: 0 0 18px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .tabs a { flex: none; padding: 8px 0 9px; font-weight: 600; color: var(--soft); text-decoration: none; }
 .tabs a:hover { color: var(--ink); }
+.tabs a.idle { color: #7a736c; font-weight: 500; }
 .tabs a.on { color: var(--ink); box-shadow: inset 0 -3px var(--accent); }
 table.season.solo { max-width: 460px; }
 .sec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
@@ -208,6 +213,7 @@ table.season.solo { max-width: 460px; }
 .split-main .kpis { grid-template-columns: repeat(4, 1fr); }
 .kpis.n5 { grid-template-columns: repeat(5, 1fr); }
 .kpis.n4 { grid-template-columns: repeat(4, 1fr); }
+.kpis.n3 { grid-template-columns: repeat(3, 1fr); }
 .split-main .kpi:nth-child(5) { border-left: 0; }
 .split-main .kpi:nth-child(n+5) { border-top: 1px solid var(--line); }
 .kpi { padding: 13px 8px 12px 14px; display: flex; flex-direction: column; }
@@ -791,7 +797,7 @@ rect.bt-shut { fill: #8b857b; } i.bt-shut { background: #8b857b; }
 @media (max-width: 960px) { .reel { grid-template-columns: minmax(0, 1fr); } }
 
 /* The menu gets a line of its own once it no longer fits beside the team's name. */
-@media (min-width: 701px) and (max-width: 1360px) {
+@media (min-width: 701px) and (max-width: 1000px) {
   .topbar { height: auto; flex-wrap: wrap; padding-top: 7px; }
   .topbar nav { order: 5; width: 100%; height: 40px; margin-left: -10px; }
 }
@@ -1665,4 +1671,9 @@ body.helper { min-height: 100vh; margin: 0; background: var(--paper); } body.hel
 .helper-next { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; } .helper-next small { font-weight: 600; color: var(--accent); } .helper-next h1 { font: 800 25px/1.1 var(--head); margin: 5px 0 4px; } .helper-next h1 span { font-weight: 400; color: var(--soft); }
 .helper-next .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; } .helper-line { min-height: 20px; font-weight: 600; color: var(--good); } .helper-line.bad { color: var(--bad); } .helper-how { font-size: 12.5px; color: var(--soft); }
 .helper-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-right: 7px; }
+.more-on { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+/* A page with two parts, one under the other */
+.part { scroll-margin-top: 12px; }
+:not(.tabs, .picks) + .part { margin-top: 44px !important; padding-top: 26px; border-top: 1px solid var(--line); }
+.part > h2 { font-size: 26px; }
 .under-kpis { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 20px; }

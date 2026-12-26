@@ -1,4 +1,4 @@
-/* How fast a set has to be to beat the block: a section of the Setter page's Speed tab. The numbers come from core/beat.js. */
+/* How fast a set has to be to beat the block: a section of the Setter page's Speed and accuracy tab. The numbers come from core/beat.js. */
 (function () {
   const VB = window.VB;
   const { h, s, ui } = VB;

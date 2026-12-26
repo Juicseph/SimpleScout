@@ -1,4 +1,4 @@
-/* Block shadow on the Block and dig page: how much floor the block took away and where the diggers stood. From swings marked on film. */
+/* Block shadow on the Block tab of Block and dig: how much floor the block took away and where the diggers stood. From swings marked on film. */
 (function () {
   const VB = window.VB;
   const { h, s, ui, court } = VB;

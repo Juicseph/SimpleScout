@@ -1,4 +1,4 @@
-/* Where block touches go: a section of the Block and dig page, and the screen for marking on film where one came down. */
+/* Where block touches go: a section of the Block tab of Block and dig, and the screen for marking on film where one came down. */
 (function () {
   const VB = window.VB;
   const { h, s, ui, court, store } = VB;

@@ -1,4 +1,4 @@
-/* Substitutions: the swaps a coach keeps making, when to expect them, and how the score moved. Half of the On court page. */
+/* Substitutions: the swaps a coach keeps making, when to expect them, and how the score moved. Half of the Lineups page. */
 (function () {
   const VB = window.VB;
   const { h, s, ui } = VB;

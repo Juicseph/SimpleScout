@@ -5,7 +5,7 @@
   const S = VB.stats;
   const N = VB.next;
 
-  VB.views.tendencyTabs = (on) => h('nav', { class: 'tabs', 'aria-label': 'Tendency reports' }, [['cuts', '#/tendencies', 'By situation'], ['next', '#/tendencies/next', 'What comes next']].map(([id, href, label]) => h('a', { href, class: on === id ? 'on' : '', 'aria-current': on === id ? 'page' : null }, label)));
+  VB.views.tendencyTabs = (on) => ui.tabs('Tendency reports', [['cuts', '#/tendencies', 'By situation'], ['next', '#/tendencies/next', 'What comes next']], on);
 
   // team: every attack of the team. who: one hitter, or ''. bar(rows, label): the shot mix, as on the other tab.
   VB.views.whatNext = function whatNext(team, { who, title, play, minN, bar }) {

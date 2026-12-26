@@ -22,7 +22,7 @@
     const verdict = T.ok
       ? h('p', { class: 'fc-test' }, h('b', {}, 'This holds up. '), `Each ${T.by} was called using only the ${T.by === 'match' ? 'matches' : 'sets'} before it. The hitters named scored on ${S.pct(T.namedK / T.named)} of ${T.named} swings, everyone else on ${S.pct(T.restK / T.rest)} of ${T.rest}. So the order here is by what to expect next time. A block will adjust if the ball always goes to the same hitter.`)
       : h('p', { class: 'fc-test' }, h('b', {}, 'What happened, not a plan yet. '), T.few
-        ? `${T.by === 'match' ? 'These matches are' : 'One match is'} too little to say who will score next time in one rotation. ${T.by === 'match' ? 'Add more film' : 'With a few more matches'} and the page tests whether it can.`
+        ? `${T.by === 'match' ? 'These matches are' : 'One match is'} too little to say who will score next time in one rotation. ${T.by === 'match' ? 'Add more film' : 'Add a few more matches'} and the page tests whether it can.`
         : `Tested on ${T.named + T.rest} swings, each ${T.by} called using only the ones before it: the hitters named scored on ${S.pct(T.namedK / T.named)}, everyone else on ${S.pct(T.restK / T.rest)}. ${T.ahead > 0 ? 'That gap could be luck.' : 'That is no better.'} It is tried again whenever you add film.`);
 
     const cell = (rot, p) => {

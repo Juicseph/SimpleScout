@@ -237,7 +237,7 @@
       if ((all[ri].ok || []).includes(id) || out.some((f) => f.ri === ri && f.hi === hi)) continue;
       out.push({ id, key: `${ri}/${id}`, rule: 'court', ri, hi, fixes: [], who: rallies > 2 ? null : { hi, team, nums: nums.filter((m) => m !== num).sort((a, b) => a - b) },
         ask: rallies > 2 ? `Did #${num} come on here?` : `Who really played this ${WORD[x.skill]}?`,
-        why: rallies > 2 ? `#${num} is not in the line-up, but has ${n} touches over the next ${rallies} rallies. The file probably missed a substitution. Nothing in the reports needs that except On court.` : `#${num} is not on the court in this rally, going by the line-up in the file.` });
+        why: rallies > 2 ? `#${num} is not in the line-up, but has ${n} touches over the next ${rallies} rallies. The file probably missed a substitution. Nothing in the reports needs that except Lineups.` : `#${num} is not on the court in this rally, going by the line-up in the file.` });
     }
   }
 

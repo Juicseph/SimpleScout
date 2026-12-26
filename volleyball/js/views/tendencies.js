@@ -1,16 +1,26 @@
-/* Tendencies: the same attacks cut by rotation, pass, set type, score and shot. */
+/* Tendencies: the same attacks cut by rotation, pass, set type, score and shot. And the strongest tells, of hitters and of the setter. */
 (function () {
   const VB = window.VB;
   const { h, ui, store } = VB;
   const S = VB.stats;
   let who = '';
+  let ofTeam = null;
+  let tellsOf = 'hitters';
+
+  // A link from a hitter's page or the Setter page asks for their tells: a number, or 'setter'.
+  VB.views.askTells = function askTells(x) {
+    ofTeam = (VB.app.team() || {}).id;
+    who = x === 'setter' ? '' : x;
+    tellsOf = x === 'setter' ? 'setter' : 'hitters';
+  };
 
   VB.views.tendencies = function tendencies(root, [tab]) {
     const cfg = store.settings();
     const team = VB.app.team();
     const all = VB.app.rows();
     const nums = [...S.groupBy(all, (r) => r.num)].sort((a, b) => b[1].length - a[1].length).map(([n]) => n);
-    if (!nums.includes(who)) who = '';
+    if (!nums.includes(who) || ofTeam !== team.id) who = ''; // the same number on another team is somebody else
+    ofTeam = team && team.id;
     root.append(VB.app.scopeHead('Tendencies', nums.length ? ui.select([{ value: '', label: 'Every attacker' }, ...nums.map((n) => ({ value: n, label: VB.app.who(n) }))], who, (v) => { who = v; VB.app.render(); }, { 'aria-label': 'Attacker' }) : null), VB.views.tendencyTabs(tab === 'next' ? 'next' : 'cuts'));
     if (!all.length) return root.append(VB.app.noData());
 
@@ -28,14 +38,22 @@
       }));
     }
     if (tab === 'next') return void root.append(VB.views.whatNext(all, { who, title, play, minN: cfg.minN, bar }));
-    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6) : S.teamTells(all, VB.app.who, { setter: false, least: cfg.minN });
 
     root.append(h('p', { class: 'lede' }, `${title}, ${rows.length} attacks. Click any number, bar or row to watch those clips.`), VB.views.kpis(rows, title, cfg.minN, who ? all.filter((r) => r.num !== who) : VB.app.against(), true), VB.views.toneKey(who ? 'the rest of the team' : 'the teams they faced in this film'));
-    if (tells.length) {
-      root.append(h('section', {}, h('h2', {}, 'Strongest tells'),
-        VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${t.who}: ${t.cond}, ${t.outcome}`), true),
-        h('p', { class: 'muted small' }, 'The most lopsided splits in your tags, against the rest of the same film. A lead to check on video, not proof.', who ? null : [' What the setter gives away is on the ', h('a', { href: '#/setter' }, 'Setter page'), '.'])));
-    }
+    // Hitters, or one of them, or the setter. Only here and on the scouting report.
+    const sets = all.filter((r) => r.type !== 'Dump');
+    const { main } = S.setters(sets, cfg.minN);
+    const setting = !who && tellsOf === 'setter';
+    const [only, picker] = setting ? VB.views.setterPick(main) : [];
+    const first = new Set();
+    const tells = who ? S.attackerTells(all, who, title).filter((t) => t.z >= 1).slice(0, 6)
+      : setting ? S.setterTells(only ? sets.filter((r) => r.setNo === only) : sets, VB.app.who).filter((t) => t.z >= 1.3 && !first.has(t.condId) && first.add(t.condId)).slice(0, 6)
+        : S.teamTells(all, VB.app.who, { setter: false, least: cfg.minN });
+    root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Strongest tells'), picker,
+      who ? null : ui.segmented([{ value: 'hitters', label: 'Hitters' }, { value: 'setter', label: 'Setter' }], tellsOf, (v) => { tellsOf = v; VB.app.render(); }, 'Whose tells')),
+    tells.length ? [VB.views.tellList(tells, cfg.minN, (t) => VB.watch(t.rows, `${setting && only ? VB.app.who(only) : t.who}: ${t.cond}, ${t.outcome}`), true),
+      h('p', { class: 'muted small' }, `The most lopsided splits in your tags, against the rest of the same film.${setting ? ' Who got the ball, and where.' : ''} A lead to check on video, not proof.`)]
+      : h('p', { class: 'blank-line' }, 'Nothing lopsided in this film.')));
 
     const total = rows.length || 1;
     const toned = (text, rs, f) => { const t = rs.length < cfg.minN ? '' : f(rs, rows); return h('td', { class: t ? 'tone ' + t : '' }, h('span', {}, text)); };

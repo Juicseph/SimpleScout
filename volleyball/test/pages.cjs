@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
+ *   node volleyball/test/pages.cjs reels     one part: matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, voice, league, helper or tabs
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -75,7 +75,7 @@ async function slow(b) {
 async function reports(b) {
   const p = await open(b, '#/story');
   eq(await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const list = VB.points.list(VB.app.touches().all, m.teamA); return list.length === VB.store.ralliesOf(m.id).rallies.length; }), true, 'every rally is in the match story');
-  for (const [hash, sel, what] of [['#/story', 'main svg', 'what decided it'], ['#/oncourt', 'main table tbody tr', 'on and off the court'], ['#/setter/forecast', 'main .forecast', 'the setter forecast'], ['#/setter/accuracy', 'main .acc-spread, main [class*="acc-"]', 'setter accuracy'], ['#/attackers/11', '.approach, main table', 'a hitter against the block']]) {
+  for (const [hash, sel, what] of [['#/story', 'main svg', 'what decided it'], ['#/oncourt', 'main table tbody tr', 'on and off the court'], ['#/setter', 'main .forecast .lanes, main .forecast p', 'the setter forecast'], ['#/setter/speed/spot', 'main .acc-spread, main [class*="acc-"]', 'setter accuracy'], ['#/attackers/11', '.approach, main table', 'a hitter against the block']]) {
     await p.evaluate((h) => { location.hash = h; }, hash);
     await p.waitForSelector(sel);
     ok(await p.locator(sel).count() > 0, `${what} is drawn`);
@@ -85,7 +85,7 @@ async function reports(b) {
   await p.waitForSelector('main [class*="risk-"]');
   console.log('ok  serve risk is drawn');
   const stray = [];
-  for (const hash of ['film', 'rallies', 'reels', 'settracker', 'attackers', 'attackers/11', 'tendencies', 'setter', 'setter/forecast', 'setter/accuracy', 'tempo', 'serve', 'defense', 'rotations', 'oncourt', 'story', 'season', 'matchup', 'receive', 'playbook', 'report']) {
+  for (const hash of ['film', 'rallies', 'reels', 'settracker', 'attackers', 'attackers/11', 'tendencies', 'setter', 'setter/best', 'setter/spot', 'setter/speed/time', 'setter/speed/spot', 'serve', 'defense', 'defense/dig', 'rotations', 'oncourt', 'story', 'beaten', 'season', 'matchup', 'receive', 'playbook', 'report', 'averages', 'wins', 'teamslike', 'playerslike']) {
     await p.evaluate((h) => { location.hash = '#/' + h; }, hash);
     await p.waitForTimeout(250);
     const got = await p.evaluate(() => (document.querySelector('main').innerText.match(/.{0,30}\b(null|undefined|NaN|Infinity)\b.{0,30}/) || [])[0]);
@@ -347,7 +347,7 @@ async function teams(b) {
   await p.locator('.team-pick', { has: p.locator('img') }).click();
   eq([await p.locator('.page-head p').textContent(), await p.locator('.blank-state h2').textContent()], ['North Valley, 3rd · No film yet', 'No film of Granite Hill yet'], 'a team without film opens, and says so');
   eq([await p.locator('.page-head .watermark img').count(), await p.locator('.blank-state .watermark img').count(), await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--app').trim())], [1, 1, '#0a6b3c'], 'its logo is behind the heading, and its color runs the buttons');
-  for (const x of ['tendencies', 'setter', 'setter/best', 'setter/forecast', 'setter/accuracy', 'tempo', 'rotations', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'season', 'report']) {
+  for (const x of ['tendencies', 'setter', 'setter/best', 'setter/spot', 'setter/speed', 'rotations', 'serve', 'defense', 'defense/dig', 'rallies', 'oncourt', 'story', 'beaten', 'stops', 'season', 'report']) {
     await p.evaluate((to) => { location.hash = '#/' + to; }, x);
     await p.waitForFunction((to) => document.querySelector('main').classList.contains(to), x.split('/')[0]);
     assert.equal(await p.locator('.blank-state h2').textContent(), 'No film of Granite Hill yet', x);
@@ -540,7 +540,7 @@ async function serve() {
 
 /* How fast a set beats the block: the line, its two sides and the bars all hold the same clips. */
 async function beat(b) {
-  const p = await open(b, '#/tempo');
+  const p = await open(b, '#/setter/speed');
   const want = await p.evaluate(() => {
     const m = VB.store.data.matches.get('sample-m1');
     const t = VB.touches.setTimes(VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id));
@@ -1027,7 +1027,7 @@ async function best(b) {
   eq(await p.locator('.cliplist li').count(), n, 'a click plays those swings');
   await p.keyboard.press('Escape');
   await p.locator('.best-ask .segmented').first().getByRole('button', { name: '4', exact: true }).click();
-  await p.locator('.best-ask .segmented').last().getByRole('button', { name: '3', exact: true }).click();
+  await p.locator('.best-ask').first().locator('.segmented').last().getByRole('button', { name: '3', exact: true }).click();
   eq(await p.evaluate(() => { const rs = VB.app.rows().filter((r) => r.type !== 'Dump' && r.rot === 4 && r.pass === 3); return [...document.querySelectorAll('.best-list tbody tr')].reduce((t, tr) => t + +tr.children[2].textContent, 0) - rs.length; }), 0, 'one spot up close adds up');
   eq(await p.evaluate(() => [...document.querySelectorAll('.best-list tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent)).filter((t) => Math.abs((+t[4] - +t[5]) / +t[2] - +t[6].replace('−', '-')) > 0.001)), [], 'kills less errors make the efficiency in every line');
   // All the film of the other team, then eight made-up matches in which one hitter really is better.
@@ -1268,7 +1268,7 @@ async function pad3d(b) {
 
 // The middle's route, serve speed and substitutions: the page's numbers are the rallies its clips play.
 async function routes(b) {
-  const p = await open(b, '#/setter/middle');
+  const p = await open(b, '#/setter/best');
   await p.waitForSelector('.routes tbody tr');
   const n = await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); const got = VB.middle.routes(VB.store.ralliesOf(m.id), VB.store.attacksOf(m.id)); return VB.app.rows().filter((r) => got.has(r.id) && got.get(r.id) !== VB.middle.NONE && r.type !== 'Dump').length; });
   const cells = await p.locator('.routes tbody tr').evaluateAll((trs) => trs.map((tr) => [tr.querySelector('th').innerText.split('\n')[0].trim(), +tr.querySelector('td').innerText]));
@@ -1278,10 +1278,10 @@ async function routes(b) {
   await p.waitForSelector('dialog.watch');
   eq(await p.locator('.cliplist li').count(), n, 'its clips are those sets');
   await p.keyboard.press('Escape');
-  await p.locator('main .segmented button', { hasText: /^3$/ }).click();
+  await p.locator('main [data-part=middle] .segmented button', { hasText: /^3$/ }).click();
   ok(await p.evaluate((k) => +document.querySelector('.routes tbody td').innerText < k, n), 'the pass filter leaves fewer');
   await p.evaluate(() => { VB.app.setScope({ matchIds: ['sample-m2'], teamId: VB.store.data.matches.get('sample-m2').teamB }); VB.app.render(); });
-  ok(/No middle routes in this film/.test(await p.locator('main').innerText()), 'a match without routes says so');
+  ok(/No routes in this film/.test(await p.locator('main').innerText()), 'a match without routes says so');
 
   await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.app.setScope({ teamId: m.teamA, matchIds: [m.id] }); location.hash = '#/serve'; });
   await button(p, 'Serve speed').click();
@@ -1627,7 +1627,7 @@ async function board(b) {
   await p.locator('.team-pick.mine').click();
   eq(await on(), NAMES[3], 'my team is always first in the row, one click away');
   // A link to another team is only a visit.
-  await menu('League', 'Teams like them');
+  await menu('League', 'Similar teams and players');
   await p.locator('.alikes, .alike, main table').first().waitFor();
   await p.evaluate((id) => { VB.app.visit({ teamId: id, matchIds: null }); VB.app.go('#/beaten'); }, backup.teams.find((t) => t.name === NAMES[9]).id);
   await p.waitForSelector('.visiting');
@@ -1881,7 +1881,7 @@ async function league(b) {
   ok(gone >= 15 && await seen((l) => l.length && l.every((x) => !x.won)) && await seen((l) => l.length) === gone, 'and the points lost in it play', gone);
   await p.keyboard.press('Escape');
 
-  await go('#/playerslike/3');
+  await p.evaluate(() => { location.hash = '#/playerslike/3'; }); // the address goes back to the plain one
   await p.waitForSelector('.alikes');
   ok(/^#?3/.test((await p.locator('.main-head h2').textContent()).trim()) && await p.locator('.alikes li').count() >= 3, 'players like the one asked for');
   await p.getByRole('button', { name: 'Serving' }).or(p.getByRole('radio', { name: 'Serving' })).first().click();
@@ -1893,6 +1893,149 @@ async function league(b) {
   ok(/at least 6 teams/.test(await p.locator('.blank-state').innerText()), 'with too few teams it says what it needs');
   await go('#/averages');
   ok(await p.locator('.league-avg tbody tr').count() === 6, 'the sample has averages too');
+  await p.close();
+}
+
+/*
+ * The menu: seven groups, old addresses that still work, one home for the tells, and gray entries exactly where a page has nothing
+ * on it.
+ */
+async function tabs(b) {
+  const { make } = require('./library.cjs');
+  const p = await open(b, '#/film');
+  const go = async (to) => { await p.evaluate((h) => { location.hash = h; }, to); await p.waitForFunction(() => !document.querySelector('.reading')); await p.waitForTimeout(120); };
+  const MENU = {
+    Film: ['Matches', 'Find rallies', 'Reels'], Offense: ['Attackers', 'Tendencies', 'Setter'], 'Serve and defense': ['Serve and pass', 'Block and dig'],
+    Team: ['Season', 'Rotations', 'Lineups', 'Why they win and lose', 'Timeouts'], Plan: ['Scouting report', 'Matchup', 'Passing formations', 'Playbook', 'Wristbands'],
+    League: ['Averages', 'What wins sets', 'Similar teams and players'], Practice: ['Practice replay', 'Set tracker'],
+  };
+  const top = p.locator('.topbar nav a');
+  eq(await top.allTextContents(), Object.keys(MENU), 'seven groups on the top line');
+  const seen = {};
+  const wrong = [];
+  for (const group of Object.keys(MENU)) {
+    await top.filter({ hasText: new RegExp(`^${group}$`) }).click();
+    await p.waitForFunction((x) => document.querySelector('.topbar nav .on').textContent === x, group);
+    seen[group] = await p.locator('.subbar a').allTextContents();
+    for (const page of seen[group]) {
+      await p.locator('.subbar a', { hasText: page }).click();
+      await p.waitForFunction((x) => document.querySelector('.subbar .on').textContent === x, page);
+      const [title, h1] = await p.evaluate(() => [document.title, document.querySelector('main h1').textContent]);
+      if (title !== `${page} – Side Out` || !h1.endsWith(page)) wrong.push([page, title, h1]);
+    }
+  }
+  eq(seen, MENU, 'with their pages');
+  eq(wrong, [], 'and every page is headed by the name it has in the menu');
+
+  const HREF = { 'Who gets it': '#/setter', 'Best option': '#/setter/best', 'Setting spot': '#/setter/spot', 'Speed and accuracy': '#/setter/speed' };
+  await go('#/setter');
+  eq(await p.locator('main .tabs a').evaluateAll((l) => Object.fromEntries(l.map((a) => [a.textContent, a.getAttribute('href')]))), HREF, 'four tabs on the Setter page');
+  // Addresses a coach may have saved. Each opens the page the old one went into, at that part of it.
+  const at = () => p.evaluate(() => { const part = [...document.querySelectorAll('main [data-part]')].find((x) => Math.abs(x.getBoundingClientRect().top) < 40); return [location.hash, document.querySelector('.subbar .on').textContent, (document.querySelector('main .tabs .on') || {}).textContent, (document.querySelector('main .picks .on') || {}).textContent || (part && part.dataset.part) || '']; });
+  for (const [from, want] of [['#/tempo', ['#/setter/speed', 'Setter', 'Speed and accuracy', 'Speed']], ['#/setter/accuracy', ['#/setter/speed', 'Setter', 'Speed and accuracy', 'Accuracy']], ['#/setter/forecast', ['#/setter', 'Setter', 'Who gets it', 'forecast']],
+    ['#/setter/middle', ['#/setter/best', 'Setter', 'Best option', 'middle']], ['#/story', ['#/story', 'Why they win and lose', 'One match', '']], ['#/beaten', ['#/beaten', 'Why they win and lose', 'Lost sets', '']], ['#/teamslike', ['#/teamslike', 'Similar teams and players', 'Teams', '']],
+    ['#/playerslike/11', ['#/playerslike', 'Similar teams and players', 'Players', '']], ['#/stops/challenges', ['#/stops/challenges', 'Timeouts', 'Challenges', '']]]) {
+    await go('#/film');
+    await go(from);
+    assert.deepEqual(await at(), want, from);
+  }
+  ok(true, 'old addresses open the page they went into, at the right part');
+  await p.goBack();
+  ok(await p.evaluate(() => location.hash === '#/film'), 'and Back does not get stuck on one');
+
+  // The tells: on Tendencies and the scouting report, and linked to from the others.
+  const home = [];
+  for (const x of await p.evaluate(() => VB.pages.filter((id) => !['room', 'statcheck', 'practice'].includes(id)).concat('attackers/11', 'setter/best', 'defense/dig'))) {
+    await go('#/' + x);
+    if (await p.evaluate(() => [...document.querySelectorAll('main h2, main h3')].some((e) => e.textContent === 'Strongest tells'))) home.push(x);
+  }
+  eq(home.sort(), ['report', 'tendencies'], 'Strongest tells is on Tendencies and the scouting report only');
+  await go('#/attackers/11');
+  await p.getByRole('link', { name: 'Strongest tells' }).click();
+  await p.waitForSelector('main.tendencies .tells');
+  const tell = () => p.locator('main .tells .tell').evaluateAll((l) => l.map((e) => e.querySelector('.tell-n').textContent));
+  eq([await p.getByLabel('Attacker').inputValue(), await tell()], ['11', await p.evaluate(() => VB.stats.attackerTells(VB.app.rows(), '11', '').filter((t) => t.z >= 1).slice(0, 6).map((t) => `${t.k} of ${t.n}`))], 'a hitter’s page leads to that hitter’s tells');
+  // Changing the filter after a link stays where it is, and the link does not come back.
+  await p.evaluate(() => scrollTo(0, 260));
+  await p.getByLabel('Attacker').selectOption('2');
+  eq(await p.evaluate(() => [location.hash, Math.round(scrollY), document.querySelector('main select[aria-label=Attacker]').value]), ['#/tendencies', 260, '2'], 'another hitter can be picked there, and the page stays put');
+  await go('#/setter');
+  await p.getByRole('link', { name: 'the setter’s strongest tells' }).click();
+  await p.waitForSelector('main.tendencies .tells');
+  const theirs = await p.evaluate(() => { const had = new Set(); return VB.stats.setterTells(VB.app.rows().filter((r) => r.type !== 'Dump'), VB.app.who).filter((t) => t.z >= 1.3 && !had.has(t.condId) && had.add(t.condId)).slice(0, 6).map((t) => `${t.k} of ${t.n}`); });
+  ok(theirs.length > 1, 'the sample’s setter has tells', theirs);
+  eq([await p.locator('.segmented[aria-label="Whose tells"] .on').textContent(), await tell()], ['Setter', theirs], 'and the Setter page to the setter’s');
+  await p.locator('main .tells .tell').first().click();
+  await p.waitForSelector('dialog.watch');
+  eq(await p.locator('.cliplist li').count(), +theirs[0].split(' ')[0], 'with its clips');
+  await p.keyboard.press('Escape');
+
+  // Block and dig: nothing is on both tabs, and nothing went missing.
+  const parts = async (to) => { await go(to); return p.locator('main h2').allTextContents(); };
+  const [block, dig] = [await parts('#/defense'), await parts('#/defense/dig')];
+  eq([block, dig], [['Blockers', 'Where block touches go', 'Block timing', 'Block shadow'], ['Where they dig', 'Where untouched kills land', 'Diggers', 'What gets through']], 'block and dig share the old page between them');
+
+  /* Gray exactly where there is nothing: on the sample, on hand-tagged and quickly tagged film, on a library of many matches, and with no match at all. */
+  const FILL = ['film', 'reels', 'playbook', 'cards', 'receive', 'practice', 'settracker', 'stops/challenges']; // filled in on the page itself
+  const check = async (what) => {
+    const off = [];
+    const gray = [];
+    for (const [id, to] of await p.evaluate(() => VB.pages.filter((x) => !['room', 'statcheck'].includes(x)).map((x) => [x, x]).concat([['setter/spot', 'setter/spot'], ['defense', 'defense/dig'], ['timeouts', 'stops']]))) {
+      if (FILL.includes(to)) continue;
+      await go('#/' + to);
+      const [why, bare] = await p.evaluate((x) => { const m = document.querySelector('main'); const line = m.querySelector('.blank-line'); return [VB.ready.why(x), !!m.querySelector('.blank-state') || (!!line && !m.querySelector('table, svg.court, .kpis, .wp'))]; }, id);
+      if (!!why !== bare && !(id === 'stops' && to === 'stops')) off.push([to, why, bare]);
+      if (why) gray.push(id);
+    }
+    eq(off, [], `${what}: a page is gray when, and only when, it has nothing on it`);
+    return gray;
+  };
+  eq(await check('the sample'), ['wins', 'teamslike', 'playerslike'], 'two matches are too few for three of them');
+  await go('#/averages');
+  const idle = p.locator('.subbar a.idle');
+  eq(await idle.evaluateAll((l) => l.map((a) => [a.textContent, a.getAttribute('aria-description')])), [['What wins sets', 'Needs 10 finished sets with every touch. There are 5.'], ['Similar teams and players', 'Needs 6 teams with 40 swings each. There are 2.']], 'with the reason');
+  await idle.first().hover();
+  await p.waitForSelector('.tip', { state: 'visible' });
+  eq(await p.locator('.tip').textContent(), 'Needs 10 finished sets with every touch. There are 5.', 'shown under the pointer');
+  await idle.first().focus();
+  await p.keyboard.press('Enter');
+  ok(/at least 10 finished sets/.test(await p.locator('.blank-state').innerText()), 'it still opens, and the page says what to do');
+  // Swings tagged by hand only.
+  await p.evaluate(async () => {
+    const S = VB.store; const m = S.data.matches.get('sample-m1');
+    await S.put('matches', { ...m, id: 'byhand', title: 'By hand', challenges: [], stops: [] });
+    for (const a of S.attacksOf('sample-m1')) { const { rally, ...x } = a; await S.put('attacks', { ...x, id: 'h' + a.id, matchId: 'byhand' }); }
+    VB.app.setScope({ teamId: m.teamA, matchIds: ['byhand'] }); VB.app.render();
+  });
+  const hand = await check('swings without rallies');
+  ok(['serve', 'defense', 'rotations', 'oncourt', 'story', 'beaten', 'rallies', 'stops', 'setter/spot'].every((x) => hand.includes(x)) && !['attackers', 'tendencies', 'setter', 'season', 'report'].some((x) => hand.includes(x)), 'attack pages are lit, pages about rallies are not', hand);
+  // Who served and who won, tagged with two keys a rally, with the line-ups.
+  await p.evaluate(async () => {
+    const S = VB.store; const m = S.data.matches.get('sample-m1'); const pack = JSON.parse(JSON.stringify(S.ralliesOf('sample-m1'))); const { videoId, fileIx } = S.attacksOf('sample-m1')[0];
+    await S.put('matches', { ...m, id: 'twokeys', title: 'Two keys', challenges: [], stops: [] });
+    pack.rallies.forEach((R) => { const l = R.hits[R.hits.length - 1]; const s = R.hits[0]; Object.assign(R, { quick: true, till: l.t, videoId, fileIx, hits: [{ ...s, num: null, at: null, to: null, mid: null, grade: '' }] }); });
+    await S.saveRallies('twokeys', { ...pack, matchId: 'twokeys' });
+    VB.app.setScope({ teamId: m.teamA, matchIds: ['twokeys'] }); VB.app.render();
+  });
+  const two = await check('film tagged with two keys a rally');
+  ok(!['season', 'rotations', 'oncourt', 'story', 'rallies'].some((x) => two.includes(x)) && ['attackers', 'tendencies', 'setter', 'serve', 'defense', 'report'].every((x) => two.includes(x)), 'pages about points are lit, pages about touches are not', two);
+  // A whole season, then the same coach with a new team and no match.
+  const lib = make({ teams: ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir', 'Hazel', 'Juniper'], matches: 24, seed: 4, bestOf: 5 });
+  await p.addScriptTag({ content: `window.LIB = ${JSON.stringify(lib.backup)}` });
+  await p.evaluate(async () => { await VB.store.restore(window.LIB); VB.app.setScope({ wsId: 'lib', teamId: 'lib-t0', matchIds: null }); VB.app.render(); });
+  eq((await check('a season of matches')).filter((x) => !['stops', 'timeouts', 'setter/spot'].includes(x)), [], 'with many matches the league pages light up');
+  await p.evaluate(async () => { await VB.store.put('workspaces', { id: 'new', name: 'Juniors' }); VB.app.setScope({ wsId: 'new', teamId: null, matchIds: null }); location.hash = '#/film'; });
+  await p.waitForFunction(() => /Juniors/.test(document.querySelector('.topbar .btn').textContent));
+  eq(await p.locator('.topbar nav a.idle').evaluateAll((l) => l.map((a) => [a.textContent, a.getAttribute('aria-description')])), ['Offense', 'Serve and defense', 'Team', 'Plan', 'League'].map((x) => [x, 'Add a match first']), 'a team without a match has Film and Practice, and the rest is gray');
+  for (const x of await p.evaluate(() => VB.pages.filter((id) => id !== 'room' && id !== 'statcheck'))) await go('#/' + x);
+  ok(true, 'and every page still opens');
+  await p.setViewportSize({ width: 390, height: 800 });
+  await p.evaluate(() => { VB.app.setScope({ wsId: 'lib', teamId: 'lib-t0', matchIds: null }); VB.app.render(); });
+  for (const x of ['setter', 'setter/best', 'setter/speed', 'defense', 'defense/dig', 'beaten', 'playerslike', 'practice']) {
+    await go('#/' + x);
+    assert.deepEqual(await p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('nav .on')].every((e) => { const r = e.getBoundingClientRect(); return r.left > -20 && r.right < innerWidth + 20; })]), [true, true], x);
+  }
+  ok(true, 'the merged pages fit a phone, with the open tab in view');
   await p.close();
 }
 
@@ -1987,7 +2130,7 @@ async function helper(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, voice, league, helper };
+  const parts = { matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, voice, league, helper, tabs };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

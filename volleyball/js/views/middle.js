@@ -1,4 +1,4 @@
-/* The middle's route: whom it frees and where the setter goes with it. A tab of the Setter page. The numbers come from core/middle.js. */
+/* The middle's route: whom it frees and where the setter goes with it. The second half of the Setter page's Best option tab. The numbers come from core/middle.js. */
 (function () {
   const VB = window.VB;
   const { h, s, ui, store } = VB;
@@ -9,6 +9,7 @@
 
   // rows: a team's attacks, dumps left out.
   VB.views.middleRoute = function middleRoute(all, { subject, play, minN }) {
+    const box = (...kids) => h('section', { class: 'part', 'data-part': 'middle' }, h('h2', {}, 'The middle’s route'), kids);
     const by = new Map();
     const ms = [...new Set(all.map((r) => r.m))];
     let dark = 0; // matches with no routes in them
@@ -16,7 +17,7 @@
     const walls = new Map(VB.views.withBlock(all).map((r) => [r.id, r.wall]));
     const every = all.filter((r) => by.has(r.id)).map((r) => ({ ...r, route: by.get(r.id), wall: walls.get(r.id) || null }));
     if (!every.some((r) => r.route !== M.NONE)) {
-      return h('div', { class: 'blank-state' }, h('h2', {}, 'No middle routes in this film'), h('p', {}, 'A .dvw file has them if whoever coded it wrote down the setter’s call. In a match you tag yourself, choose the middle’s route on each set under Every touch.'));
+      return box(h('p', { class: 'muted' }, 'No routes in this film. A .dvw file has them if whoever coded it wrote down the setter’s call. In a match you tag yourself, choose the middle’s route on each set under Every touch.'));
     }
     const rows = every.filter((r) => !ask.pass || VB.options.group(r.pass) === ask.pass);
     const T = M.table(rows);
@@ -28,7 +29,7 @@
 
     const lede = h('p', { class: 'lede' }, `Where ${subject}’s sets go when the middle runs each route, and what the other hitters see. The route is in the film for ${every.filter((r) => r.route !== M.NONE).length} of ${every.length} sets.${dark ? ` ${ui.count(dark, 'match', 'matches')} without routes ${dark > 1 ? 'are' : 'is'} left out.` : ''} Click anything to watch it.`);
     const passes = h('div', { class: 'best-ask' }, pick('pass', PASS.map(([value, label]) => ({ value, label })), 'Pass'));
-    if (!run.length) return h('div', {}, lede, passes, h('p', { class: 'blank-line' }, 'No routes on that pass in this film.'));
+    if (!run.length) return box(lede, passes, h('p', { class: 'blank-line' }, 'No routes on that pass in this film.'));
 
     /* One route up close: the net from above, with the middle's spot marked over it. */
     const list = T.filter((t) => t.id !== M.NONE);
@@ -68,14 +69,14 @@
     const first = !any.ok ? null : ui.clickable(h('div', { class: 'tell' }, h('b', {}, does ? 'When a middle runs, the others are open more.' : 'Any route against none:'), h('span', {}, does ? ' With any route they were open ' : ' with a route the others were open '), h('span', { class: 'tell-n' }, `${any.on.k} of ${any.on.n}`),
       h('small', {}, `${S.pct(any.on.k / any.on.n)}, with no route ${S.pct(any.off.k / any.off.n)}. Compared ball for ball on the same passes.`, does && any.z < 2.6 ? h('em', { class: 'flag' }, 'could be luck') : does ? null : h('em', { class: 'flag' }, 'too close to call'))),
     `With any route the others were open ${any.on.k} of ${any.on.n}, with none ${any.off.k} of ${any.off.n}. Watch.`, () => any.on.rows.length && play(any.on.rows, 'others open, middle running'));
-    return h('div', {}, lede, passes,
-      h('section', {}, h('h2', {}, 'Route by route'), VB.views.laneKey(),
+    return box(lede, passes,
+      h('section', {}, h('h3', {}, 'Route by route'), VB.views.laneKey(),
         VB.views.sheet('Route', ['Sets', 'Where the ball goes', 'Middle gets it', 'Others open', 'Others’ kill %'], [...(list.length > 1 ? [{ id: 'any', label: 'Any route', ...usual }] : []), ...T].map(line), play, minN, 'fates routes'), VB.views.toneKey('the other routes'),
         h('p', { class: 'muted small' }, `Middle: the middle who ran the route got the ball, slides included. The other colors are where the other hitters were set. Open: the hitter who got the ball instead of the middle had one blocker, none, or two with a gap, as counted in the file. No route: the file names none for that set. Faded rows have fewer than ${minN} sets.`)),
       h('div', { class: 'maps lanes-row' },
-        h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'One route up close'), ui.select(list.map((t) => ({ value: t.id, label: `${t.label} (${t.n})` })), ask.route, (v) => { ask.route = v; VB.app.render(); }, { 'aria-label': 'Route' })), strip,
+        h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'One route up close'), ui.select(list.map((t) => ({ value: t.id, label: `${t.label} (${t.n})` })), ask.route, (v) => { ask.route = v; VB.app.render(); }, { 'aria-label': 'Route' })), strip,
           h('p', { class: 'muted small' }, 'The net from above, their side. The mark shows about where that route ends.')),
-        h('section', {}, h('h2', {}, 'What stands out'), shown.length || first ? [h('div', { class: 'tells one' }, first, shown.map((t) => ui.clickable(h('div', { class: 'tell' }, h('b', {}, t.cond), h('span', {}, ` ${t.outcome} `), h('span', { class: 'tell-n' }, `${t.k} of ${t.n}`),
+        h('section', {}, h('h3', {}, 'What stands out'), shown.length || first ? [h('div', { class: 'tells one' }, first, shown.map((t) => ui.clickable(h('div', { class: 'tell' }, h('b', {}, t.cond), h('span', {}, ` ${t.outcome} `), h('span', { class: 'tell-n' }, `${t.k} of ${t.n}`),
           h('small', {}, `${S.pct(t.share)}, on other routes ${S.pct(t.base)}`, Math.abs(t.z) < 2.6 ? h('em', { class: 'flag' }, 'could be luck') : null)), `${t.cond}: ${t.outcome}, ${t.k} of ${t.n}. Watch.`, () => t.rows.length && play(t.rows, `${word(t.route)}, ${t.outcome}`)))),
           shown.length ? h('p', { class: 'muted small' }, `So many routes are compared here that one or two like these turn up by luck. ${ms.length < 3 ? 'See if they hold in the next match.' : ''}`) : null]
           : h('p', { class: 'muted' }, 'No route clearly changes where the ball goes or how many blockers the others see. More film would tell smaller differences apart.'))));

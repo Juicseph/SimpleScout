@@ -1,4 +1,4 @@
-/* On court: how the team does with a player on the floor and without them, alone or together. */
+/* Lineups: how the team does with a player on the floor and without them, alone or together. */
 (function () {
   const VB = window.VB;
   const { h, ui, store } = VB;
@@ -12,9 +12,9 @@
   VB.views.oncourt = function oncourt(root) {
     const team = VB.app.team();
     const cfg = store.settings();
-    root.append(VB.app.scopeHead('On court'));
+    root.append(VB.app.scopeHead('Lineups'));
     const got = VB.app.touches();
-    const points = VB.points.list(got.all, team.id).filter((r) => r.six.length === 6);
+    const points = team ? VB.points.list(got.all, team.id).filter((r) => r.six.length === 6) : [];
     if (!points.length) return root.append(VB.app.noTouches('line-ups'));
     root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'with', label: 'With and without' }, { value: 'subs', label: 'Substitutions' }], tab, (v) => { tab = v; VB.app.render(); }, 'With and without a player, or substitutions')));
     if (tab === 'subs') return VB.views.subs(root, { points, team, play: (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN: cfg.minN });

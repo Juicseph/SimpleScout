@@ -167,6 +167,17 @@
     }, o.label)));
   }
 
+  // A link to a page with nothing on it yet: gray, with what it is waiting for. It still opens, and the page says what to do about it.
+  function idle(a, why) {
+    if (!why) return a;
+    a.classList.add('idle');
+    a.setAttribute('aria-description', why);
+    return tip(a, () => why);
+  }
+
+  // The tabs of a page. list: [id, address, label, why it is empty].
+  const tabs = (name, list, on) => h('nav', { class: 'tabs', 'aria-label': name }, list.map(([id, href, label, why]) => idle(h('a', { href, class: id === on ? 'on' : '', 'aria-current': id === on ? 'page' : null }, label), why)));
+
   function download(name, text, type = 'application/json') {
     const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
     a.click();
@@ -195,5 +206,5 @@
 
   VB.h = h;
   VB.s = s;
-  VB.ui = { keepToast, swap, icon, tip, showTip, hideTip, clickable, modal, confirm, toast, menu, select, segmented, download, pickFile, clock, count };
+  VB.ui = { keepToast, swap, icon, tip, showTip, hideTip, clickable, modal, confirm, toast, menu, select, segmented, idle, tabs, download, pickFile, clock, count };
 })();

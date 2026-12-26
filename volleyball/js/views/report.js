@@ -8,7 +8,7 @@
     const cfg = store.settings();
     const team = VB.app.team();
     const all = VB.app.rows();
-    root.append(VB.app.scopeHead('Report', all.length ? h('button', { type: 'button', class: 'btn primary', onclick: () => window.print() }, 'Print or save PDF') : null));
+    root.append(VB.app.scopeHead('Scouting report', all.length ? h('button', { type: 'button', class: 'btn primary', onclick: () => window.print() }, 'Print or save PDF') : null));
     if (!all.length) return root.append(VB.app.noData());
     const matches = VB.app.scopeMatches();
     const runs = court.hasRuns(all);

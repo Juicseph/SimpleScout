@@ -1,4 +1,4 @@
-/* Block timing on the Block and dig page: who goes early or late against the hitter's contact. From marks a coach made on film. */
+/* Block timing on the Block tab of Block and dig: who goes early or late against the hitter's contact. From marks a coach made on film. */
 (function () {
   const VB = window.VB;
   const { h, ui, court, store } = VB;

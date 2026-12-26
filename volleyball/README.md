@@ -136,7 +136,7 @@ One slim line per match, like a scoreboard: the winner in bold, the score, every
 Set your team once: **Choose my team** on the matches page, or **Change my team** in the top right menu. Every report then opens on it, and it is always the first one in the row of teams.
 
 - Pick another team in the row and the reports stay on that one until you pick again or open the app anew.
-- A link to another team, such as one under Teams like them, is only a visit. The menu at the top goes back to the team you had, and a line under the heading says so. **Stay with** keeps the other one.
+- A link to another team, such as one under Similar teams and players, is only a visit. The menu at the top goes back to the team you had, and a line under the heading says so. **Stay with** keeps the other one.
 
 ## Many teams: conferences
 
@@ -187,37 +187,51 @@ Do not use it to grade footwork, block timing or defensive position. It cannot k
 
 A match you imported before this was added needs one more import of the same `.dvw`. Your traced runs are kept.
 
+## Where everything is
+
+| Tab | Pages |
+|---|---|
+| **Film** | Matches, Find rallies, Reels |
+| **Offense** | Attackers, Tendencies, Setter |
+| **Serve and defense** | Serve and pass, Block and dig |
+| **Team** | Season, Rotations, Lineups, Why they win and lose, Timeouts |
+| **Plan** | Scouting report, Matchup, Passing formations, Playbook, Wristbands |
+| **League** | Averages, What wins sets, Similar teams and players |
+| **Practice** | Practice replay, Set tracker |
+
+A page is gray in the menu when the film you picked has nothing for it. Point at it to see why, such as “Needs 10 finished sets with every touch. There are 5.” You can still open it, and it lights up by itself once the film is there. Links and bookmarks from before the pages were joined still work.
+
 ## Reports from every touch
 
 These reports use the serves, passes, sets, blocks and digs from a `.dvw` file or from your own tagging, not just the attacks. Click any number to watch those rallies.
 
-- **Set speed:** the **Speed** tab of the **Setter** page. Seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. **How fast beats the block** gives the set time, for each spot on the net, under which the block was open most often, comparing only sets off the same pass. It says so when luck could explain the line. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
+- **Speed and accuracy:** a tab of the **Setter** page with a switch between the two. **Speed** is the seconds from the setter's hands to the hitter, by set, hitter and setter, and whether quicker sets killed more. **How fast beats the block** gives the set time, for each spot on the net, under which the block was open most often, comparing only sets off the same pass. It says so when luck could explain the line. It needs the `.dvw` and `.xml` together, because a `.dvw` alone has only whole seconds.
 - **Serve and pass:** where each server aims and what it earns, and who passes well from which spot.
 - **Serve speed:** under **Serve and pass**. How fast each server’s ball gets there, whether their faster half earned more than their slower half, and how each passer does as the time gets shorter. It is worked out from the times and spots in the files, not radar, and it is the average over the ball’s whole way, so it reads lower than a radar gun. It needs times to a fraction of a second, so a `.dvw` with its `.xml`.
-- **Middle’s route:** a tab of the **Setter** page. For each route the middle runs: where the sets go, how many of the other hitters saw one blocker, none or a gap, and how often they scored. Routes are compared with each other, and pass by pass. It takes a `.dvw` with the setter’s call in it, or a match where you tag the route on each set under **Every touch**.
+- **Middle’s route:** the second half of the **Best option** tab. For each route the middle runs: where the sets go, how many of the other hitters saw one blocker, none or a gap, and how often they scored. Routes are compared with each other, and pass by pass. It takes a `.dvw` with the setter’s call in it, or a match where you tag the route on each set under **Every touch**.
 - **Setting spot:** a tab of the **Setter** page. A map of where the setter had to play the ball. Click an area to see where the ball goes from it, who gets it there and who gets it elsewhere, and how often the hitters were open. It also compares spots off passes with the same grade, because a 2 at the net and a 2 behind the 10-foot line are not the same ball. It takes a `.dvw`, or sets tagged with a spot.
 - **What comes next:** a tab of the **Tendencies** page. What hitters do on the swing after a kill, a dig, a block or an error, and whether the next set goes back to them. Each number stands next to what that hitter usually does, or how often they are set in that rotation. One match is thin for this, and the page marks what could be luck.
 - **When they pass the serve themselves:** on each hitter's page under **Attackers**. A heatmap of their first-ball swings after they passed, next to their swings after a teammate passed, with line, cross and tips compared. **Whoever passed** in the filters does the same for the whole page.
-- **Test a defense in 3D:** on a hitter's page and on **Block and dig**. Every swing that was on target is drawn on the court against a perimeter, rotational or middle-up defense, or one you make by dragging your players. It shows how far each ball came down from your nearest defender, and any swing plays with your players standing there. It does not say who would have dug it: in one full match we checked, distance told digs from kills only a little on hard hits, and not at all on tips.
+- **Test a defense in 3D:** on a hitter's page and on the **Block** tab. Every swing that was on target is drawn on the court against a perimeter, rotational or middle-up defense, or one you make by dragging your players. It shows how far each ball came down from your nearest defender, and any swing plays with your players standing there. It does not say who would have dug it: in one full match we checked, distance told digs from kills only a little on hard hits, and not at all on tips.
 - **Film and 3D side by side:** in the clip viewer and the film room. The film runs on the left and the same rally in 3D on the right, in step, at any speed and while paused. The two are tied by the touch times in the `.dvw` file, so if the scout's times run early or late, the 3D does too. The small − and + under it shift the 3D for that match.
 - **Reels:** press **Add to reel** in any clip viewer, then put the clips in order, trim them, slow them down, change the captions, and show any `.dvw` clip in 3D instead of film. **Save video** writes one MP4 on your computer, with no sound. Film plays through once while it is copied, so a five-minute reel takes a bit over five minutes, and the tab has to stay in front. 3D clips say on screen that they are a reconstruction. Drawings are left out.
 - **Player goals:** under **Season**. Pick a player, what to improve and a target, like hitting .250. Every match is marked as reached or not, with what the last one lacked, such as 2 more kills or 2 fewer errors. Goals are in your backups.
 - **Season:** side-out, points on serve, hitting, passing and serving, match by match, for the team and for each player. The gray bar behind each match is the range luck alone explains for that many swings or rallies, and only matches outside it are marked. We checked that on a sample and a real match: when nothing changes, about 1 match in 100 is still marked. It starts with the third match.
 - **Rotations:** side-out and points on serve in each of the six, net points, how rallies end, who swings at the first ball, who serves, and every run of three or more points given up. Click anything to watch those rallies from serve to last touch.
-- **Block and dig:** who touches the ball at the net, who digs, and where kills land against you.
+- **Block and dig:** two tabs. **Block** has who touches the ball at the net, where those balls go, block timing and the block’s shadow. **Dig** has where they dig, who digs, and where kills land against you.
 - **Best option:** the **Best option** tab of the **Setter** page. Which hitter has scored most in each rotation on each pass, next to who the setter went to most when that is someone else, and every hitter and set in one spot up close. A few swings in one rotation are mostly luck, so the app tests itself each time: it names the best hitter for each match using only the matches before it, or each set of a single match from the sets before, and compares how often those hitters scored with everyone else. Until they come out ahead by more than luck explains, the page says it shows what happened and is not a plan. On made-up teams with real differences it took about eight matches to pass four times in five; on teams with none it passed about 1 time in 20.
-- **Setter forecast:** the **Forecast** tab of the **Setter** page. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
+- **Who gets it:** the first tab of the **Setter** page. Each hitter’s share of the sets, by lane, pass and rotation, and next to it the **forecast**. Pick a rotation, a pass, and first ball or transition, and see how likely each lane is. The app tests it every time on matches it has not seen, or on the other sets when there is only one match. If it does no better than the setter's usual split, it says so and shows no forecast. The score was tried too and did not help, so it is not used.
 - **Matchup:** pick two teams from your film. It ranks your six starting rotations by how often your best blockers end up in front of the hitter you want to stop, says who to serve in each rotation, and lists the plays they run most off the first ball. **Face it in 3D** plays one from a defender's eyes.
-- **What decided it:** a match's chance of being won, rally by rally, the rallies that moved it most, and what changed from set to set. The chance is worked out from the score and how often each side won on serve and receive in that match, so it describes the match and does not predict the next one.
-- **On court:** how the team does with a player on the floor and without them, and with pairs. It compares only rotations where they were both on and off, because no two rotations are equally strong.
-- **Substitutions:** under **On court**. Who goes in for whom, where in the rotation each coach makes the swap and how often they did when they could, and the points won and lost while they were in. It is read from the line-ups, so libero swaps are not in it. The points say how those rallies went, not that the swap caused it.
+- **Why they win and lose:** two tabs. **Lost sets** is described under [the league](#the-league-averages-and-who-plays-alike), because it reads every match. **One match** shows what decided it: the chance of winning, rally by rally, the rallies that moved it most, and what changed from set to set. The chance is worked out from the score and how often each side won on serve and receive in that match, so it describes the match and does not predict the next one.
+- **Lineups:** how the team does with a player on the floor and without them, and with pairs. It compares only rotations where they were both on and off, because no two rotations are equally strong.
+- **Substitutions:** under **Lineups**. Who goes in for whom, where in the rotation each coach makes the swap and how often they did when they could, and the points won and lost while they were in. It is read from the line-ups, so libero swaps are not in it. The points say how those rallies went, not that the swap caused it.
 - **Hitters against the block:** no blocker, one, a double with a gap, or a closed double, on each hitter's page and for everyone. It takes a `.dvw`, where the scout wrote down the block.
 - **Serve risk:** under **Serve and pass**. How many misses each server can afford for what their serve earns.
 - **Server habits:** under **Serve and pass**. Whether where a server stands gives away where the ball goes, how the first serve of a turn does against the rest of it, how long each server waits and whether hurrying costs them, and whether they go back at a passer who just struggled. Each server is compared with themselves, and a tell that luck could explain says so.
 - **Passer habits:** under **Serve and pass**. A small court for each passer with where their ball made the setter go, how they pass right after a bad one, and whether servers go back at them. Where a server stood and where the ball was set from need a `.dvw`.
-- **Where block touches go:** under **Block and dig**. The balls that came off the block and stayed alive, or did not, from the block to where they were dug. Stats files do not say where a ball nobody touched came down, only where the swing was headed, so those are left off the map until you mark them on film, one click each.
-- **Timeouts and challenges:** under **Team**. See below.
-- **Setter accuracy:** the **Accuracy** tab of the **Setter** page. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
+- **Where block touches go:** on the **Block** tab. The balls that came off the block and stayed alive, or did not, from the block to where they were dug. Stats files do not say where a ball nobody touched came down, only where the swing was headed, so those are left off the map until you mark them on film, one click each.
+- **Timeouts:** under **Team**, with a tab for challenges. See below.
+- **Setter accuracy:** under **Speed and accuracy**. How tightly each setter places each ball, and how steady its tempo is, against that setter's own usual ball.
 
 ### What the colors mean
 
@@ -230,9 +244,9 @@ These pages read every match in the list, whichever team is on view, and are wor
 - **Averages:** the average at each position for hitting, kill %, errors, pass average (0 to 3), good passes, aces, missed serves, pass allowed, digs and blocks, for all teams or one conference. The same average shows under the numbers on **Attackers** and **Serve and pass**. It needs three matches and 100 swings, passes or serves.
 - **Adjusted for opponent:** on the same page. Each player's hitting, passing, serving, digging or setting next to the average for their position, and what it would be against average opponents. An opponent is judged only by its matches against other teams, and with few of those it is pulled toward average. When opponents with other film make up less than half of a player's swings, there is no adjusted number. Click who they faced to see each opponent.
 - **What wins sets:** for each number, how often the side that was better at it won the set, by conference, and how the team on view did when it was better and when it was not. Below it, how high a number has to be: sets in groups from low to high, with the team's own average marked. These go with winning, which is not the same as causing it. Side-out and points on serve are left out because they are the score itself.
-- **How they got beat:** under **Team**. The sets a team lost next to the sets it won: what the winners did differently (where they attacked, which shots, who they served), what they did better, and what went wrong on the team's own side. Every line plays its clips. Each lost set is listed with what was furthest from usual and a button for the points lost. A team that won no set is held against the average of all teams.
-- **Teams like them:** which teams play most like the one on view, by who they set, how they swing, how they serve and what comes of it. Compare any two trait by trait, or go straight to how the other one got beat.
-- **Players like this one:** the same for a player, among players at their position with enough film. It also opens from a hitter's page.
+- **Lost sets:** a tab of **Why they win and lose**, under **Team**. The sets a team lost next to the sets it won: what the winners did differently (where they attacked, which shots, who they served), what they did better, and what went wrong on the team's own side. Every line plays its clips. Each lost set is listed with what was furthest from usual and a button for the points lost. A team that won no set is held against the average of all teams.
+- **Similar teams:** the **Teams** tab of **Similar teams and players**. Which teams play most like the one on view, by who they set, how they swing, how they serve and what comes of it. Compare any two trait by trait, or go straight to the sets the other one lost.
+- **Similar players:** the **Players** tab. The same for a player, among players at their position with enough film. It also opens from a hitter's page.
 
 How alike two teams or players are runs from 0, any two of them, to 100, the same. Only what their film really shows counts, so a few swings are never enough to look alike. The page tests itself on your matches: it matches each one's odd sets against everyone's even sets and says how often their own come out ahead.
 
@@ -283,13 +297,13 @@ For broadcast film with a score graphic that stays in one place. It turns the fi
 
 ## Block timing
 
-On **Block and dig**, press **Mark blocks on film**. Go frame by frame and press `1`, `2` or `3` as each front-row player leaves the floor, left to right, and `4` at the hitter’s contact. `Enter` goes to the next attack.
+On the **Block** tab of **Block and dig**, press **Mark blocks on film**. Go frame by frame and press `1`, `2` or `3` as each front-row player leaves the floor, left to right, and `4` at the hitter’s contact. `Enter` goes to the next attack.
 
 A blocker is at the top of the jump about 0.3 seconds after leaving the floor, so 0.2 to 0.4 seconds before contact counts as on time. More is early, less is late. The page shows each blocker’s usual timing, who tends to go early or late, and how attacks ended each way. Contact marked for approach timing is used here too.
 
 ## Block shadow
 
-The floor a block takes away, shaded on the real film. On **Block and dig**, press **Mark swings on film** under **Block shadow**, or choose **Mark this swing's block shadow** from the layers button in the clip viewer or film room. It needs [court lines](#court-lines-serve-and-set-speed-and-arc-on-film) on that film.
+The floor a block takes away, shaded on the real film. On the **Block** tab, press **Mark swings on film** under **Block shadow**, or choose **Mark this swing's block shadow** from the layers button in the clip viewer or film room. It needs [court lines](#court-lines-serve-and-set-speed-and-arc-on-film) on that film.
 
 Stop at contact and click the ball, each hand of the block, and the diggers' feet. From the side, the app also asks for the floor under each blocker. `Backspace` takes back a click and `Enter` goes on. The floor behind the block is shaded, and each digger is marked as in the shadow, on its edge or in the open court. **Block shadow** in the layers menu turns the shading on and off, and the page adds up what you marked by where the attack came from.
 
@@ -297,7 +311,7 @@ It is worked out from clicks on one camera, for a ball hit hard and straight at 
 
 ## Practice replay
 
-**Practice replay** under **Film**. Point a camera or a laptop at the net and the screen plays everything late, so players hit, turn around and watch themselves. Nobody has to press anything. Pick 10, 15 or 20 seconds or type your own, and press **Start the camera**.
+**Practice replay** under **Practice**. Point a camera or a laptop at the net and the screen plays everything late, so players hit, turn around and watch themselves. Nobody has to press anything. Pick 10, 15 or 20 seconds or type your own, and press **Start the camera**.
 
 | Key | Does |
 |---|---|
@@ -319,9 +333,9 @@ Saved reps are on the same page. Play one, press **Compare** to put two side by 
 - Reps stay in this browser and are **not in backups**. Save the ones you want to keep as videos.
 - It needs Chrome or Edge. Opened from a file, the browser may ask for the camera every time.
 
-## Plan serve receive
+## Plan passing formations
 
-**Serve receive** under **Plan**. Drag your six to where they stand in each rotation. It warns about overlaps as you drag, and shows where the other team's real serves came down: at a passer, a move away, in a seam, or with nobody close. **Fit to these serves** moves the passers closer to them and stays legal. **Run them in 3D** plays the serves at your formation. It shows how far passers have to go, not how well they would pass.
+**Passing formations** under **Plan**. Drag your six to where they stand in each rotation. It warns about overlaps as you drag, and shows where the other team's real serves came down: at a passer, a move away, in a seam, or with nobody close. **Fit to these serves** moves the passers closer to them and stays legal. **Run them in 3D** plays the serves at your formation. It shows how far passers have to go, not how well they would pass.
 
 ## Draw up plays
 
@@ -391,13 +405,13 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 - **Late** means either team has 20 or more (10 in a deciding set to 15).
 - **Pass average** counts a perfect pass as 3, a good one as 2, a poor one as 1, and an overpass or an ace as 0.
 - **Small sample** marks anything under 10 attempts. Change the limit in Settings.
-- **Strongest tells** compares how often something happens in one situation with how often it happens the rest of the time, and lists the biggest gaps. With many situations compared, some gaps are luck. Watch the clips before you build a game plan on one.
+- **Strongest tells**, on **Tendencies** and the scouting report, compares how often something happens in one situation with how often it happens the rest of the time, and lists the biggest gaps. With many situations compared, some gaps are luck. Watch the clips before you build a game plan on one.
 
 - **The wait before the serve** (Server habits) runs from the last touch of a rally to the next serve, so the whistle and getting the ball back are in it. Quicker and slower mean against that server's own usual, and the first serve of a turn is held against their other first serves, because it takes longer. Timeouts are left out. Film with the waiting cut out cannot be timed.
 
 ## Set tracker
 
-**Set tracker** under **Film** works like a shot tracker for setters. Add a clip of a setting drill, put a target in the air, and the app finds each set, draws its arc and counts makes, close ones and misses. The count runs over the film while it plays, or during the drill itself. Three sample clips are there to try: 12 Go sets, a mixed drill with two cameras, and a session of 40 sets. They are drawn by a computer, not real players.
+**Set tracker** under **Practice** works like a shot tracker for setters. Add a clip of a setting drill, put a target in the air, and the app finds each set, draws its arc and counts makes, close ones and misses. The count runs over the film while it plays, or during the drill itself. Three sample clips are there to try: 12 Go sets, a mixed drill with two cameras, and a session of 40 sets. They are drawn by a computer, not real players.
 
 1. **Add a clip** and say where the camera stood: beside the net, or behind the end line. Click the court lines and the top of the net once. The next clip from the same spot can take them over.
 2. Pick the setter and the set. For a drill with several kinds of set, pick **Mixed** and say which ones are in it. The app then goes by where the ball came down.
@@ -495,7 +509,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. It also checks the block shadow from both cameras, and reads the sample film's scoreboard and compares every point with the sample's own rallies. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `shade`, `scan`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, the files each match has and is missing, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`. The parts `league` and `helper` check the pages about every match and the download helper.
+`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, the files each match has and is missing, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`. The parts `league` and `helper` check the pages about every match and the download helper, and `tabs` the menu: its groups and names, old addresses, and that a page is gray exactly when it has nothing on it.
 
 `test/library.cjs` makes up a library of many matches between teams with known strengths and habits, so the league pages can be checked against the truth. Teams and players are invented.
 

@@ -34,7 +34,7 @@
     const live = (drill = null) => { VB.views.practice.next = 'count'; VB.views.practice.drill = drill; VB.app.go('practice'); };
     root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Set tracker'), clips.length ? [adder, counter()] : null, clips.length ? h('button', { type: 'button', class: 'btn', onclick: () => ui.modal('How to film it', filming(), [{ label: 'Close', run() {} }], { wide: true }) }, 'How to film it') : null));
     if (!clips.length) return root.append(empty(adder, counter(), again));
-    root.append(h('nav', { class: 'tabs', 'aria-label': 'Set tracker' }, TABS.map(([id, href, label]) => h('a', { href, class: at === id ? 'on' : '', 'aria-current': at === id ? 'page' : null }, label))));
+    root.append(ui.tabs('Set tracker', TABS, at));
 
     const fresh = clips.find((c) => c.id === VB.views.settracker.at); // just counted live
     VB.views.settracker.at = null;

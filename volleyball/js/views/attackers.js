@@ -140,7 +140,7 @@
       const map = court.make({ px: 380, view: { x0: -1.8, x1: 10.8, y0: traced.length ? -8.6 : -6.6, y1: 10.6 }, label: `Route map for ${title}` });
       court.drawRoutes(map, rows, { onplay: play, typical: avg, faint: avg, r: 4.2 });
       const shotRows = S.mix(rows, (r) => r.shot);
-      const tells = S.attackerTells(all, num, title).filter((t) => t.z >= 1).slice(0, 4);
+      const tells = S.attackerTells(all, num, title).filter((t) => t.z >= 1); // they are on Tendencies
       const types = S.mix(rows, (r) => r.type);
       const toned = (text, rs, f) => { const t = rs.length < cfg.minN ? '' : f(rs, rows); return h('td', { class: t ? 'tone ' + t : '' }, h('span', {}, text)); };
 
@@ -150,7 +150,7 @@
           h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => ui.menu(e.currentTarget, [{ label: 'Player reel', run: () => VB.views.playerReel(num) }, { label: 'Recruiting video', run: () => VB.views.recruiting(num) }]) }, 'Make a reel', ui.icon('down', 14))),
         h('div', { class: 'filters' }, defs.map(([k, label, opts]) => ui.select([{ value: '', label }, ...opts], ui_.f[k], (v) => { ui_.f[k] = v; paint(); }, { class: ui_.f[k] ? 'set' : '', 'aria-label': label })),
           active ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { ui_.f = {}; paint(); } }, 'Clear') : null),
-        VB.views.kpis(rows, title, cfg.minN, all.filter((r) => r.num !== num)), h('div', { class: 'under-kpis' }, VB.views.toneKey('the rest of the team'), h('a', { class: 'linkbtn', href: `#/playerslike/${num}` }, 'Players like this one')),
+        VB.views.kpis(rows, title, cfg.minN, all.filter((r) => r.num !== num)), h('div', { class: 'under-kpis' }, VB.views.toneKey('the rest of the team'), h('span', { class: 'more-on' }, tells.length ? h('a', { class: 'linkbtn', href: `#/tendencies/tells/${num}` }, 'Strongest tells') : null, h('a', { class: 'linkbtn', href: `#/playerslike/${num}` }, 'Similar players'))),
         rows.length ? [
           h('div', { class: 'maps' },
             h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), traced.length < 2 ? null : ui.segmented([{ value: 'all', label: 'Every run' }, { value: 'avg', label: 'Average by set' }], ui_.routes, (v) => { ui_.routes = v; paint(); }, 'Route map detail')),
@@ -167,7 +167,6 @@
           VB.views.againstBlock({ rows, title, play, minN: cfg.minN }),
           active ? null : VB.views.approachTiming({ rows, title, play, again: paint }),
           whoPassed({ rows, title, play, minN: cfg.minN, passes: active ? 0 : T.passes(VB.app.touches().all).filter((r) => r.teamId === team.id && r.num === num).length }),
-          tells.length ? h('section', {}, h('h3', {}, 'Strongest tells'), VB.views.tellList(tells, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : null,
           h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, VB.setName(m.id), `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, VB.setName(m.id)), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]
           : h('p', { class: 'blank-line' }, 'No attacks match these filters.'));
       if (!active) VB.library.fill(body, posOf(num));

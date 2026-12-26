@@ -4,13 +4,23 @@
   const { h, ui, store } = VB;
   // The menu: groups on the top line, the pages of the open group under it.
   const MENU = [
-    ['Film', [['film', 'Matches'], ['rallies', 'Find rallies'], ['reels', 'Reels'], ['practice', 'Practice replay'], ['settracker', 'Set tracker']]],
+    ['Film', [['film', 'Matches'], ['rallies', 'Find rallies'], ['reels', 'Reels']]],
     ['Offense', [['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['setter', 'Setter']]],
     ['Serve and defense', [['serve', 'Serve and pass'], ['defense', 'Block and dig']]],
-    ['Team', [['rotations', 'Rotations'], ['oncourt', 'On court'], ['story', 'What decided it'], ['stops', 'Timeouts and challenges'], ['beaten', 'How they got beat'], ['season', 'Season']]],
-    ['Plan', [['matchup', 'Matchup'], ['receive', 'Serve receive'], ['playbook', 'Playbook'], ['cards', 'Wristbands'], ['report', 'Report']]],
-    ['League', [['averages', 'Averages'], ['wins', 'What wins sets'], ['teamslike', 'Teams like them'], ['playerslike', 'Players like this one']]],
+    ['Team', [['season', 'Season'], ['rotations', 'Rotations'], ['oncourt', 'Lineups'], ['story', 'Why they win and lose'], ['stops', 'Timeouts']]],
+    ['Plan', [['report', 'Scouting report'], ['matchup', 'Matchup'], ['receive', 'Passing formations'], ['playbook', 'Playbook'], ['cards', 'Wristbands']]],
+    ['League', [['averages', 'Averages'], ['wins', 'What wins sets'], ['teamslike', 'Similar teams and players', 'alike']]],
+    ['Practice', [['practice', 'Practice replay'], ['settracker', 'Set tracker']]],
   ];
+  const PART = { statcheck: 'film', beaten: 'story', playerslike: 'teamslike' }; // tabs and screens of another page
+  // Addresses from before pages were joined: where each one went, and the part of that page to scroll to.
+  const MOVED = { tempo: ['setter/speed/time'], 'setter/accuracy': ['setter/speed/spot'], 'setter/forecast': ['setter', 'forecast'], 'setter/middle': ['setter/best', 'middle'] };
+  // What a link can ask of a page. The page keeps it, and the address goes back to the plain one, so a filter changed later is not undone.
+  const ASKS = {
+    tendencies: ([kind, x]) => { if (kind !== 'tells' || !x) return ''; VB.views.askTells(x); return 'tendencies'; },
+    setter: ([tab, x]) => { if (tab !== 'speed' || !x) return ''; VB.views.askSpeed(x); return 'setter/speed'; },
+    playerslike: ([num]) => { if (!num) return ''; VB.views.askAlike(num); return 'playerslike'; },
+  };
   const NAV = MENU.flatMap(([, pages]) => pages);
   const been = new Map(); // the page last open in each group
   let leave = null;
@@ -165,7 +175,7 @@
   }
 
   // A report wears the colors of the team it is about.
-  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'matchup', 'receive', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike'];
+  const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'matchup', 'receive', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike'];
   // Buttons, tabs and highlights follow it too. What good, bad and a kill look like never changes, so reports read alike.
   const chrome = (c) => { for (const k of ['app', 'app-ink', 'lit', 'lit-ink']) { if (c) document.documentElement.style.setProperty('--' + k, c[k]); else document.documentElement.style.removeProperty('--' + k); } };
   /*
@@ -218,6 +228,9 @@
     document.querySelectorAll('.menu').forEach((m) => m.remove());
     repairScope();
     let [page, ...args] = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    const plain = (to) => { history.replaceState(null, '', `#/${to}`); [page, ...args] = to.split('/'); };
+    const [to, part] = MOVED[[page, ...args].join('/')] || [];
+    if (to) plain(to);
     if (!VB.pages.includes(page)) page = 'film';
     if (!ws()) {
       document.body.className = '';
@@ -225,36 +238,44 @@
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn primary', onclick: addTeam }, 'Add a team'), h('button', { type: 'button', class: 'btn', onclick: async () => { await store.addSample(); render(); } }, 'Load sample data')))));
       return;
     }
+    const rest = ASKS[page] && ASKS[page](args);
+    if (rest) plain(rest);
     const main = h('main', { class: 'page ' + page });
     if (REPORTS.includes(page) && team()) wear(main, team()); else chrome(home() && home().colors ? VB.tone.team(home().colors) : null);
     const back = VB.stay.hold({ page, about: `${args.join('/')}|${scope.wsId}|${scope.teamId}` });
     const inRoom = page === 'room';
-    const at = { statcheck: 'film', tempo: 'setter' }[page] || page; // screens of another page
+    const empty = ([id, , rule]) => VB.ready.why(rule || id);
+    const at = PART[page] || page;
     const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === at)) || [];
     if (group) been.set(group, at);
     const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
-      h('nav', { 'aria-label': 'Main' }, MENU.map(([label, pages]) => h('a', { href: '#/' + (been.get(label) || pages[0][0]), onclick: homeward, class: pages === open ? 'on' : '', 'aria-current': pages === open ? 'true' : null }, label))),
-      h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn dark', 'aria-haspopup': 'menu', onclick: (e) => wsMenu(e.currentTarget) }, ws().name, ui.icon('down', 14)));
-    const sub = inRoom || !open ? null : h('nav', { class: 'subbar', 'aria-label': 'Pages' }, open.map(([id, label]) => h('a', { href: '#/' + id, onclick: homeward, class: at === id ? 'on' : '', 'aria-current': at === id ? 'page' : null }, label)));
+      h('nav', { 'aria-label': 'Main' }, MENU.map(([label, pages]) => {
+        const lit = pages.find((x) => !empty(x));
+        return ui.idle(h('a', { href: '#/' + (been.get(label) || (lit || pages[0])[0]), onclick: homeward, class: pages === open ? 'on' : '', 'aria-current': pages === open ? 'true' : null }, label), lit ? '' : empty(pages[0]));
+      })),
+      h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn dark', 'aria-haspopup': 'menu', onclick: (e) => wsMenu(e.currentTarget) }, h('span', { class: 'cut-name' }, ws().name), ui.icon('down', 14)));
+    const sub = inRoom || !open ? null : h('nav', { class: 'subbar', 'aria-label': 'Pages' }, open.map((x) => ui.idle(h('a', { href: '#/' + x[0], onclick: homeward, class: at === x[0] ? 'on' : '', 'aria-current': at === x[0] ? 'page' : null }, x[1]), empty(x))));
     const warn = store.saving ? null : h('div', { class: 'warnbar', role: 'alert' }, 'This browser is blocking local storage, so nothing you tag will be kept. Leave private browsing, or export before you close.');
     document.body.className = inRoom ? 'dark-room' : '';
     document.body.replaceChildren(...[bar, sub, warn, main].filter(Boolean));
     ui.keepToast();
     for (const el of document.querySelectorAll('nav .on')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // on a phone the menus scroll
-    document.title = `${(NAV.find(([id]) => id === (page === 'tempo' ? 'setter' : page)) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
+    document.title = `${(NAV.find(([id]) => id === (page === 'statcheck' ? '' : at)) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
     leave = VB.views[page](main, args) || null;
     if (typeof leave !== 'function') leave = null;
     const tab = main.querySelector('nav.tabs .on'); // and so do the tabs of a page
     if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - tab.parentNode.offsetLeft - 16;
     VB.teams.settle(main);
     back(main);
+    const seen = part && main.querySelector(`[data-part="${part}"]`);
+    if (seen) seen.scrollIntoView();
   }
 
   // A court seen from above with one attack across it.
   const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
-  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike', 'reels', 'practice', 'settracker'];
+  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike', 'reels', 'practice', 'settracker'];
   VB.app = { ws, team, home, setHome, visit, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, matchesWith, who, scopeHead, teamHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {

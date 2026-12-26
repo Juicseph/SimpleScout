@@ -1,5 +1,5 @@
 /*
- * Serve receive planner: put six players where they stand to pass in each rotation, and run the other team's real serves at it. It says
+ * Passing formations: put six players where they stand to pass in each rotation, and run the other team's real serves at it. It says
  * how far each ball is from a passer and whether the six are legal. It does not guess how good the pass would be.
  */
 (function () {
@@ -21,7 +21,7 @@
     const P = VB.views.plan;
     const ws = VB.app.ws().id;
     const teams = P.teams();
-    const title = h('h1', {}, 'Serve receive');
+    const title = h('h1', {}, 'Passing formations');
     if (!teams.length) return root.append(h('div', { class: 'page-head' }, title), h('div', { class: 'blank-state' }, h('h2', {}, 'No team yet'), h('p', {}, 'Add a match first. Serves need every touch, so a .dvw file or a match charted touch by touch.')));
 
     // The same two teams as on the Matchup page.

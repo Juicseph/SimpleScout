@@ -1,10 +1,11 @@
-/* Block and dig: who touches what, and which attacks nobody touches. */
+/* Block and dig, in two tabs: who gets hands on the ball at the net, and what the floor does with the rest. */
 (function () {
   const VB = window.VB;
   const { h, ui, store, court } = VB;
   const S = VB.stats;
   const T = VB.touches;
   let by = 'type';
+  const TABS = [['block', '#/defense', 'Block'], ['dig', '#/defense/dig', 'Dig']];
 
   // Worst to best for the defense: orange lost the point, gray is still in play, blue won it.
   const FATES = [
@@ -16,11 +17,12 @@
   ];
   const ratio = (rs, f) => (rs.length ? rs.filter(f).length / rs.length : null);
 
-  VB.views.defense = function defense(root) {
+  VB.views.defense = function defense(root, [tab]) {
     const cfg = store.settings();
     const team = VB.app.team();
     const got = VB.app.touches(true);
-    root.append(VB.app.scopeHead('Block and dig'));
+    const digging = tab === 'dig';
+    root.append(VB.app.scopeHead('Block and dig'), ui.tabs('Block or dig', TABS, digging ? 'dig' : 'block'));
     if (!got.all.length) return root.append(VB.app.noTouches('blocks or digs'));
     const mine = got.all.filter((r) => r.teamId === team.id);
     const [covers, digs] = [true, false].map((c) => T.digs(mine).filter((r) => r.cover === c));
@@ -42,14 +44,14 @@
     const notStopped = (r) => r.fate !== 'stuffed' && r.fate !== 'error';
     const rateCell = (rs, all, f, low) => ({ text: S.pct(ratio(rs, f)), tone: VB.tone.rate(rs.filter(f).length, rs.length, ratio(all, f), low) });
 
-    root.append(h('p', { class: 'lede' }, `What ${team.name} did with ${faced.length} attacks.${VB.views.leftOut(got.without)} Click anything to watch it.`),
-      VB.views.numbers([
-        ['Stuff blocks', String(stuffed.length), `${S.pct(stuffed.length / faced.length)} of attacks`, stuffed, faced.length, vs((r) => r.fate === 'stuffed')],
-        ['Block touches', S.pct(touched.length / faced.length), `${touched.length} of ${faced.length} attacks`, touched, faced.length, vs((r) => r.touched)],
-        ['Digs', String(up.length), `${digs.length - up.length} more touched, not kept up`, up, null],
-        ['Kept in play', S.pct(kept.length / (past.length || 1)), `${kept.length} of ${past.length} on target, not stuffed`, kept, past.length, vs((r) => r.fate === 'kept', false, past, other.filter(notStopped))],
-        ['Never touched', String(clean.length), `${S.pct(clean.length / faced.length)} of attacks`, clean, faced.length, vs((r) => r.fate === 'clean', true)],
-      ], play, cfg.minN), VB.views.toneKey('the teams they faced, or in the tables, their own average'));
+    root.append(h('p', { class: 'lede' }, `What ${team.name}’s ${digging ? 'diggers' : 'block'} did with ${faced.length} attacks.${VB.views.leftOut(got.without)} Click anything to watch it.`));
+    if (!digging) return void blocking();
+
+    root.append(VB.views.numbers([
+      ['Digs', String(up.length), `${digs.length - up.length} more touched, not kept up`, up, null],
+      ['Kept in play', S.pct(kept.length / (past.length || 1)), `${kept.length} of ${past.length} on target, not stuffed`, kept, past.length, vs((r) => r.fate === 'kept', false, past, other.filter(notStopped))],
+      ['Never touched', String(clean.length), `${S.pct(clean.length / faced.length)} of attacks`, clean, faced.length, vs((r) => r.fate === 'clean', true)],
+    ], play, cfg.minN, 'n3'), VB.views.toneKey('the teams they faced, or in the tables, their own average'));
 
     const placed = digs.filter((r) => r.zone);
     const top = Math.max(...S.mix(placed, (r) => r.zone).map((m) => m.share), 0.2);
@@ -62,21 +64,26 @@
 
     const digLine = (rs) => [String(rs.length), String(rs.filter((r) => r.up).length), rateCell(rs, digs, (r) => r.up), rateCell(rs, digs, (r) => r.good)];
     const coverCell = (num) => { const rs = covers.filter((r) => r.num === num); return rs.length ? { text: `${rs.filter((r) => r.up).length} of ${rs.length}`, rows: rs, say: 'covers' } : '·'; };
-    const fateOf = (rs, f) => String(rs.filter((r) => r.fate === f).length);
-    const faults = blocks.some((r) => r.fate === 'fault');
-    const blockLine = (rs) => [String(rs.length), ...['stuff', 'kept', 'covered', 'beaten', ...(faults ? ['fault'] : [])].map((f) => fateOf(rs, f))];
-    root.append(h('div', { class: 'maps' },
-      h('section', {}, h('h2', {}, 'Diggers'), VB.views.sheet('Player', ['Chances', 'Digs', 'Kept up', 'Setter could use', 'Covers'], S.mix(digs, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [...digLine(m.rows), coverCell(m.id)] })), (rs, t) => play(rs, `digs, ${t}`), cfg.minN)),
-      h('section', {}, h('h2', {}, 'Blockers'), VB.views.sheet('Player', ['Touches', 'Stuffs', 'Kept up', 'Covered', 'Beaten', ...(faults ? ['Net faults'] : [])], S.mix(blocks, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: blockLine(m.rows) })), (rs, t) => play(rs, `blocks, ${t}`), cfg.minN),
-        h('p', { class: 'muted small' }, 'Kept up: their own side played the ball on. Covered: the hitters got it back. Beaten: the hitters scored off the block.'))));
+    root.append(h('section', {}, h('h2', {}, 'Diggers'), VB.views.sheet('Player', ['Chances', 'Digs', 'Kept up', 'Setter could use', 'Covers'], S.mix(digs, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: [...digLine(m.rows), coverCell(m.id)] })), (rs, t) => play(rs, `digs, ${t}`), cfg.minN)));
 
-    const touches = VB.views.blockTouches({ blocks, team, play, again: () => VB.app.render(), minN: cfg.minN });
-    if (touches) root.append(touches);
-
-    const timing = VB.views.blockTiming({ faced, team, play, again: () => VB.app.render(), minN: cfg.minN });
-    if (timing) root.append(timing);
-    const shades = VB.views.blockShadow({ faced, team, play, again: () => VB.app.render() });
-    if (shades) root.append(shades);
+    function blocking() {
+      const theirBlocks = T.blocks(got.all.filter((r) => r.teamId !== team.id));
+      const [saved, beaten] = ['kept', 'beaten'].map((f) => blocks.filter((r) => r.fate === f));
+      const off = (f, low) => VB.tone.versus(blocks.filter((r) => r.fate === f).length, blocks.length, theirBlocks.filter((r) => r.fate === f).length, theirBlocks.length, low);
+      root.append(VB.views.numbers([
+        ['Stuff blocks', String(stuffed.length), `${S.pct(stuffed.length / faced.length)} of attacks`, stuffed, faced.length, vs((r) => r.fate === 'stuffed')],
+        ['Block touches', S.pct(touched.length / faced.length), `${touched.length} of ${faced.length} attacks`, touched, faced.length, vs((r) => r.touched)],
+        ['Touched and kept up', String(saved.length), `${S.pct(saved.length / (blocks.length || 1))} of block touches`, saved, blocks.length, off('kept')],
+        ['Beaten off the block', String(beaten.length), `${S.pct(beaten.length / (blocks.length || 1))} of block touches`, beaten, blocks.length, off('beaten', true)],
+      ], play, cfg.minN, 'n4'), VB.views.toneKey('the teams they faced'));
+      const fateOf = (rs, f) => String(rs.filter((r) => r.fate === f).length);
+      const faults = blocks.some((r) => r.fate === 'fault');
+      const blockLine = (rs) => [String(rs.length), ...['stuff', 'kept', 'covered', 'beaten', ...(faults ? ['fault'] : [])].map((f) => fateOf(rs, f))];
+      root.append(h('section', {}, h('h2', {}, 'Blockers'), VB.views.sheet('Player', ['Touches', 'Stuffs', 'Kept up', 'Covered', 'Beaten', ...(faults ? ['Net faults'] : [])], S.mix(blocks, (r) => r.num).map((m) => ({ label: VB.app.who(m.id), n: m.n, rows: m.rows, cells: blockLine(m.rows) })), (rs, t) => play(rs, `blocks, ${t}`), cfg.minN),
+        h('p', { class: 'muted small' }, 'Kept up: their own side played the ball on. Covered: the hitters got it back. Beaten: the hitters scored off the block.')));
+      const again = () => VB.app.render();
+      for (const part of [VB.views.blockTouches({ blocks, team, play, again, minN: cfg.minN }), VB.views.blockTiming({ faced, team, play, again, minN: cfg.minN }), VB.views.blockShadow({ faced, team, play, again })]) if (part) root.append(part);
+    }
 
     const groups = {
       type: () => S.mix(faced, (r) => r.type || null).map((m) => [VB.setName(m.id), m.rows]),

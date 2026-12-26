@@ -1,4 +1,4 @@
-/* Teams like them, and players like this one: who plays the same way, trait by trait, and what to do with it. */
+/* Similar teams and players: who plays the same way, trait by trait, and what to do with it. */
 (function () {
   const VB = window.VB;
   const { h, ui, library } = VB;
@@ -7,6 +7,10 @@
   const PARTS = [{ value: '', label: 'Everything' }, { value: 'sets', label: 'Sets' }, { value: 'shots', label: 'Shots' }, { value: 'serve', label: 'Serving' }, { value: 'numbers', label: 'Results' }];
   const see = { teams: '', players: '', conf: '', pconf: '', open: null, more: false };
   let player = { team: null, num: null };
+  // One page with two tabs. A link from a hitter's page asks for that player.
+  const TITLE = 'Similar teams and players';
+  const tabs = (on) => ui.tabs(TITLE, [['teams', '#/teamslike', 'Teams', VB.ready.why('teamslike')], ['players', '#/playerslike', 'Players', VB.ready.why('playerslike')]], on);
+  VB.views.askAlike = (num) => { player = { team: (VB.app.team() || {}).id, num }; see.open = null; };
   // A number wears its own team's color, whichever team is on view.
   const suit = (teamId) => { const c = VB.tone.team(library.team(teamId).colors); return { '--team': c.band, '--team-ink': c.ink }; };
 
@@ -54,15 +58,15 @@
   /* ---------- teams ---------- */
   VB.views.teamslike = function teamslike(root) {
     const team = VB.app.team();
-    root.append(VB.app.teamHead('Teams like them'));
+    root.append(VB.app.teamHead(TITLE), tabs('teams'));
     if (!team || !library.matches().length) return root.append(VB.app.noData());
     const box = h('div');
     root.append(box);
     library.page(box, draw);
     function draw(g) {
-      const units = g.teams.filter((t) => t.x.hit && t.x.hit[0] >= 40);
+      const units = g.teams.filter((t) => t.x.hit && t.x.hit[0] >= VB.ready.NEED.swings);
       const me = units.find((t) => t.id === team.id);
-      if (!me || units.length < 6) return ui.swap(box, h('div', { class: 'blank-state' }, h('h2', {}, me ? 'Too few teams to compare' : `Too little film of ${team.name}`), h('p', {}, me ? `This page needs at least 6 teams with 40 swings each. There ${units.length === 1 ? 'is' : 'are'} ${units.length} here.` : 'It takes at least 40 of their swings to say how they play.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
+      if (!me || units.length < VB.ready.NEED.teams) return ui.swap(box, h('div', { class: 'blank-state' }, h('h2', {}, me ? 'Too few teams to compare' : `Too little film of ${team.name}`), h('p', {}, me ? `This page needs at least 6 teams with 40 swings each. There ${units.length === 1 ? 'is' : 'are'} ${units.length} here.` : 'It takes at least 40 of their swings to say how they play.'), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
       const feats = kindsOf(L.TEAM, see.teams);
       const all = g.once(`teams:${team.id}:${see.teams}`, () => L.nearest(me, units, feats));
       const check = g.once(`teamcheck:${see.teams}`, () => L.check(units, feats));
@@ -83,28 +87,31 @@
   const MANY = { OH: 'outsides', MB: 'middles', OPP: 'opposites', S: 'setters', DS: 'back row players' };
   const NEED = { OH: ['hit', 30], OPP: ['hit', 25], MB: ['hit', 20], S: ['off', 60], DS: ['dig', 15] };
   const SAY = { hit: 'swings', off: 'balls set', dig: 'dig tries' };
-  VB.views.playerslike = function playerslike(root, [num]) {
+  const count = (p) => { const [k] = NEED[p.pos]; return p.x[k] ? p.x[k][0] : 0; };
+  const enough = (p) => !!NEED[p.pos] && count(p) >= NEED[p.pos][1];
+  // Positions where someone on this team can be held against enough others.
+  VB.views.alikeKnown = (g, teamId) => Object.keys(NEED).filter((pos) => { const all = g.people.filter((p) => p.pos === pos && enough(p)); return all.length >= VB.ready.NEED.people && all.some((p) => p.teamId === teamId); });
+
+  VB.views.playerslike = function playerslike(root) {
     const team = VB.app.team();
-    if (num) player = { team: team && team.id, num };
     const pick = h('span');
-    root.append(VB.app.teamHead('Players like this one', pick));
+    root.append(VB.app.teamHead(TITLE, pick), tabs('players'));
     if (!team || !library.matches().length) return root.append(VB.app.noData());
     const box = h('div');
     root.append(box);
     library.page(box, draw);
     function draw(g) {
-      const count = (p) => { const [k] = NEED[p.pos]; return p.x[k] ? p.x[k][0] : 0; };
       const mine = g.people.filter((p) => p.teamId === team.id && p.pos && NEED[p.pos] && count(p) > 0).sort((a, b) => L.POS.indexOf(a.pos) - L.POS.indexOf(b.pos) || count(b) - count(a));
       if (!mine.length) return ui.swap(box, h('p', { class: 'blank-line' }, `No players of ${team.name} with a position in this film.`));
-      const enough = (p) => count(p) >= NEED[p.pos][1];
-      const now = (player.team === team.id && mine.find((p) => p.num === player.num)) || mine.filter(enough).sort((a, b) => count(b) - count(a))[0] || mine[0];
+      const known = VB.views.alikeKnown(g, team.id);
+      const now = (player.team === team.id && mine.find((p) => p.num === player.num)) || mine.filter(enough).sort((a, b) => known.includes(b.pos) - known.includes(a.pos) || count(b) - count(a))[0] || mine[0];
       player = { team: team.id, num: now.num };
       const again = () => VB.stay.during(() => draw(g));
       ui.swap(pick, ui.select(L.POS.map((pos) => ({ label: VB.byId(VB.POSITIONS, pos).plural, options: mine.filter((p) => p.pos === pos).map((p) => ({ value: p.num, label: `${library.who(team.id, p.num)} (${count(p)} ${SAY[NEED[pos][0]]})` })) })).filter((x) => x.options.length), now.num, (v) => { player.num = v; see.open = null; again(); }, { 'aria-label': 'Player' }));
       const [name, pos] = [library.who(team.id, now.num), now.pos];
       const units = g.people.filter((p) => p.pos === pos && enough(p));
       const need = `${NEED[pos][1]} ${SAY[NEED[pos][0]]}`;
-      if (!enough(now) || units.length < 6) return ui.swap(box, h('div', { class: 'blank-state' }, h('h2', {}, enough(now) ? `Too few ${MANY[pos]} to compare` : `Too little film of ${name}`), h('p', {}, enough(now) ? `This page needs at least 6 ${MANY[pos]} with ${need} each. There ${units.length === 1 ? 'is' : 'are'} ${units.length} here.` : `It takes at least ${need} to say how ${ONE[pos] === 'outside' || ONE[pos] === 'opposite' ? 'an' : 'a'} ${ONE[pos]} plays. There are ${count(now)}.`), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
+      if (!enough(now) || units.length < VB.ready.NEED.people) return ui.swap(box, h('div', { class: 'blank-state' }, h('h2', {}, enough(now) ? `Too few ${MANY[pos]} to compare` : `Too little film of ${name}`), h('p', {}, enough(now) ? `This page needs at least 6 ${MANY[pos]} with ${need} each. There ${units.length === 1 ? 'is' : 'are'} ${units.length} here.` : `It takes at least ${need} to say how ${ONE[pos] === 'outside' || ONE[pos] === 'opposite' ? 'an' : 'a'} ${ONE[pos]} plays. There are ${count(now)}.`), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
       const parts = PARTS.filter((x) => !x.value || L.PLAYER[pos].some((f) => f.part === x.value));
       if (!parts.some((x) => x.value === see.players)) see.players = '';
       const feats = kindsOf(L.PLAYER[pos], see.players);

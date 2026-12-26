@@ -1,4 +1,4 @@
-/* Set speed: seconds from the setter's hands to the hitter, by set, hitter and setter. */
+/* Set speed: seconds from the setter's hands to the hitter, by set, hitter and setter. Half of the Setter page's Speed and accuracy tab; the other half is accuracy.js. */
 (function () {
   const VB = window.VB;
   const { h, s, ui, store, court } = VB;
@@ -6,41 +6,29 @@
   const T = VB.touches;
   const { setName } = VB;
 
-  VB.views.tempo = function tempo(root) {
-    const cfg = store.settings();
-    const team = VB.app.team();
-    const all = VB.app.rows();
-    // A setter's own attack is not a set to anyone.
-    const sets = all.filter((r) => r.type !== 'Dump');
+  // sets: a team's sets, or one setter's when `one`. Null when none of them has a time.
+  VB.views.setSpeed = function setSpeed(sets, { subject, play, minN, one }) {
     const times = new Map();
     for (const m of VB.app.scopeMatches()) for (const [id, t] of T.setTimes(store.ralliesOf(m.id), store.attacksOf(m.id))) times.set(id, t);
-    const timed = sets.filter((r) => times.has(r.id)).map((r) => ({ ...r, sec: times.get(r.id) }));
-    const setters = S.setters(timed, 5).main;
-    const who = setters.some((m) => m.id === VB.views.oneSetter) ? VB.views.oneSetter : '';
-    root.append(VB.app.scopeHead('Setter', setters.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...setters.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], who, (v) => { VB.views.oneSetter = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null), VB.views.setterTabs('tempo'));
-    if (!all.length) return root.append(VB.app.noData());
-    if (!timed.length) {
-      return root.append(h('div', { class: 'blank-state' }, h('h2', {}, 'No set times in this film'),
-        h('p', {}, 'Set speed needs times to a fraction of a second. They are in the .xml: a .dvw alone only has whole seconds. Find all missing on the Matches page adds the .xml to matches you already have.')));
-    }
-    const rows = who ? timed.filter((r) => r.setNo === who) : timed;
-    const subject = who ? VB.app.who(who) : team.name;
-    const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
+    const rows = sets.filter((r) => times.has(r.id)).map((r) => ({ ...r, sec: times.get(r.id) }));
+    if (!rows.length) return null;
+    const setters = S.setters(rows, 5).main;
     const avg = (rs) => T.mean(rs.map((r) => r.sec));
     const { secs } = VB.views;
     const laneOf = (m) => VB.views.laneOf(m.rows) || '';
     const byType = S.mix(rows, (r) => r.type || null).map((m) => ({ ...m, avg: avg(m.rows) }));
-    const untimed = (who ? sets.filter((r) => r.setNo === who) : sets).length - rows.length;
+    const untimed = sets.length - rows.length;
+    const root = h('div');
 
     root.append(h('p', { class: 'lede' }, `Seconds from the setter's hands to the hitter, for ${rows.length} of ${subject}'s sets.${untimed ? ` ${untimed} have no exact time.` : ''} Click anything to watch it.`),
-      VB.views.numbers(byType.slice(0, 5).map((m) => [setName(m.id), secs(m.avg), ui.count(m.n, 'set'), m.rows, m.n, 'lane:' + laneOf(m)]), play, cfg.minN), VB.views.laneKey());
+      VB.views.numbers(byType.slice(0, 5).map((m) => [setName(m.id), secs(m.avg), ui.count(m.n, 'set'), m.rows, m.n, 'lane:' + laneOf(m)]), play, minN), VB.views.laneKey());
 
     root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Every set')), VB.views.strip(byType.slice().sort((a, b) => a.avg - b.avg).map((m) => ({ ...m, label: setName(m.id), name: setName(m.id) })), {
       title: 'Every set by time', value: (r) => r.sec, step: 0.2, tick: (v) => v.toFixed(1), unit: ' s', text: (v) => `${v.toFixed(2)} s`, color: (t) => VB.laneColor(laneOf(t)), mark: (r) => r.result, play,
       tip: (r) => [court.describe(r), `Set ${r.set}, ${r.own}–${r.opp}${r.setNo ? `, set by #${r.setNo}` : ''}`],
     }), court.resultLegend(rows.map((r) => ({ a: { path: [] } })))));
 
-    root.append(VB.views.beatTheBlock(rows, { subject, play, minN: cfg.minN }) || '');
+    root.append(VB.views.beatTheBlock(rows, { subject, play, minN }) || '');
 
     const compare = byType.filter((m) => m.n >= 4).map((m) => {
       const { mid, quick, slow } = T.halves(m.rows);
@@ -50,8 +38,8 @@
       return { label: setName(m.id), dot: VB.laneColor(laneOf(m)), n: Math.min(q.ta, w.ta), rows: m.rows, cells: [String(m.n), secs(m.avg), secs(mid), part(quick, q, 'quicker half'), part(slow, w, 'slower half'), gap == null ? '–' : { text: gap > 0 ? `+${gap} for quicker` : gap < 0 ? `+${-gap} for slower` : 'even', tone: VB.views.hitTone.kill(quick, slow) }] };
     });
     root.append(h('section', {}, h('h2', {}, 'Does quicker help?'),
-      VB.views.sheet('Set', ['Sets', 'Average', 'Middle time', 'Kill %, quicker half', 'Kill %, slower half', 'Points apart'], compare, play, cfg.minN),
-      h('p', { class: 'muted small' }, `Each kind of set is split at its own middle time, so quicks are never compared with high balls. Blue: quicker was better by more than a coin flip would explain. Red: slower was. Faded rows have fewer than ${cfg.minN} swings in a half.`)));
+      VB.views.sheet('Set', ['Sets', 'Average', 'Middle time', 'Kill %, quicker half', 'Kill %, slower half', 'Points apart'], compare, play, minN),
+      h('p', { class: 'muted small' }, `Each kind of set is split at its own middle time, so quicks are never compared with high balls. Blue: quicker was better by more than a coin flip would explain. Red: slower was. Faded rows have fewer than ${minN} swings in a half.`)));
 
     const hitters = [];
     for (const { id: num, rows: rs } of S.mix(rows, (r) => r.num || null)) {
@@ -64,16 +52,17 @@
         hitters.push({ label: VB.app.who(num), hint: setName(m.id), n: m.n, rows: m.rows, cells: [String(m.n), secs(avg(m.rows)), `${T.quantile(x, 0.1).toFixed(2)} to ${T.quantile(x, 0.9).toFixed(2)}`, Math.abs(d) < 0.005 ? 'same' : `${Math.abs(d).toFixed(2)} s ${d < 0 ? 'quicker' : 'slower'}`, { text: S.pct(q.killPct), tone: VB.views.hitTone.kill(m.rows, rows) }, { text: S.eff(q.eff), tone: VB.views.hitTone.eff(m.rows, rows) }] });
       }
     }
-    if (hitters.length) root.append(h('section', {}, h('h2', {}, 'By hitter'), VB.views.sheet('Hitter and set', ['Sets', 'Average', 'Most fall between', 'Against team average', 'Kill %', 'Eff'], hitters, play, cfg.minN), VB.views.toneKey('the average of all their sets')));
+    if (hitters.length) root.append(h('section', {}, h('h2', {}, 'By hitter'), VB.views.sheet('Hitter and set', ['Sets', 'Average', 'Most fall between', 'Against team average', 'Kill %', 'Eff'], hitters, play, minN), VB.views.toneKey('the average of all their sets')));
 
-    if (!who && setters.length > 1) {
+    if (!one && setters.length > 1) {
       const cols = byType.slice(0, 7);
       root.append(h('section', {}, h('h2', {}, 'By setter'), VB.views.sheet('Setter', cols.map((c) => setName(c.id)), setters.map((m) => ({
         label: VB.app.who(m.id), n: m.n, rows: m.rows,
         cells: cols.map((c) => { const rs = m.rows.filter((r) => r.type === c.id); return rs.length ? { text: `${avg(rs).toFixed(2)} s (${rs.length})`, rows: rs, say: setName(c.id) } : '·'; }),
-      })), play, cfg.minN, 'matrixish')));
+      })), play, minN, 'matrixish')));
     }
     root.append(h('p', { class: 'muted small' }, 'Worked out from the times in the stats file, not measured by radar. It is only as exact as those times, so do not read much into gaps under a tenth of a second.'));
+    return root;
   };
 
 

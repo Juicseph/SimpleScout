@@ -5,10 +5,18 @@
   const S = VB.stats;
   let by = 'num';
 
-  /* One menu entry, seven screens. Picking a setter on one keeps them on the others. */
+  /* One menu entry, four tabs. Picking a setter on one keeps them on the others, and on Tendencies. */
   VB.views.oneSetter = '';
-  const TABS = [['who', '#/setter', 'Who gets it'], ['best', '#/setter/best', 'Best option'], ['middle', '#/setter/middle', 'Middle’s route'], ['spot', '#/setter/spot', 'Setting spot'], ['forecast', '#/setter/forecast', 'Forecast'], ['accuracy', '#/setter/accuracy', 'Accuracy'], ['tempo', '#/tempo', 'Speed']];
-  VB.views.setterTabs = (on) => h('nav', { class: 'tabs', 'aria-label': 'Setter reports' }, TABS.map(([id, href, label]) => h('a', { href, class: id === on ? 'on' : '', 'aria-current': id === on ? 'page' : null }, label)));
+  let ofTeam = null;
+  VB.views.setterPick = (main) => {
+    const id = (VB.app.team() || {}).id;
+    if (ofTeam !== id) { VB.views.oneSetter = ''; ofTeam = id; } // the same number on another team is somebody else
+    const only = main.some((m) => m.id === VB.views.oneSetter) ? VB.views.oneSetter : '';
+    return [only, main.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...main.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], only, (v) => { VB.views.oneSetter = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null];
+  };
+  let half = ''; // of Speed and accuracy: time, spot, or whichever this film has
+  VB.views.askSpeed = (x) => { half = x; };
+  const TABS = [['who', '#/setter', 'Who gets it'], ['best', '#/setter/best', 'Best option'], ['spot', '#/setter/spot', 'Setting spot'], ['speed', '#/setter/speed', 'Speed and accuracy']];
 
   VB.views.setterRows = (rows) => [
     ['', [['All sets', rows]]],
@@ -49,7 +57,7 @@
     const F = VB.forecast;
     const use = F.usable(rows);
     const T = F.test(rows);
-    const box = (...kids) => h('section', { class: 'forecast' }, h('h2', {}, 'Setter forecast'), kids);
+    const box = (...kids) => h('section', { class: 'forecast', 'data-part': 'forecast' }, h('h2', {}, 'Forecast'), kids);
     const parts = (n) => ui.count(n, T.by === 'match' ? 'match' : 'set', T.by === 'match' ? 'matches' : 'sets');
     if (T.few) return box(h('p', { class: 'muted' }, `Needs 80 sets of the ball, from two matches or three sets of one. This film has ${T.n}.`));
     const M = F.train(use);
@@ -71,37 +79,39 @@
     const pick = (key, list, label) => h('div', { class: 'fc-ask' }, h('span', {}, label), ui.segmented(list, ask[key], (v) => { ask[key] = v; VB.app.render(); }, label));
     const lead = F.first(M.usual);
     const base = use.filter(same).length;
-    return box(h('div', { class: 'maps lanes-row' },
-      h('div', {}, strip, h('p', { class: 'muted small' }, `${ui.count(base, 'set')} in this film from rotation ${ask.rot} on that pass, so it leans on the wider pattern too. Click a lane to watch them.`)),
-      h('div', {}, pick('rot', [1, 6, 5, 4, 3, 2].map((n) => ({ value: n, label: String(n) })), 'Rotation'), pick('pass', [{ value: '3', label: '3' }, { value: '2', label: '2' }, { value: '1', label: '0 or 1' }], 'Pass'), pick('phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), 'When'),
-        h('p', { class: 'fc-test' }, h('b', {}, 'How good is it? '), `Each ${T.by === 'match' ? 'match' : 'set of the match'} was forecast from the others. Its odds beat the usual split in ${T.wins} of ${parts(T.parts)}.`,
+    return box(h('div', { class: 'best-ask' }, pick('rot', [1, 6, 5, 4, 3, 2].map((n) => ({ value: n, label: String(n) })), 'Rotation'), pick('pass', [{ value: '3', label: '3' }, { value: '2', label: '2' }, { value: '1', label: '0 or 1' }], 'Pass'), pick('phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), 'When')), strip,
+      h('p', { class: 'muted small' }, `${ui.count(base, 'set')} in this film from rotation ${ask.rot} on that pass, so it leans on the wider pattern too. Click a lane to watch them.`),
+      h('p', { class: 'fc-test' }, h('b', {}, 'How good is it? '), `Each ${T.by === 'match' ? 'match' : 'set of the match'} was forecast from the others. Its odds beat the usual split in ${T.wins} of ${parts(T.parts)}.`,
           T.sure >= 10 ? ` When it was 60% sure or more, it was right ${T.sureRight} of ${T.sure} times (${S.pct(T.sureRight / T.sure)}); the usual split gave those ${S.pct(T.sureUsual)}.` : '',
           T.right - T.usualRight < T.n * 0.04 ? ` Asked for one lane only, it is no better than always saying ${VB.label(VB.LANES, lead).toLowerCase()} (${T.right} against ${T.usualRight} of ${T.n}), so use the odds, not the top pick.` : ` Its top pick was right ${T.right} of ${T.n} times, against ${T.usualRight} for always saying ${VB.label(VB.LANES, lead).toLowerCase()}.`,
-          T.by === 'set' ? ' All of this is one match, so it says how they set that day.' : ''))));
+          T.by === 'set' ? ' All of this is one match, so it says how they set that day.' : ''));
   }
 
   VB.views.setter = function setter(root, [tab]) {
-    if (!TABS.some(([id]) => id === tab && id !== 'tempo')) tab = 'who';
+    if (!TABS.some(([id]) => id === tab)) tab = 'who';
     const cfg = store.settings();
     const all = VB.app.rows();
     const team = VB.app.team();
     // A setter's own attack is not a set to anyone, so it is left out of the shares.
     const sets = all.filter((r) => r.type !== 'Dump');
     const { main, others } = S.setters(sets, cfg.minN);
-    const only = main.some((m) => m.id === VB.views.oneSetter) ? VB.views.oneSetter : '';
-    root.append(VB.app.scopeHead('Setter', main.length > 1 ? ui.select([{ value: '', label: 'Every setter' }, ...main.map((m) => ({ value: m.id, label: VB.app.who(m.id) }))], only, (v) => { VB.views.oneSetter = v; VB.app.render(); }, { 'aria-label': 'Setter' }) : null), VB.views.setterTabs(tab));
+    const [only, picker] = VB.views.setterPick(main);
+    root.append(VB.app.scopeHead('Setter', picker), ui.tabs('Setter reports', TABS.map((x) => [...x, x[0] === 'spot' ? VB.ready.why('setter/spot') : '']), tab));
     if (!all.length) return root.append(VB.app.noData());
     const rows = only ? sets.filter((r) => r.setNo === only) : sets;
     const dumps = only ? 0 : all.length - rows.length;
     const subject = only ? VB.app.who(only) : team.name;
     const play = (rs, t) => VB.watch(rs, `${subject}: ${t}`);
-    if (tab === 'forecast') return void root.append(forecast(rows, subject, play));
-    if (tab === 'best') return void root.append(VB.views.bestOption(rows, { subject, play, minN: cfg.minN, order: VB.app.scopeMatches().slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((m) => m.id) }));
-    if (tab === 'middle') return void root.append(VB.views.middleRoute(rows, { subject, play, minN: cfg.minN }));
+    if (tab === 'best') return void root.append(VB.views.bestOption(rows, { subject, play, minN: cfg.minN, order: VB.app.scopeMatches().slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map((m) => m.id) }),
+      VB.views.middleRoute(rows, { subject, play, minN: cfg.minN }));
     if (tab === 'spot') return void root.append(VB.views.settingSpot(rows, { subject, play, minN: cfg.minN }));
-    if (tab === 'accuracy') {
-      return void root.append(VB.views.setAccuracy(rows, play, cfg.minN) || h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets to judge yet'),
-        h('p', {}, `This needs ${VB.placement.LEAST} sets of one kind by one setter, off 2 and 3 passes, with the contact point and the setter’s number tagged.`)));
+    if (tab === 'speed') {
+      const speed = half === 'spot' ? null : VB.views.setSpeed(rows, { subject, play, minN: cfg.minN, one: !!only });
+      const on = half || (speed ? 'time' : 'spot'); // .dvw files alone have spots and no times
+      root.append(h('div', { class: 'picks' }, ui.segmented([{ value: 'time', label: 'Speed' }, { value: 'spot', label: 'Accuracy' }], on, (v) => { half = v; VB.app.render(); }, 'Speed or accuracy')));
+      return void root.append(on === 'time'
+        ? speed || h('div', { class: 'blank-state' }, h('h2', {}, 'No set times in this film'), h('p', {}, 'Set speed needs times to a fraction of a second. They are in the .xml: a .dvw alone only has whole seconds. Find all missing on the Matches page adds the .xml to matches you already have.'))
+        : VB.views.setAccuracy(rows, play, cfg.minN) || h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets to judge yet'), h('p', {}, `This needs ${VB.placement.LEAST} sets of one kind by one setter, off 2 and 3 passes, with the contact point and the setter’s number tagged.`)));
     }
 
     const lanes = VB.LANES.map((l) => ({ ...l, rows: rows.filter((r) => r.lane === l.id) }));
@@ -153,14 +163,10 @@
         })))),
       h('p', { class: 'muted small' }, 'Kill % and efficiency are the hitters\' on that setter\'s sets.')) : '';
 
-    const tells = S.setterTells(rows, VB.app.who).filter((t) => t.z >= 1.3);
-    const seen = new Set();
-    const top6 = tells.filter((t) => !seen.has(t.condId) && seen.add(t.condId)).slice(0, 6);
-
     root.append(
       h('p', { class: 'lede' }, `Where ${subject}'s ${rows.length} sets went.${dumps ? ` ${ui.count(dumps, 'setter attack')} ${dumps > 1 ? 'are' : 'is'} left out.` : ''} Click anything to watch it.`),
-      h('div', { class: 'maps lanes-row' }, h('section', {}, h('h2', {}, 'By lane'), strip), h('section', { class: 'one-tells' }, h('h2', {}, 'Strongest tells'), top6.length ? VB.views.tellList(top6, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`)) : h('p', { class: 'blank-line' }, 'Nothing lopsided in this film.'),
-        h('p', { class: 'muted small' }, 'Whether the next set goes back to the same hitter is under ', h('a', { href: '#/tendencies/next' }, 'What comes next'), '.'))),
+      h('div', { class: 'maps' }, h('section', {}, h('h2', {}, 'By lane'), strip,
+        h('p', { class: 'muted small' }, 'On the Tendencies page: ', h('a', { href: '#/tendencies/tells/setter' }, 'the setter’s strongest tells'), ', and ', h('a', { href: '#/tendencies/next' }, 'whether the next set goes back to the same hitter'), '.')), forecast(rows, subject, play)),
       compare,
       h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Who gets it, and when'), ui.segmented([{ value: 'num', label: 'Attacker' }, { value: 'type', label: 'Set type' }, { value: 'lane', label: 'Lane' }], by, (v) => { by = v; VB.app.render(); }, 'Columns')),
         h('div', { class: 'tablewrap' }, h('table', { class: 'plain matrix' }, h('thead', {}, head), bodies)),

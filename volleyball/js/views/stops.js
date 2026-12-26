@@ -196,8 +196,7 @@
   VB.views.stops = function stops(root, args) {
     const tab = args && args[0] === 'challenges' ? 'challenges' : 'timeouts';
     const team = VB.app.team();
-    root.append(VB.app.scopeHead('Timeouts and challenges'));
-    root.append(h('nav', { class: 'tabs', 'aria-label': 'Stops in play' }, TABS.map(([id, href, name]) => h('a', { href, class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null }, name))));
+    root.append(VB.app.scopeHead(tab === 'challenges' ? 'Challenges' : 'Timeouts'), ui.tabs('Stops in play', TABS.map((x) => [...x, x[0] === 'timeouts' ? VB.ready.why('timeouts') : '']), tab));
     const play = (rs, t) => VB.watch(rs, `${team.name}: ${t}`);
     const ms = VB.app.scopeMatches();
     if (tab === 'challenges') return ms.length ? challenges(root, team, ms, play) : root.append(VB.app.noData());

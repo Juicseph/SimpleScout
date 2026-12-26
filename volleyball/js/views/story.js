@@ -1,4 +1,4 @@
-/* What decided it: the chance of winning each set, rally by rally, the rallies that moved it, and what changed between sets. */
+/* Why they win and lose, one match: the chance of winning each set, rally by rally, the rallies that moved it, and what changed between sets. */
 (function () {
   const VB = window.VB;
   const { h, s, ui, store } = VB;
@@ -46,11 +46,14 @@
     h('b', { class: q.r.won ? 'good2' : 'bad2' }, pts(q.weight)), h('span', { class: 'sw-score' }, `Set ${q.r.set}, ${score(q.r)}`), h('span', {}, q.r.say), h('small', { class: 'muted' }, q.r.serving ? 'serving' : 'receiving')),
   `Set ${q.r.set}, ${score(q.r)}, ${q.r.say}. Watch.`, () => play([q.r], `set ${q.r.set}, ${score(q.r)}, ${q.r.say}`)))));
 
+  // The two halves of the page. Lost sets is in beaten.js.
+  VB.views.whyTabs = (on) => ui.tabs('Why they win and lose', [['one', '#/story', 'One match'], ['lost', '#/beaten', 'Lost sets', VB.ready.why('beaten')]], on);
+
   VB.views.story = function story(root) {
     const team = VB.app.team();
     const packs = VB.app.scopeMatches().filter((m) => store.ralliesOf(m.id));
     const m = packs.find((x) => x.id === chosen) || packs[0];
-    root.append(VB.app.scopeHead('What decided it', packs.length > 1 ? ui.select(packs.map((x) => ({ value: x.id, label: x.title })), m.id, (v) => { chosen = v; VB.app.render(); }, { 'aria-label': 'Match' }) : null));
+    root.append(VB.app.scopeHead('Why they win and lose', packs.length > 1 ? ui.select(packs.map((x) => ({ value: x.id, label: x.title })), m.id, (v) => { chosen = v; VB.app.render(); }, { 'aria-label': 'Match' }) : null), VB.views.whyTabs('one'));
     if (!m) return root.append(VB.app.noTouches('rallies'));
     const attacks = store.attacksOf(m.id);
     const touches = T.list(m, store.ralliesOf(m.id), attacks);

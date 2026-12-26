@@ -129,7 +129,7 @@
 
     function draw(g) {
       const every = g.once('sets', () => L.setsOf(g.tallies));
-      if (every.length < 10) return ui.swap(box, h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets yet'), h('p', {}, `This page needs at least 10 finished sets with every touch, from a .dvw. There ${every.length === 1 ? 'is' : 'are'} ${every.length} here.`), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
+      if (every.length < VB.ready.NEED.sets) return ui.swap(box, h('div', { class: 'blank-state' }, h('h2', {}, 'Not enough sets yet'), h('p', {}, `This page needs at least 10 finished sets with every touch, from a .dvw. There ${every.length === 1 ? 'is' : 'are'} ${every.length} here.`), h('a', { class: 'btn primary', href: '#/film' }, 'Go to matches')));
       const inConf = (id) => every.filter((s) => [s.m.teamA, s.m.teamB].some((t) => library.confOf(t) === id));
       const conf = of.wins && inConf(of.wins).length ? of.wins : '';
       const sets = conf ? inConf(conf) : every;

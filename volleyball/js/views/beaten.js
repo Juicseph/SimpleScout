@@ -1,4 +1,4 @@
-/* How they got beat: the sets a team lost, what the winners did there that others did not, and the clips. */
+/* Why they win and lose, lost sets: the sets a team lost, what the winners did there that others did not, and the clips. */
 (function () {
   const VB = window.VB;
   const { h, ui, store, library } = VB;
@@ -9,7 +9,7 @@
 
   VB.views.beaten = function beaten(root) {
     const team = VB.app.team();
-    root.append(VB.app.scopeHead('How they got beat'));
+    root.append(VB.app.scopeHead('Why they win and lose'), VB.views.whyTabs('lost'));
     if (!team) return root.append(VB.app.noData());
     const got = VB.app.touches(true);
     if (!got.all.length) return root.append(VB.app.noTouches('rallies'));
