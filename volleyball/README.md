@@ -201,6 +201,13 @@ A match you imported before this was added needs one more import of the same `.d
 
 A page is gray in the menu when the film you picked has nothing for it. Point at it to see why, such as “Needs 10 finished sets with every touch. There are 5.” You can still open it, and it lights up by itself once the film is there. Links and bookmarks from before the pages were joined still work.
 
+As you scroll down a page, the banner folds into one slim bar with the logo, the page, the match and the page's own pickers, and the **Filter** button where the page has one. The page name in it is a menu to the other pages. The arrow at its end goes back to the top.
+
+### Filters and route maps
+
+- **Filter:** one button on **Attackers** and **Find rallies**. The panel stays open while you pick, and each choice says how many swings or rallies it would leave. Two choices in one line mean either, such as rotation 1 or 6. Choices in different lines mean both. What is on shows as a tag next to the button; click a tag to take it out. On **Find rallies**, two players mean rallies with both of them, the same as when you type them.
+- **Route map:** swings from the same part of the net toward the same zone are drawn as one band. The wider the band, the more swings, and the blue inside is the share that were kills. Ways only a few went stay as thin lines, and errors and blocked balls as red crosses. Click a band to watch its swings, or **Every swing** to see each one as its own line.
+
 ## Reports from every touch
 
 These reports use the serves, passes, sets, blocks and digs from a `.dvw` file or from your own tagging, not just the attacks. Click any number to watch those rallies.
@@ -211,7 +218,7 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 - **Middle’s route:** the second half of the **Best option** tab. For each route the middle runs: where the sets go, how many of the other hitters saw one blocker, none or a gap, and how often they scored. Routes are compared with each other, and pass by pass. It takes a `.dvw` with the setter’s call in it, or a match where you tag the route on each set under **Every touch**.
 - **Setting spot:** a tab of the **Setter** page. A map of where the setter had to play the ball. Click an area to see where the ball goes from it, who gets it there and who gets it elsewhere, and how often the hitters were open. It also compares spots off passes with the same grade, because a 2 at the net and a 2 behind the 10-foot line are not the same ball. It takes a `.dvw`, or sets tagged with a spot.
 - **What comes next:** a tab of the **Tendencies** page. What hitters do on the swing after a kill, a dig, a block or an error, and whether the next set goes back to them. Each number stands next to what that hitter usually does, or how often they are set in that rotation. One match is thin for this, and the page marks what could be luck.
-- **When they pass the serve themselves:** on each hitter's page under **Attackers**. A heatmap of their first-ball swings after they passed, next to their swings after a teammate passed, with line, cross and tips compared. **Whoever passed** in the filters does the same for the whole page.
+- **When they pass the serve themselves:** on each hitter's page under **Attackers**. A heatmap of their first-ball swings after they passed, next to their swings after a teammate passed, with line, cross and tips compared. **Who passed** under **Filter** does the same for the whole page.
 - **Test a defense in 3D:** on a hitter's page and on the **Block** tab. Every swing that was on target is drawn on the court against a perimeter, rotational or middle-up defense, or one you make by dragging your players. It shows how far each ball came down from your nearest defender, and any swing plays with your players standing there. It does not say who would have dug it: in one full match we checked, distance told digs from kills only a little on hard hits, and not at all on tips.
 - **Film and 3D side by side:** in the clip viewer and the film room. The film runs on the left and the same rally in 3D on the right, in step, at any speed and while paused. The two are tied by the touch times in the `.dvw` file, so if the scout's times run early or late, the 3D does too. The small − and + under it shift the 3D for that match.
 - **Reels:** press **Add to reel** in any clip viewer, then put the clips in order, trim them, slow them down, change the captions, and show any `.dvw` clip in 3D instead of film. **Save video** writes one MP4 on your computer, with no sound. Film plays through once while it is copied, so a five-minute reel takes a bit over five minutes, and the tab has to stay in front. 3D clips say on screen that they are a reconstruction. Drawings are left out.
@@ -235,13 +242,14 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 
 ### What the colors mean
 
-Pages wear the team's colors, which you can change under **Edit teams** or **Match details**. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. Left, middle, right and back row each keep one color everywhere.
+Pages wear the team's colors in the banner, the logos, the shirts and the buttons, which you can change under **Edit teams** or **Match details**. Numbers are black and hit charts go from gray to navy, darker for more, so color in a number always says something. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. On a court, a blue dot is a kill and a red cross is an error or a block. Left, middle, right and back row each keep one color everywhere.
 
 ## The league: averages and who plays alike
 
 These pages read every match in the list, whichever team is on view, and are worked out again when you add or change one. Passing, serving and digging need a `.dvw`, or a match with every touch tagged.
 
 - **Averages:** the average at each position for hitting, kill %, errors, pass average (0 to 3), good passes, aces, missed serves, pass allowed, digs and blocks, for all teams or one conference. The same average shows under the numbers on **Attackers** and **Serve and pass**. It needs three matches and 100 swings, passes or serves.
+- **Every player as a dot:** on the same page. One line for each position with everyone in your film on it, better to the right, and the team's own players lit up with their numbers, for hitting, passing, serving, digging or setting. The line is the average and the gray band is the middle half. Point at a dot to see who it is and where they stand, and click it to watch their clips. It takes 6 players at a position with enough swings, passes, serves or digs, and the page says how many it asks for. The place is by the number itself, not adjusted for opponent.
 - **Adjusted for opponent:** on the same page. Each player's hitting, passing, serving, digging or setting next to the average for their position, and what it would be against average opponents. An opponent is judged only by its matches against other teams, and with few of those it is pulled toward average. When opponents with other film make up less than half of a player's swings, there is no adjusted number. Click who they faced to see each opponent.
 - **What wins sets:** for each number, how often the side that was better at it won the set, by conference, and how the team on view did when it was better and when it was not. Below it, how high a number has to be: sets in groups from low to high, with the team's own average marked. These go with winning, which is not the same as causing it. Side-out and points on serve are left out because they are the score itself.
 - **Lost sets:** a tab of **Why they win and lose**, under **Team**. The sets a team lost next to the sets it won: what the winners did differently (where they attacked, which shots, who they served), what they did better, and what went wrong on the team's own side. Every line plays its clips. Each lost set is listed with what was furthest from usual and a button for the points lost. A team that won no set is held against the average of all teams.
@@ -254,7 +262,7 @@ A position is what the stats files say most often for that player. If you change
 
 ## Find and save rallies
 
-- **Find rallies:** type `#23, rotation 1, 2 pass, lost`, or pick from the menus, over all your film. **Find more like this** in the clip viewer starts from the clip you are watching.
+- **Find rallies:** type `#23, rotation 1, 2 pass, lost`, or pick under **Filter**, over all your film. **Find more like this** in the clip viewer starts from the clip you are watching.
 - **Rallies only:** in the **⋯** menu of each match. Plays a match with the dead time cut out. **Save as video** writes it as one shorter file. A normal MP4 is cut without re-encoding, so it takes seconds, and keeps the picture and the sound. A rally can then start a few seconds before the serve, because a film can only be cut in certain places. Other films are played through and copied, without sound. The match has to be tagged first, because the tags say where the rallies are.
 
 ## Reels for players
@@ -512,6 +520,8 @@ node --test volleyball/test/*.test.mjs
 `test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, the files each match has and is missing, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`. The parts `league` and `helper` check the pages about every match and the download helper, and `tabs` the menu: its groups and names, old addresses, and that a page is gray exactly when it has nothing on it.
 
 `test/library.cjs` makes up a library of many matches between teams with known strengths and habits, so the league pages can be checked against the truth. Teams and players are invented.
+
+`test/look.cjs` checks how the pages look and answer: the slim bar, the Filter button, route maps as bands, colors, and the dots on **Averages**. Its parts are `slim`, `filter`, `bands`, `color` and `dots`. `js/core/bands.js` holds the bands.
 
 `test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
 

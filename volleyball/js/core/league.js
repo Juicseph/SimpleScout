@@ -228,6 +228,36 @@
     return VB.tone.grade((mean(x) - avg.v) / (avg.sd / Math.sqrt(x[0])), !m.up);
   }
 
+  /* ---------- everyone on one line ---------- */
+  /* The players of one position with at least `least` events, best first, each with its place. Level players share a place. */
+  function ranked(people, key, pos, least) {
+    const m = metric(key);
+    const list = people.filter((p) => p.pos === pos && p.x[key] && p.x[key][0] >= least).map((p) => ({ p, v: mean(p.x[key]), n: p.x[key][0] })).sort((a, b) => (m.up ? b.v - a.v : a.v - b.v) || b.n - a.n);
+    list.forEach((q, i) => { q.place = i && Math.abs(list[i - 1].v - q.v) < 1e-9 ? list[i - 1].place : i + 1; });
+    return list;
+  }
+  /*
+   * Dots of radius r side by side on a line: how far each one is off it, so that they touch and do not hide each other. xs in any
+   * order. half: the farthest a middle may be. Where there is no room left they do overlap, at the least crowded height.
+   */
+  function swarm(xs, r, half) {
+    const order = xs.map((x, i) => [x, i]).sort((a, b) => a[0] - b[0]);
+    const out = xs.map(() => 0);
+    const placed = [];
+    const levels = [0];
+    for (let d = r; d <= half; d += r) levels.push(d, -d);
+    let from = 0;
+    for (const [x, i] of order) {
+      while (from < placed.length && placed[from][0] < x - 2 * r) from++;
+      const near = placed.slice(from);
+      const free = (y) => near.reduce((least, q) => Math.min(least, Math.hypot(q[0] - x, q[1] - y)), Infinity);
+      const y = levels.find((l) => free(l) >= 2 * r - 1e-6);
+      out[i] = y != null ? y : levels.reduce((best, l) => (free(l) > free(best) + 1e-9 ? l : best), 0);
+      placed.push([x, out[i]]);
+    }
+    return out;
+  }
+
   /* ---------- who they played ---------- */
   /*
    * How much each team lifts or lowers what the other side does, for one measure. Every number is first held against the average
@@ -454,5 +484,5 @@
     return { n: both.length, ahead: sum / both.length };
   }
 
-  VB.league = { METRICS, metric, FOR, POS, WINS, TEAM, PLAYER, tally, positions, build, averages, stands, strength, adjusted, setsOf, value, wins, range, ladder, traits, place, like, nearest, check, mean, join };
+  VB.league = { METRICS, metric, FOR, POS, WINS, TEAM, PLAYER, tally, positions, build, averages, stands, ranked, swarm, strength, adjusted, setsOf, value, wins, range, ladder, traits, place, like, nearest, check, mean, join };
 })(typeof window !== 'undefined' ? window : globalThis);

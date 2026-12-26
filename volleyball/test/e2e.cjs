@@ -53,6 +53,7 @@ const ok = (m) => console.log('ok  ' + m);
   assert.equal(await p.evaluate(() => VB.app.team().name), 'Ridgeline');
   await p.evaluate(() => VB.app.setScope({ teamId: 'sample-copper', matchIds: null }));
   await go('#/attackers/7');
+  await p.getByRole('button', { name: 'Every swing', exact: true }).click();
   await p.locator('.maps .route').nth(5).focus();
   await p.keyboard.press('Enter');
   await p.waitForSelector('.watch[open]');
@@ -188,9 +189,11 @@ const ok = (m) => console.log('ok  ' + m);
   await p.waitForSelector('.watch[open]');
   assert.equal(await p.locator('.cliplist li').count(), 1);
   await p.keyboard.press('Escape');
-  await p.locator('.filters select[aria-label="Whoever passed"]').selectOption('own');
+  await p.locator('.filter-btn').click();
+  await p.locator('.filter-panel .chip', { hasText: 'They passed' }).click();
   assert.match(await p.locator('.main-head .muted').textContent(), new RegExp(`^${split.own} of `));
-  await p.locator('.filters .linkbtn').click();
+  await p.keyboard.press('Escape');
+  await p.locator('.filters > .linkbtn').click();
   ok(`first ball splits by who passed (#7: ${split.own} after passing it, ${split.mate} after a teammate), and each mark plays its clip`);
 
   /* Drawing on a paused clip: it stays, and the clip stops on it */

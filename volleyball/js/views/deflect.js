@@ -5,7 +5,7 @@
   const S = VB.stats;
   const D = VB.deflect;
   const T = VB.touches;
-  const MARK = { kept: 'dug', beaten: 'kill', covered: 'blocked' };
+  const MARK = { kept: 'dug', beaten: 'lost', covered: 'back' };
   const pct = (a, b) => (b.length ? S.pct(a.length / b.length) : '–');
   let front = '';
 
@@ -34,7 +34,7 @@
         can.length ? h('button', { type: 'button', class: 'btn small no-print', onclick: () => VB.markSpots(can, { title: team.name, closed: again }) }, blind.length ? 'Mark the rest on film' : 'Change the marks') : null),
       h('div', { class: 'maps' },
         h('div', {}, known.length ? map(known, play) : h('p', { class: 'blank-line' }, 'No block touches from there with a spot.'),
-          VB.views.markKey([['dug', 'Kept up'], ['kill', 'Lost the point'], ['blocked', 'Back to the hitters']]),
+          VB.views.markKey([['dug', 'Kept up'], ['lost', 'Lost the point'], ['back', 'Back to the hitters']]),
           h('p', { class: 'muted small' }, 'Their own court with the net near the top. Each line runs from the block to where the ball was played or came down. Stuffs are left out.')),
         h('div', {},
           h('p', {}, `${ui.count(all.length, 'touch', 'touches')} that were not a stuff: ${by(all, 'kept').length} kept up, ${lost.length} lost, ${by(all, 'covered').length} back to the hitters.`,
@@ -83,7 +83,7 @@
       const ct = court.make({ dir: VB.geo.DIR[a.from] || 'up', px: 340, view: { x0: -3.6, x1: 12.6, y0: -4.6, y1: 13 }, label: 'Click where the ball came down' });
       const m = r.prev.hit.mid || (r.hit.at && T.flip(r.hit.at));
       if (m) { const q = ct.at(m); ct.svg.append(s('circle', { cx: q[0], cy: q[1], r: 5, class: 'block-at' })); }
-      if (a.offBlock) ct.svg.append(court.landMark(ct.at(a.offBlock), 'kill', 5.5));
+      if (a.offBlock) ct.svg.append(court.landMark(ct.at(a.offBlock), 'lost', 5.5));
       ct.svg.classList.add('to-click');
       ct.svg.addEventListener('click', (e) => { keep(ct.toCourt(e).map((v) => Math.round(v * 100) / 100)); const n = rows.findIndex((x, k) => k > i && !x.attack.offBlock); if (n >= 0) open(n); else { paint(); ui.toast(done() === rows.length ? 'All of them are marked.' : 'That was the last one after this. Some before it are not marked.'); } });
       count.textContent = `${done()} of ${rows.length} marked`;

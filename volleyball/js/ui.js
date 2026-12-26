@@ -28,9 +28,9 @@
     camera: 'M3 7h11a1 1 0 0 1 1 1v2.600l5-3v8.800l-5-3V16a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z',
     full: 'M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM4 15h2v3h3v2H4zM18 15h2v5h-5v-2h3z',
     left: 'M15 5l-7 7 7 7', more: 'M5 12h.01M12 12h.01M19 12h.01', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18',
-    down: 'M6 9l6 6 6-6', layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',
+    down: 'M6 9l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', filter: 'M4 5h16l-6.200 7.600v5.400l-3.600 1.800v-7.200z', layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',
   };
-  const STROKED = new Set(['left', 'more', 'plus', 'x', 'down', 'layers']);
+  const STROKED = new Set(['left', 'more', 'plus', 'x', 'down', 'up', 'layers', 'filter']);
   function icon(name, size = 18) {
     const st = STROKED.has(name);
     return s('svg', { viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true', class: 'icon' },

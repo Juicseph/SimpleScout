@@ -64,7 +64,7 @@
       const placed = rows.filter((r) => r.zone);
       const top = Math.max(...S.mix(placed, (r) => r.zone).map((m) => m.share), 0.2);
       const map = view === 'spots'
-        ? court.spots(placed, { label: 'Where every serve went', point: (r) => r.spot, mark: (r) => (r.ace ? 'kill' : r.pass != null && r.pass <= 1 ? 'blocked' : 'dug'), onplay: play })
+        ? court.spots(placed, { label: 'Where every serve went', point: (r) => r.spot, mark: (r) => (r.ace ? 'kill' : r.pass != null && r.pass <= 1 ? 'near' : 'dug'), onplay: play })
         : court.zones(placed, {
           label: 'Serves by zone', edge: 'Out', onplay: play,
           cell: (rs) => { const a = T.passAvg(rs); return view === 'pass' ? { big: VB.views.avg(a), sub: ui.count(rs.length, 'serve'), t: rs.length < 4 ? 0.1 : (3 - a) / 2.4, ramp: 'kill', tip: tips(rs) } : { big: S.pct(rs.length / placed.length), sub: `${VB.views.avg(a)} pass`, t: rs.length / placed.length / top, tip: tips(rs) }; },
@@ -72,7 +72,7 @@
       const lines = S.mix(rows, (r) => r.num).map(({ id, rows: rs }) => line(VB.app.who(id), rs, rows));
       root.append(h('div', { class: 'maps' },
         h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Where they go'), ui.segmented([{ value: 'zones', label: 'Share' }, { value: 'pass', label: 'Pass allowed' }, { value: 'spots', label: 'Every serve' }], view, (v) => { view = v; VB.app.render(); }, 'Show')), map,
-          view === 'spots' ? key([['kill', 'Ace'], ['blocked', '0 or 1 pass'], ['dug', '2 or 3 pass']]) : null,
+          view === 'spots' ? key([['kill', 'Ace'], ['near', '0 or 1 pass'], ['dug', '2 or 3 pass']]) : null,
           h('p', { class: 'muted small' }, `Seen from behind the server. Zone numbers are the receivers'.${view === 'pass' ? ' Darker means a worse pass.' : ''}`)),
         h('section', {}, h('h2', {}, who ? 'By serve and target' : 'By server'), VB.views.sheet(who ? 'Serve' : 'Server', COLS, who ? S.mix(rows, (r) => r.type).map((m) => line(m.id, m.rows, rows)) : lines, play, cfg.minN))));
 

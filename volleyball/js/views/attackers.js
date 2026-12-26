@@ -4,7 +4,7 @@
   const { h, ui, store, court } = VB;
   const S = VB.stats;
   const T = VB.touches;
-  const ui_ = { zones: 9, metric: 'share', routes: 'all', f: {} };
+  const ui_ = { zones: 9, metric: 'share', routes: 'bands', f: {} }; // f: what is picked of each filter, such as { rot: ['1', '6'] }
 
   // Six headline numbers. Each one opens its clips.
   const isKill = (r) => r.result === 'kill';
@@ -71,15 +71,15 @@
 
   // Only what this hitter has swings for, and nothing where that leaves no choice.
   const FILTERS = (cfg, setters, passers, swings) => [
-    ['phase', 'Every phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), (r, v) => r.phase === v],
-    passers ? ['passer', 'Whoever passed', [{ value: 'own', label: 'They passed' }, { value: 'mate', label: 'A teammate passed' }], (r, v) => r.passer === v] : null,
-    setters.length > 1 ? ['setNo', 'Every setter', setters.map((n) => ({ value: n, label: `Set by ${VB.app.who(n)}` })), (r, v) => r.setNo === v] : null,
-    ['type', 'Every set', cfg.setTypes.map((t) => ({ value: t.id, label: VB.setName(t.id) })), (r, v) => r.type === v],
-    ['pass', 'Every pass', VB.PASSES.map((p) => ({ value: String(p.id), label: p.id + ' pass' })), (r, v) => String(r.pass) === v],
-    ['rot', 'Every rotation', [1, 6, 5, 4, 3, 2].map((n) => ({ value: String(n), label: 'Rotation ' + n })), (r, v) => String(r.rot) === v],
-    ['stage', 'Whole set', S.STAGES.map((x) => ({ value: x.id, label: x.label + ' in set' })), (r, v) => r.stage === v],
-    ['shot', 'Every shot', VB.SHOTS.map((x) => ({ value: x.id, label: x.name || x.label })), (r, v) => r.shot === v],
-    ['result', 'Every result', VB.RESULTS.map((x) => ({ value: x.id, label: x.label })), (r, v) => r.result === v],
+    ['phase', 'Phase', VB.PHASES.map((p) => ({ value: p.id, label: p.label })), (r, v) => r.phase === v],
+    passers ? ['passer', 'Who passed', [{ value: 'own', label: 'They passed' }, { value: 'mate', label: 'A teammate passed' }], (r, v) => r.passer === v] : null,
+    setters.length > 1 ? ['setNo', 'Set by', setters.map((n) => ({ value: n, label: VB.app.who(n), long: `Set by ${VB.app.who(n)}` })), (r, v) => r.setNo === v] : null,
+    ['type', 'Set', cfg.setTypes.map((t) => ({ value: t.id, label: VB.setName(t.id) })), (r, v) => r.type === v],
+    ['pass', 'Pass', VB.PASSES.map((p) => ({ value: String(p.id), label: String(p.id), long: p.id + ' pass' })), (r, v) => String(r.pass) === v],
+    ['rot', 'Rotation', [1, 6, 5, 4, 3, 2].map((n) => ({ value: String(n), label: String(n), long: 'Rotation ' + n })), (r, v) => String(r.rot) === v],
+    ['stage', 'Part of the set', S.STAGES.map((x) => ({ value: x.id, label: x.label, long: x.label + ' in set' })), (r, v) => r.stage === v],
+    ['shot', 'Shot', VB.SHOTS.map((x) => ({ value: x.id, label: x.name || x.label })), (r, v) => r.shot === v],
+    ['result', 'Result', VB.RESULTS.map((x) => ({ value: x.id, label: x.label })), (r, v) => r.result === v],
   ].filter(Boolean).map(([k, label, opts, test]) => [k, label, opts.filter((o) => swings.some((r) => test(r, o.value))), test]).filter(([, , opts]) => opts.length > 1);
 
   VB.views.attackers = function attackers(root, [num]) {
@@ -115,7 +115,7 @@
     };
 
     if (!num) {
-      main.append(h('div', { class: 'main-head' }, h('h2', {}, 'Everyone'), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Contact and landing of each attack. Trace runs in the film room to add approaches.')), court.resultLegend(all),
+      main.append(h('div', { class: 'main-head' }, h('h2', {}, 'Everyone'), h('span', { class: 'muted' }, court.hasRuns(all) ? 'Average approach on each set, and where the ball went.' : 'Where the ball went. Trace runs in the film room to add approaches.')), court.bandLegend(all),
         h('div', { class: 'rcards' }, nums.map(([n, rs]) => card(rs, VB.app.who(n), `${VB.label(VB.POSITIONS, posOf(n)) || 'No position'}, ${ui.count(rs.length, 'attack')}`, () => VB.app.go(`#/attackers/${n}`), VB.posColor(posOf(n))))), VB.views.toneKey(`${team.name}’s average`),
         VB.views.blockTable(all, cfg.minN) || '');
       return;
@@ -125,20 +125,26 @@
     main.append(body);
     const defs = FILTERS(cfg, S.mix(all, (r) => r.setNo).map((m) => m.id), by1.size, by.get(num));
     // A choice made for another hitter stays only if this one has it too.
-    for (const k of Object.keys(ui_.f)) if (!defs.some(([id, , opts]) => id === k && opts.some((o) => o.value === ui_.f[k]))) delete ui_.f[k];
+    for (const k of Object.keys(ui_.f)) { const d = defs.find(([id]) => id === k); ui_.f[k] = d ? ui_.f[k].filter((v) => d[2].some((o) => o.value === v)) : []; if (!ui_.f[k].length) delete ui_.f[k]; }
+    const again = () => VB.stay.during(paint);
+    // What passes every filter, or every filter but one.
+    const left = (rows, but) => rows.filter((r) => defs.every(([k, , , test]) => k === but || !ui_.f[k] || ui_.f[k].some((v) => test(r, v))));
+    const flip = (k, v) => { const now = ui_.f[k] || []; ui_.f[k] = now.includes(v) ? now.filter((x) => x !== v) : [...now, v]; if (!ui_.f[k].length) delete ui_.f[k]; again(); };
     function paint() {
       const base = by.get(num);
-      const rows = base.filter((r) => defs.every(([k, , , test]) => !ui_.f[k] || test(r, ui_.f[k])));
-      const active = defs.some(([k]) => ui_.f[k]);
+      const rows = left(base);
+      const picked = defs.flatMap(([k, , opts]) => opts.filter((o) => (ui_.f[k] || []).includes(o.value)).map((o) => ({ label: o.long || o.label, off: () => flip(k, o.value) })));
+      const active = picked.length > 0;
       const title = VB.app.who(num);
       const play = (rs, t) => VB.watch(rs, rs.length === 1 ? t : `${title}: ${t}`);
       const spots = rows.filter((r) => r.contact);
       const traced = rows.filter((r) => r.a.path.length > 1);
       const landed = rows.filter((r) => r.zone9 != null);
-      const avg = ui_.routes === 'avg' && traced.length > 1;
-
       const map = court.make({ px: 380, view: { x0: -1.8, x1: 10.8, y0: traced.length ? -8.6 : -6.6, y1: 10.6 }, label: `Route map for ${title}` });
-      court.drawRoutes(map, rows, { onplay: play, typical: avg, faint: avg, r: 4.2 });
+      // Bands for the habits, single swings for the details. With few swings the bands are single lines anyway.
+      const bundled = VB.bands.bundle(rows).bands.length > 0;
+      const bands = bundled && ui_.routes === 'bands';
+      if (bands) court.drawBands(map, rows, { onplay: play, labels: 3, typical: traced.length > 1, r: 4.2 }); else court.drawRoutes(map, rows, { onplay: play, r: 4.2 });
       const shotRows = S.mix(rows, (r) => r.shot);
       const tells = S.attackerTells(all, num, title).filter((t) => t.z >= 1); // they are on Tendencies
       const types = S.mix(rows, (r) => r.type);
@@ -148,24 +154,27 @@
         h('div', { class: 'main-head' }, h('h2', {}, VB.views.named(title)), VB.views.pos(posOf(num), (VB.byId(VB.POSITIONS, posOf(num)) || {}).name), h('span', { class: 'muted' }, `${active ? `${rows.length} of ` : ''}${ui.count(base.length, 'attack')}`), VB.replay.testButton(rows, `Against ${title}`),
           h('span', { class: 'grow' }), rows.length ? h('button', { type: 'button', class: 'btn', onclick: () => play(rows, 'all attacks') }, ui.icon('play', 14), 'Watch all') : null,
           h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => ui.menu(e.currentTarget, [{ label: 'Player reel', run: () => VB.views.playerReel(num) }, { label: 'Recruiting video', run: () => VB.views.recruiting(num) }]) }, 'Make a reel', ui.icon('down', 14))),
-        h('div', { class: 'filters' }, defs.map(([k, label, opts]) => ui.select([{ value: '', label }, ...opts], ui_.f[k], (v) => { ui_.f[k] = v; paint(); }, { class: ui_.f[k] ? 'set' : '', 'aria-label': label })),
-          active ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { ui_.f = {}; paint(); } }, 'Clear') : null),
+        defs.length ? VB.views.filters({
+          id: 'attackers', tags: picked, clear: () => { ui_.f = {}; again(); }, count: `${active ? `${rows.length} of ` : ''}${ui.count(base.length, 'attack')}`,
+          groups: () => defs.map(([k, label, opts, test]) => { const rest = left(base, k); return { label, options: opts.map((o) => ({ ...o, n: rest.filter((r) => test(r, o.value)).length, on: (ui_.f[k] || []).includes(o.value), toggle: () => flip(k, o.value) })) }; }),
+        }) : null,
         VB.views.kpis(rows, title, cfg.minN, all.filter((r) => r.num !== num)), h('div', { class: 'under-kpis' }, VB.views.toneKey('the rest of the team'), h('span', { class: 'more-on' }, tells.length ? h('a', { class: 'linkbtn', href: `#/tendencies/tells/${num}` }, 'Strongest tells') : null, h('a', { class: 'linkbtn', href: `#/playerslike/${num}` }, 'Similar players'))),
         rows.length ? [
           h('div', { class: 'maps' },
-            h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), traced.length < 2 ? null : ui.segmented([{ value: 'all', label: 'Every run' }, { value: 'avg', label: 'Average by set' }], ui_.routes, (v) => { ui_.routes = v; paint(); }, 'Route map detail')),
-              court.resultLegend(rows), map.svg,
+            h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), bundled ? ui.segmented([{ value: 'bands', label: 'Bands' }, { value: 'all', label: 'Every swing' }], ui_.routes, (v) => { ui_.routes = v; again(); }, 'Route map') : null),
+              bands ? court.bandLegend(rows) : court.resultLegend(rows), map.svg,
+              bands ? h('p', { class: 'muted small' }, 'The wider the band, the more swings went that way. The numbers are kills of swings, and thin lines are ways only a few went. Click any of it to watch.') : null,
               spots.length > traced.length ? h('p', { class: 'muted small' }, `${ui.count(spots.length - traced.length, 'attack')} came from a stats file, which has no approach. `, h('a', { href: `#/room/${spots.find((r) => r.a.path.length < 2).m.id}/${spots.find((r) => r.a.path.length < 2).id}` }, 'Trace them in the film room')) : null,
               spots.length < rows.length ? h('p', { class: 'muted small' }, `${ui.count(rows.length - spots.length, 'attack')} not on the map: no trace.`) : null),
-            h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Hit chart'), ui.segmented([{ value: 'share', label: 'Where' }, { value: 'kill', label: 'Kill %' }], ui_.metric, (v) => { ui_.metric = v; paint(); }, 'Hit chart measure'),
-              ui.segmented([{ value: 9, label: '9 zones' }, { value: 6, label: '6' }], ui_.zones, (v) => { ui_.zones = v; paint(); }, 'Number of zones')),
+            h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Hit chart'), ui.segmented([{ value: 'share', label: 'Where' }, { value: 'kill', label: 'Kill %' }], ui_.metric, (v) => { ui_.metric = v; again(); }, 'Hit chart measure'),
+              ui.segmented([{ value: 9, label: '9 zones' }, { value: 6, label: '6' }], ui_.zones, (v) => { ui_.zones = v; again(); }, 'Number of zones')),
               h('p', { class: 'muted small' }, 'Seen from behind the attacker. Zone numbers are the defense\'s.'),
               court.hitChart(rows, { zones: ui_.zones, metric: ui_.metric, minN: cfg.minN, px: 360, onplay: play }),
               landed.length < cfg.minN && landed.length ? h('p', { class: 'muted small' }, `Counts, not percentages: only ${landed.length} attacks here.`) : null,
               h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Shot', 'Att', 'Share', 'Kill %', 'Eff'].map((x) => h('th', { scope: 'col' }, x)))),
                 h('tbody', {}, shotRows.map((m) => { const q = S.summary(m.rows); return ui.clickable(h('tr', { class: q.ta < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, VB.label(VB.SHOTS, m.id)), h('td', {}, String(m.n)), h('td', {}, S.pct(m.share)), toned(S.pct(q.killPct), m.rows, VB.views.hitTone.kill), toned(S.eff(q.eff), m.rows, VB.views.hitTone.eff)), null, () => play(m.rows, VB.label(VB.SHOTS, m.id).toLowerCase())); }))))),
           VB.views.againstBlock({ rows, title, play, minN: cfg.minN }),
-          active ? null : VB.views.approachTiming({ rows, title, play, again: paint }),
+          active ? null : VB.views.approachTiming({ rows, title, play, again }),
           whoPassed({ rows, title, play, minN: cfg.minN, passes: active ? 0 : T.passes(VB.app.touches().all).filter((r) => r.teamId === team.id && r.num === num).length }),
           h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, VB.setName(m.id), `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, VB.setName(m.id)), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]
           : h('p', { class: 'blank-line' }, 'No attacks match these filters.'));

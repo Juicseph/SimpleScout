@@ -39,7 +39,7 @@
       out.push(s('path', { class: 'fl-dig ' + (how || ''), d: trail(F, Array.from({ length: 25 }, (_, i) => [seen([q[0] + 0.45 * Math.cos((i / 24) * 6.2832), q[1] + 0.45 * Math.sin((i / 24) * 6.2832)]), 0])) }));
       if (how) out.push(s('text', { class: 'fl-word ' + how, x: f1(c[0]), y: f1(c[1] + 24), 'text-anchor': 'middle' }, SHORT[how]));
     }
-    if (X.whole(a) && a.land && a.land[1] > 0) { const c = put(a.land); if (c) out.push(s('g', { class: 'fl-spot' }, s('circle', { cx: f1(c[0]), cy: f1(c[1]), r: 9, class: 'fl-back' }), VB.court.landMark(c, a.result, 5))); }
+    if (X.whole(a) && a.land && a.land[1] > 0) { const c = put(a.land); if (c) out.push(s('g', { class: 'fl-spot' }, s('circle', { cx: f1(c[0]), cy: f1(c[1]), r: 9, class: 'fl-back' }), VB.court.landMark(c, a.result === 'kill' ? 'lost' : a.result, 5))); }
     return out;
   }
 

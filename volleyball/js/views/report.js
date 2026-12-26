@@ -33,7 +33,7 @@
       return h('article', { class: 'sheet-card' },
         h('header', {}, h('h3', {}, VB.views.named(title)), VB.views.pos(tag)),
         h('p', { class: 'sheet-line' + (small ? ' dim' : '') }, h('b', {}, String(x.ta)), ' att ', h('b', { class: small || rs === all ? '' : VB.views.hitTone.kill(rs, all) }, S.pct(x.killPct)), ' kill ', h('b', { class: small || rs === all ? '' : VB.views.hitTone.eff(rs, all) }, S.eff(x.eff)), ' eff', small ? h('em', { class: 'flag' }, 'small sample') : null),
-        h('div', { class: 'sheet-art' }, watchable(h('div', {}, court.mini(rs, { px: 106, still: true, view: { x0: -1.6, x1: 10.6, y0: runs ? -7.6 : -4.8, y1: 10.4 } })), rs, title), h('div', {}, court.hitChart(rs, { px: 112, compact: true, minN: cfg.minN, onplay: play }))),
+        h('div', { class: 'sheet-art' }, watchable(h('div', {}, court.mini(rs, { px: 106, view: { x0: -1.6, x1: 10.6, y0: runs ? -7.6 : -4.8, y1: 10.4 } })), rs, title), h('div', {}, court.hitChart(rs, { px: 112, compact: true, minN: cfg.minN, onplay: play }))),
         h('dl', {}, lines.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])));
     };
     // Too few swings to say anything about: named in one line instead of a card.
@@ -79,6 +79,6 @@
           h('tbody', {}, lines.map(([label, rs]) => watchable(h('tr', { class: rs.length < cfg.minN ? 'small-n' : '' }, h('th', { scope: 'row' }, label), h('td', {}, String(rs.length)), h('td', { class: 'sheet-lanes' }, laneBar(rs)), h('td', {}, top(rs, (r) => r.num || null, (n) => '#' + n)), h('td', {}, top(rs, (r) => r.type || null, VB.setName))), rs, label.toLowerCase()))))),
         h('section', {}, h('h2', {}, 'Strongest tells'), h('ul', {}, tells.map((t) => watchable(h('li', {}, h('b', {}, t.who === 'Setter' ? t.cond[0].toUpperCase() + t.cond.slice(1) : `${t.who}${t.cond === 'overall' ? '' : ' ' + t.cond}`), ` ${t.outcome}, ${t.k} of ${t.n}`), t.rows, t.cond)), tells.length ? null : h('li', {}, 'Nothing lopsided enough yet.')),
           h('h2', {}, 'Game plan'), notes)),
-      h('footer', {}, `${runs ? 'Maps show the approach (thin line), average run (thick) and ball' : 'Maps show the ball from contact to landing'}: orange dot kill, ring dug, cross error. Zones are the defense's. Rotation is the setter's zone. Efficiency is (kills − errors − blocked) / attempts. Faded or counted: under ${cfg.minN}. Blue: better than the teams they faced, or for a hitter, than the team. Red: worse. Where: `, VB.LANES.map((l) => h('span', { class: 'sheet-key' }, h('i', { style: { background: l.color } }), l.label.toLowerCase()))))));
+      h('footer', {}, `Maps: a wider band is more swings that way, blue inside is kills, a red cross an error${runs ? ', a black line the average approach' : ''}. Zones are the defense's. Rotation is the setter's zone. Efficiency is (kills − errors − blocked) / attempts. Faded or counted: under ${cfg.minN}. Blue: better than the teams they faced, or for a hitter, than the team. Red: worse. Where: `, VB.LANES.map((l) => h('span', { class: 'sheet-key' }, h('i', { style: { background: l.color } }), l.label.toLowerCase()))))));
   };
 })();

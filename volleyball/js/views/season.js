@@ -83,7 +83,7 @@
       const every = Math.ceil(46 / gap);
       data.forEach((d, i) => { if (i % every === 0) el.append(s('text', { x: x(i), y: H - 7, class: 'tr-tick mid' }, day(d.m))); });
       for (const p of t.list) {
-        const g = s('g', { class: 'tr-dot' + (p.out ? ' out' : '') + (p.few ? ' few' : '') + (goal != null && VB.goals.meets(p.v, goal, k) ? ' met' : '') }, s('rect', { x: x(p.i) - gap / 2, width: gap, y: 0, height: H, class: 'tr-hit' }), s('circle', { cx: x(p.i), cy: y(p.v), r: p.out ? 5.5 : 4.5 }));
+        const g = s('g', { class: 'tr-dot' + (p.out ? ' out' + (p.good ? ' up' : '') : '') + (p.few ? ' few' : '') + (goal != null && VB.goals.meets(p.v, goal, k) ? ' met' : '') }, s('rect', { x: x(p.i) - gap / 2, width: gap, y: 0, height: H, class: 'tr-hit' }), s('circle', { cx: x(p.i), cy: y(p.v), r: p.out ? 5.5 : 4.5 }));
         if (p.out) g.append(s('text', { x: x(p.i), y: y(p.v) + (p.out > 0 ? -10 : 18), class: 'tr-val' }, k.fmt(p.v)));
         ui.tip(g, () => tipFor(t, p));
         el.append(ui.clickable(g, `${k.label} ${k.fmt(p.v)} against ${versus(p.m)}, ${p.n} ${k.of}. Watch.`, () => play(p.rows, `${whose ? VB.app.who(whose) : team.name}: ${k.label.toLowerCase()}, ${versus(p.m)}`)));
@@ -157,7 +157,7 @@
       const x = t && t.list.find((p) => p.m === d.m);
       if (!x) return h('td', {}, '–');
       const tone = t.ranges && !x.few ? VB.tone.grade(((x.v - t.mean) / (x.hi - x.lo)) * 5.15, !t.metric.up) : ''; // the range is 99% wide
-      const td = h('td', { class: 'own' + (x.few ? ' few' : '') + (x.out ? ' out' : '') + (tone ? ' tone ' + tone : '') }, h('span', {}, t.metric.fmt(x.v)), h('small', {}, x.out ? (x.good ? 'better' : 'worse') : String(x.n)));
+      const td = h('td', { class: 'own' + (x.few ? ' few' : '') + (x.out ? ' out' + (x.good ? ' up' : '') : '') + (tone ? ' tone ' + tone : '') }, h('span', {}, t.metric.fmt(x.v)), h('small', {}, x.out ? (x.good ? 'better' : 'worse') : String(x.n)));
       ui.tip(td, () => tipFor(t, x));
       return ui.clickable(td, `${label}, ${t.metric.label} ${t.metric.fmt(x.v)} against ${versus(d.m)}. Watch.`, () => play(x.rows, `${label}: ${t.metric.label.toLowerCase()}, ${versus(d.m)}`));
     };

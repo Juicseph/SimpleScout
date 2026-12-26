@@ -1842,7 +1842,9 @@ async function league(b) {
   await go('#/attackers/7');
   await p.waitForFunction(() => /^Outside average \./.test((document.querySelectorAll('.kpi-avg')[1] || {}).textContent || ''));
   eq((await heads(p.locator('.kpi-avg')))[1], `Outside average ${eff(backup.attacks.filter((a) => a.pos === 'OH'))}`, 'a hitter’s page says the average for the position');
-  await p.locator('.filters select').first().selectOption({ index: 1 });
+  await p.locator('.filter-btn').click();
+  await p.locator('.filter-panel .chip').first().click();
+  await p.keyboard.press('Escape');
   await p.waitForFunction(() => ![...document.querySelectorAll('.kpi-avg')].some((x) => x.textContent));
   console.log('ok  and leaves it out when only some swings are on view');
   await go('#/serve');
@@ -1930,8 +1932,8 @@ async function tabs(b) {
   const HREF = { 'Who gets it': '#/setter', 'Best option': '#/setter/best', 'Setting spot': '#/setter/spot', 'Speed and accuracy': '#/setter/speed' };
   await go('#/setter');
   eq(await p.locator('main .tabs a').evaluateAll((l) => Object.fromEntries(l.map((a) => [a.textContent, a.getAttribute('href')]))), HREF, 'four tabs on the Setter page');
-  // Addresses a coach may have saved. Each opens the page the old one went into, at that part of it.
-  const at = () => p.evaluate(() => { const part = [...document.querySelectorAll('main [data-part]')].find((x) => Math.abs(x.getBoundingClientRect().top) < 40); return [location.hash, document.querySelector('.subbar .on').textContent, (document.querySelector('main .tabs .on') || {}).textContent, (document.querySelector('main .picks .on') || {}).textContent || (part && part.dataset.part) || '']; });
+  // Addresses a coach may have saved. Each opens the page the old one went into, with that part of it just below the slim bar.
+  const at = () => p.evaluate(() => { const part = [...document.querySelectorAll('main [data-part]')].find((x) => { const { top } = x.getBoundingClientRect(); return top > 50 && top < 100; }); return [location.hash, document.querySelector('.subbar .on').textContent, (document.querySelector('main .tabs .on') || {}).textContent, (document.querySelector('main .picks .on') || {}).textContent || (part && part.dataset.part) || '']; });
   for (const [from, want] of [['#/tempo', ['#/setter/speed', 'Setter', 'Speed and accuracy', 'Speed']], ['#/setter/accuracy', ['#/setter/speed', 'Setter', 'Speed and accuracy', 'Accuracy']], ['#/setter/forecast', ['#/setter', 'Setter', 'Who gets it', 'forecast']],
     ['#/setter/middle', ['#/setter/best', 'Setter', 'Best option', 'middle']], ['#/story', ['#/story', 'Why they win and lose', 'One match', '']], ['#/beaten', ['#/beaten', 'Why they win and lose', 'Lost sets', '']], ['#/teamslike', ['#/teamslike', 'Similar teams and players', 'Teams', '']],
     ['#/playerslike/11', ['#/playerslike', 'Similar teams and players', 'Players', '']], ['#/stops/challenges', ['#/stops/challenges', 'Timeouts', 'Challenges', '']]]) {

@@ -67,7 +67,7 @@ async function fromSample() {
 
   // From a stat: the clips behind it, starting at the attack on screen.
   await p.evaluate(() => { VB.app.setScope({ teamId: 'sample-copper', matchIds: null }); location.hash = '#/attackers/7'; });
-  await p.waitForSelector('.maps .route');
+  await p.waitForSelector('.maps .band');
   const row = await p.evaluate(() => { const r = VB.app.rows().filter((x) => x.a.num === '7' && x.a.type === 'Go').sort(VB.stats.order); VB.watch(r, 'Go'); return { n: r.length, rally: r[0].a.rally, t: r[0].a.t }; });
   await in3d(p, 'Watch in 3D');
   f = await viewer(p);

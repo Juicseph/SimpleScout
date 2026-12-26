@@ -6,7 +6,7 @@
   const T = VB.touches;
   const P = VB.pace;
 
-  const mark = (r) => (r.ace ? 'kill' : r.pass != null && r.pass <= 1 ? 'blocked' : 'dug');
+  const mark = (r) => (r.ace ? 'kill' : r.pass != null && r.pass <= 1 ? 'near' : 'dug');
   const did = (r) => (r.ace ? 'Ace' : `${r.pass} pass`);
 
   // serves: this team's. faced: the serves at this team. all: every serve in the film, which says what a pass is worth.
@@ -52,9 +52,9 @@
     if (lines.length) {
       root.append(h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Every serve')),
         VB.views.strip([...by].sort((a, b) => b.avg - a.avg).map((m) => ({ label: `#${m.id}`, name: VB.app.who(m.id), rows: m.rows.filter((r) => r.mph != null), avg: m.avg })), {
-          title: 'Every serve by speed', value: (r) => r.mph, step: 5, tick: (v) => String(v), unit: ' mph', text: (v) => mphOf(v), color: () => 'var(--team, var(--accent))', mark, play,
+          title: 'Every serve by speed', value: (r) => r.mph, step: 5, tick: (v) => String(v), unit: ' mph', text: (v) => mphOf(v), color: () => 'var(--data)', mark, play,
           tip: (r) => [`${did(r)}${r.passer ? `, #${r.passer} passing` : ''}`, `${r.sec.toFixed(2)} s to the pass, ${r.type.toLowerCase()}`, `Set ${r.set}, ${r.own}–${r.opp}`],
-        }), VB.views.markKey([['kill', 'Ace'], ['blocked', '0 or 1 pass'], ['dug', '2 or 3 pass']])));
+        }), VB.views.markKey([['kill', 'Ace'], ['near', '0 or 1 pass'], ['dug', '2 or 3 pass']])));
       root.append(h('section', {}, h('h2', {}, 'Server by server'), VB.views.sheet('Server', ['Timed', 'Average', 'Fastest', 'Time to the pass', 'Pass allowed', 'Earned, faster half', 'Earned, slower half', 'Points apart'], lines, play, minN, 'pace-table'), VB.views.toneKey('their other servers, or their own slower half'),
         h('p', { class: 'muted small' }, 'Earned: how often the serving side wins the point after a pass like the one it forced. A server needs 12 timed serves to be split in halves. Misses have no pass, so they are not timed: weigh them on Serve risk.')));
     }

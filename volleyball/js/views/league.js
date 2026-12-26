@@ -55,6 +55,8 @@
       const mine = g.people.filter((p) => p.teamId === team.id && p.x[about] && p.x[about][0]).sort((a, b) => b.x[about][0] - a.x[about][0]);
       const rows = rowsFor(about, team.id);
       const minN = store.settings().minN;
+      const what = { hit: 'hitting', pass: 'passing', allow: 'serving', dig: 'digging', off: 'setting' }[about];
+      const dots = VB.views.dotLines({ g, key: about, conf, avg, team, what, least: g.matches.length < 10 ? minN : Math.max(minN, about === 'off' ? 60 : 25), of: { hit: 'swings', pass: 'passes', allow: 'serves in', dig: 'dig tries', off: 'balls set' }[about] });
       const line = (who, label, pos, list) => {
         const a = L.adjusted(who, about, st);
         const base = (avg[pos] && avg[pos][about].n >= 100 ? avg[pos] : avg.all)[about];
@@ -62,16 +64,17 @@
         const v = a.v == null ? a.raw : a.v;
         const d = base.v == null ? null : v - base.v;
         const tone = L.stands([x[0], v * x[0], 0], base, m);
-        return { label, n: x[0], rows: list, hint: pos ? NAMES[pos].replace(/s$/, '') : null, cells: [String(x[0]), m.fmt(a.raw), base.v == null ? '–' : m.fmt(base.v), foes(who, a, label), a.v == null ? { text: '–' } : { text: m.fmt(a.v), tone }, d == null ? '–' : gap(d, m, tone, x[0] < minN)] };
+        return { label, n: x[0], rows: list, hint: pos ? NAMES[pos].replace(/s$/, '') : null, cells: [String(x[0]), m.fmt(a.raw), base.v == null ? '–' : m.fmt(base.v), foes(who, a, label), a.v == null ? { text: '–' } : { text: m.fmt(a.v), tone }, d == null ? '–' : gap(d, m), dots.any ? (pos && dots.place(who.num)) || '–' : null].filter((c) => c !== null) };
       };
       const lines = [];
       const whole = g.team.get(team.id);
       if (whole && whole.x[about]) lines.push({ ...line(whole, 'Whole team', null, rows), plain: true });
       for (const p of mine) lines.push(line(p, library.who(team.id, p.num), p.pos, rows.filter((r) => (about === 'off' ? r.setNo : r.num) === p.num)));
       return h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, `${team.name} against the average`), ui.segmented(ABOUT, about, (v) => { about = v; VB.stay.during(() => draw(g)); }, 'Number')),
+        lines.length ? dots.node : null,
         !lines.length ? h('p', { class: 'blank-line' }, `No ${ABOUT.find((x) => x.value === about).label.toLowerCase()} by ${team.name} in this film.`) : [
-          VB.views.sheet('Player', [m.of === 'set' ? 'Balls set' : { swing: 'Swings', pass: 'Passes', 'serve in': 'Serves in', 'dig try': 'Dig tries' }[m.of], 'Number', 'Average there', 'Who they faced', 'Adjusted', 'Against average'], lines, (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN, 'league-vs'),
-          h('p', { class: 'muted small' }, `The number is ${WHAT[about]}. The average is for their position${conf ? ` in the ${VB.conf.label(conf)}` : ''}, or for everyone while the position has fewer than 100. Adjusted is what the number would be against average opponents: an opponent is judged only by its matches against other teams, so one with no other film here changes nothing. Faded rows have fewer than ${minN}. Click a player to watch, or who they faced to see each opponent.`),
+          VB.views.sheet('Player', [m.of === 'set' ? 'Balls set' : { swing: 'Swings', pass: 'Passes', 'serve in': 'Serves in', 'dig try': 'Dig tries' }[m.of], 'Number', 'Average there', 'Who they faced', 'Adjusted', 'Against average', dots.any ? 'Place' : null].filter(Boolean), lines, (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN, 'league-vs'),
+          h('p', { class: 'muted small' }, `The number is ${WHAT[about]}. The average is for their position${conf ? ` in the ${VB.conf.label(conf)}` : ''}, or for everyone while the position has fewer than 100. Adjusted is what the number would be against average opponents: an opponent is judged only by its matches against other teams, so one with no other film here changes nothing. ${dots.any ? 'Place is by the number, among everyone at the position. ' : ''}Faded rows have fewer than ${minN}. Click a player to watch, or who they faced to see each opponent.`),
           VB.views.toneKey('the average'),
         ]);
 
@@ -99,13 +102,7 @@
     const el = h('span', { class: a.n < 100 && !m.set ? 'few' : null }, m.fmt(a.v));
     return ui.tip(el, () => [h('strong', {}, `${m.label} ${m.fmt(a.v)}`), h('div', {}, m.set ? `${plural(a.n, 'set')} played` : plural(a.n, m.of)), a.lo == null ? '' : h('div', {}, `Middle half of ${a.of} players: ${m.fmt(Math.min(a.lo, a.hi))} to ${m.fmt(Math.max(a.lo, a.hi))}`)]);
   };
-  // The gap as a word and a small bar from the middle.
-  const gap = (d, m, tone, few) => {
-    const good = m.up ? d > 0 : d < 0;
-    const w = Math.min(50, (Math.abs(d) / { hit: 0.2, off: 0.2, pass: 0.6, allow: 0.6, dig: 0.2 }[m.key]) * 50);
-    const zero = m.fmt(Math.abs(d)) === m.fmt(0);
-    return h('span', { class: `gapbar ${few ? '' : tone}` }, h('b', {}, zero ? 'Same' : `${m.fmt(Math.abs(d))} ${good ? 'better' : 'worse'}`), h('i', { 'aria-hidden': 'true' }, h('u', { style: { [good ? 'left' : 'right']: '50%', width: `${w}%` } })));
-  };
+  const gap = (d, m) => (m.fmt(Math.abs(d)) === m.fmt(0) ? 'Same' : `${m.fmt(Math.abs(d))} ${(m.up ? d > 0 : d < 0) ? 'better' : 'worse'}`);
 
   /* What a number is made of, to watch. */
   function rowsFor(key, teamId) {

@@ -41,11 +41,13 @@ const errors = [];
         VB.app.setScope({ teamId: 'lib-t0', matchIds: null, visit: null });
         if (location.hash === '#/' + at) VB.app.render(); else location.hash = '#/' + at;
         await wait(90);
+        const more = document.querySelector('.filter-btn');
+        if (more) more.click(); // the filters in the panel are measured too
       },
       async change([k, n]) {
         const find = () => list().filter((x) => key(x) === k)[n];
         const e = find();
-        if (!e) return null;
+        if (!e || e.disabled) return null;
         scrollTo(0, Math.max(0, e.getBoundingClientRect().top + scrollY - innerHeight * 0.55));
         await wait(30);
         const was = { top: e.getBoundingClientRect().top, y: scrollY, hash: location.hash };

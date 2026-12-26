@@ -36,7 +36,7 @@
       h('p', { class: 'muted' }, `Marked by hand on ${n} of ${can.length} attacks. A block is at its highest about 0.3 s after the feet leave the floor, so leaving ${B.LATE} to ${B.EARLY} s before contact counts as on time here.`),
       tells.length ? h('div', { class: 'tells' }, tells) : h('p', { class: 'muted' }, 'Nobody is usually early or late on any set so far.'),
       VB.views.strip(by.map((g) => ({ label: `#${g.num}`, name: VB.app.who(g.num), rows: g.rows, avg: -g.usual })), {
-        title: 'When each blocker left the floor', value: (r) => -r.gap, step: 0.1, tick: (v) => (Math.abs(v) < 0.001 ? 'Contact' : Math.abs(v).toFixed(1)), unit: ' s before', text: (v) => secs(-v), short: (v) => `${v > 0 ? '−' : ''}${Math.abs(v).toFixed(2)} s`, color: () => 'var(--team, var(--accent))', mark: (r) => r.result, play, zone: [-B.EARLY, -B.LATE], zoneName: 'On time',
+        title: 'When each blocker left the floor', value: (r) => -r.gap, step: 0.1, tick: (v) => (Math.abs(v) < 0.001 ? 'Contact' : Math.abs(v).toFixed(1)), unit: ' s before', text: (v) => secs(-v), short: (v) => `${v > 0 ? '−' : ''}${Math.abs(v).toFixed(2)} s`, color: () => 'var(--data)', mark: (r) => r.result, play, zone: [-B.EARLY, -B.LATE], zoneName: 'On time',
         tip: (r) => [`${B.SAY[r.when][0].toUpperCase()}${B.SAY[r.when].slice(1)}, against ${court.describe(r)}`, `Set ${r.set}, ${r.own}–${r.opp}`],
       }), court.resultLegend(all.map(() => ({ a: { path: [] } }))),
       VB.views.sheet('Blocker', COLS, by.map((g) => line(g, VB.app.who(g.num))), play, Math.min(minN, 10), 'blocktime-table'), VB.views.toneKey('the same blocker’s other jumps'),

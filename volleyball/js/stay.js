@@ -41,7 +41,8 @@
       for (const m of marks) if (!to) to = [...main.querySelectorAll(el.tagName)].filter((x) => m.f(x) === m.key)[m.n] || null;
       if (to && focus && document.activeElement === document.body) { to.focus({ preventScroll: true }); if (caret) to.setSelectionRange(...caret); }
       touched = to;
-      const at = () => (to && seen && to.isConnected && to.getClientRects().length ? scrollY + to.getBoundingClientRect().top - box.top : about || to ? y : 0);
+      // The banner stays in the window, open or folded, so a picker in it leaves the page where it is.
+      const at = () => (to && to.closest('.page-head') ? y : to && seen && to.isConnected && to.getClientRects().length ? scrollY + to.getBoundingClientRect().top - box.top : about || to ? y : 0);
       const want = Math.max(0, at());
       const top = main.getBoundingClientRect().top + scrollY;
       const room = () => Math.ceil(scrollY + innerHeight - top);

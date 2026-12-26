@@ -92,7 +92,7 @@
     const teams = scoutable();
     const ms = matchesOfTeam();
     const label = !scope.matchIds ? (ms.length === 1 ? ms[0].title : `All film (${ms.length})`) : scope.matchIds.length === 1 ? store.data.matches.get(scope.matchIds[0]).title : `${scope.matchIds.length} matches`;
-    const filmBtn = h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => openFilm(e.currentTarget) }, label, ui.icon('down', 14));
+    const filmBtn = h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => openFilm(e.currentTarget) }, h('span', { class: 'cut-name' }, label), ui.icon('down', 14));
     function openFilm(anchor) {
       const on = (id) => !scope.matchIds || scope.matchIds.includes(id);
       ui.menu(anchor, [{ label: 'All film', checked: !scope.matchIds, run: () => { setScope({ matchIds: null }); render(); } }, '-',
@@ -213,13 +213,21 @@
     setScope(scope.visit);
     if (location.hash === e.currentTarget.getAttribute('href')) render();
   };
+  // The page on view, for the slim bar: its name, and a menu to the pages beside it and to the other groups.
+  let here = null; // [group, its pages, the page]
+  const pageName = () => (here ? here[1].find(([id]) => id === here[2])[1] : '');
+  function pageMenu(anchor) {
+    if (!here) return;
+    const to = (id) => { if (scope.visit) setScope(scope.visit); go('#/' + id); };
+    ui.menu(anchor, [{ heading: here[0] }, ...here[1].map(([id, label]) => ({ label, checked: id === here[2], run: () => to(id) })), '-',
+      ...MENU.filter(([group]) => group !== here[0]).map(([group, pages]) => ({ label: group, run: () => to(been.get(group) || (pages.find((x) => !VB.ready.why(x[2] || x[0])) || pages[0])[0]) }))]);
+  }
   function wear(el, t, against) {
     const c = VB.tone.team(t.colors);
     chrome(c);
     const d = against && VB.tone.team(against.colors);
-    VB.court.hue = c.hue;
     el.classList.add('team');
-    for (const [k, v] of Object.entries({ team: c.band, 'team-ink': c.ink, 'team-2': c.stripe, 'team-deep': c.deep, 'team-tint': c.tint, 'team-dark': c.dark, 'team-away': c.away, 'team-b-away': d ? d.away : c.away, 'team-b': d ? d.band : c.band, 'team-b-ink': d ? d.ink : c.ink, 'team-b-2': d ? d.stripe : c.stripe, 'team-2-ink': VB.tone.inkOn(c.stripe), 'team-b-2-ink': VB.tone.inkOn(d ? d.stripe : c.stripe) })) el.style.setProperty('--' + k, v);
+    for (const [k, v] of Object.entries({ team: c.band, 'team-ink': c.ink, 'team-2': c.stripe, 'team-deep': c.deep, 'team-dark': c.dark, 'team-away': c.away, 'team-b-away': d ? d.away : c.away, 'team-b': d ? d.band : c.band, 'team-b-ink': d ? d.ink : c.ink, 'team-b-2': d ? d.stripe : c.stripe, 'team-2-ink': VB.tone.inkOn(c.stripe), 'team-b-2-ink': VB.tone.inkOn(d ? d.stripe : c.stripe) })) el.style.setProperty('--' + k, v);
   }
 
   function render() {
@@ -248,6 +256,7 @@
     const at = PART[page] || page;
     const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === at)) || [];
     if (group) been.set(group, at);
+    here = group ? [group, open, at] : null;
     const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
       h('nav', { 'aria-label': 'Main' }, MENU.map(([label, pages]) => {
         const lit = pages.find((x) => !empty(x));
@@ -266,7 +275,9 @@
     const tab = main.querySelector('nav.tabs .on'); // and so do the tabs of a page
     if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - tab.parentNode.offsetLeft - 16;
     VB.teams.settle(main);
+    VB.slim.fit(main);
     back(main);
+    VB.slim.look();
     const seen = part && main.querySelector(`[data-part="${part}"]`);
     if (seen) seen.scrollIntoView();
   }
@@ -276,7 +287,7 @@
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
   VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike', 'reels', 'practice', 'settracker'];
-  VB.app = { ws, team, home, setHome, visit, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, matchesWith, who, scopeHead, teamHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
+  VB.app = { pageName, pageMenu, ws, team, home, setHome, visit, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, matchesWith, who, scopeHead, teamHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };

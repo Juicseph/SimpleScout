@@ -59,7 +59,7 @@
       h('section', {}, h('h2', {}, 'Where they dig'), court.zones(placed, { own: true, label: 'Digs by zone', edge: 'Off the court', onplay: (rs, t) => play(rs, `digs, ${t}`),
         cell: (rs) => ({ big: String(rs.length), sub: `${S.pct(ratio(rs, (r) => r.up))} kept up`, t: rs.length / placed.length / top, tip: [`${rs.filter((r) => r.up).length} kept up, ${rs.filter((r) => !r.up).length} not`, `${rs.filter((r) => r.good).length} the setter could use`] }) }),
         h('p', { class: 'muted small' }, 'Their own court, net at the top. Every ball a defender got a hand on.')),
-      h('section', {}, h('h2', {}, 'Where untouched kills land'), court.spots(clean, { own: true, label: 'Kills nobody touched', point: (r) => (r.floor ? T.flip(r.floor) : null), mark: () => 'kill', onplay: play }),
+      h('section', {}, h('h2', {}, 'Where untouched kills land'), court.spots(clean, { own: true, label: 'Kills nobody touched', point: (r) => (r.floor ? T.flip(r.floor) : null), mark: () => 'lost', onplay: play }),
         h('p', { class: 'muted small' }, `${clean.filter((r) => r.floor).length} kills that hit the floor with no block touch and no dig. Gaps between defenders show up as clusters.`))));
 
     const digLine = (rs) => [String(rs.length), String(rs.filter((r) => r.up).length), rateCell(rs, digs, (r) => r.up), rateCell(rs, digs, (r) => r.good)];

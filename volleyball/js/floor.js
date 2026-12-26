@@ -110,7 +110,7 @@
         g.beginPath();
         q.forEach((p, i) => { const [a, b] = px(p); g[i ? 'lineTo' : 'moveTo'](a * k, b * k); });
         g.closePath();
-        g.fillStyle = VB.court.heat('kill', t);
+        g.fillStyle = VB.court.heat('film', t);
         g.globalAlpha = 0.62 * Math.min(1, (t - 0.08) / 0.35);
         g.fill();
       }

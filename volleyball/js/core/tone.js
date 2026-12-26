@@ -66,6 +66,9 @@
     return fromLch([0.955 - 0.535 * u, C < 0.03 ? C : Math.max(C, 0.09) * (0.2 + 0.9 * Math.sqrt(u)), H]);
   }
 
+  /* How often: navy that starts out gray, so its pale end is not taken for the pale blue of better. The same for every team. */
+  const often = (t) => { const u = Math.max(0, Math.min(1, t)); return fromLch([0.945 - 0.575 * u, 0.008 + 0.064 * u, 4.46]); };
+
   /*
    * What a page needs of a kit. band: behind the title, with ink readable on it. stripe: the second color, told apart from
    * the band. deep: for marks and lines on a pale page. Gray, black and white kits fall back on whichever color has a hue.
@@ -87,7 +90,7 @@
     let lit = [band, other].filter((c) => toLch(c)[1] >= 0.05).sort((p, q) => toLch(q)[0] - toLch(p)[0])[0] || hue;
     for (let L = toLch(lit)[0]; contrast(lit, BAR) < 4 && L < 0.95; L += 0.02) lit = at(lit, L);
     // away: a watermark under text may only move the band away from the text's color.
-    return { away: inkOn(band) === '#ffffff' ? 'multiply' : 'screen', app, 'app-ink': inkOn(app), lit, 'lit-ink': inkOn(lit), dark: at(band, Math.max(0.19, Math.min(0.36, b[0] - 0.1))), band, ink: inkOn(band), stripe: near ? fromLch([b[0] > 0.6 ? b[0] - 0.25 : b[0] + 0.25, b[1], b[2]]) : other, deep: at(hue, Math.min(0.45, toLch(hue)[0])), tint: at(hue, 0.95, 0.03), hue };
+    return { away: inkOn(band) === '#ffffff' ? 'multiply' : 'screen', app, 'app-ink': inkOn(app), lit, 'lit-ink': inkOn(lit), dark: at(band, Math.max(0.19, Math.min(0.36, b[0] - 0.1))), band, ink: inkOn(band), stripe: near ? fromLch([b[0] > 0.6 ? b[0] - 0.25 : b[0] + 0.25, b[1], b[2]]) : other, deep: at(hue, Math.min(0.45, toLch(hue)[0])), hue };
   }
 
   /*
@@ -119,5 +122,5 @@
     return { main: main.hex, second: second ? second.hex : '#ffffff' };
   }
 
-  VB.tone = { PLAIN, fromLogo, grade, rate, versus, mean, toLch, fromLch, contrast, inkOn, shade, team };
+  VB.tone = { PLAIN, fromLogo, grade, rate, versus, mean, toLch, fromLch, contrast, inkOn, shade, often, team };
 })(typeof window !== 'undefined' ? window : globalThis);

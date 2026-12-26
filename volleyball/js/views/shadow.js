@@ -15,7 +15,7 @@
       ...(sh.dig || []).map((q) => { const [x, y] = c.at(q); return s('circle', { cx: x, cy: y, r: 5, class: 'shade-dig ' + X.digger(sh, q) }); }));
     const b = c.at(sh.ball);
     c.svg.append(s('circle', { cx: b[0], cy: b[1], r: 4, class: 'shade-ball' }));
-    if (r.a.land && r.a.land[1] > 0) c.svg.append(court.landMark(c.at(r.a.land), r.result, 4));
+    if (r.a.land && r.a.land[1] > 0) c.svg.append(court.landMark(c.at(r.a.land), r.result === 'kill' ? 'lost' : r.result, 4));
     return c.svg;
   }
 
@@ -43,7 +43,7 @@
         `${court.describe(r)}. Show the shadow on film.`, () => mark(can.find((x) => x.a === r.a))))),
       h('div', { class: 'legend shade-key' }, [['open', 'Digger in the open'], ['edge', 'On the edge'], ['shadow', 'In the shadow']].map(([k, label]) => h('span', {}, h('i', { class: 'shade-dot ' + k }), label)),
         h('span', {}, key(s('circle', { cx: 6, cy: 6, r: 4, class: 'shade-ball' })), 'Where it was hit'),
-        ...[['kill', 'Where a kill came down'], ['dug', 'Where a dug ball came down']].filter(([k]) => last.some((r) => r.result === k && r.a.land && r.a.land[1] > 0)).map(([k, label]) => h('span', {}, key(court.landMark([6, 6], k, 4)), label))),
+        ...[['kill', 'Where a kill came down'], ['dug', 'Where a dug ball came down']].filter(([k]) => last.some((r) => r.result === k && r.a.land && r.a.land[1] > 0)).map(([k, label]) => h('span', {}, key(court.landMark([6, 6], k === 'kill' ? 'lost' : k, 4)), label))),
       h('p', { class: 'muted small' }, `${got.length > MOST ? `The last ${MOST} are shown. ` : ''}Worked out from clicks on one camera, for a ball hit at about 45 mph with hands ${Math.round(X.OVER * 100)} cm over the net. The edge can be half a meter off.`));
   };
 })();

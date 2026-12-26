@@ -58,7 +58,7 @@
     const nums = S.mix(points.flatMap((p) => p.R.hits.filter((x) => x.team === p.team)), (x) => x.num || null).map((m) => m.id).sort((a, b) => a - b);
 
     const input = h('input', { type: 'search', class: 'find-box', value: q.text, 'aria-label': 'Search rallies', placeholder: `#${nums[0]}, rotation 1, 2 pass, lost`, autocomplete: 'off', spellcheck: 'false' });
-    const chips = h('div', { class: 'chips find-chips' });
+    const chips = h('div');
     const note = h('p', { class: 'form-err', role: 'status' });
     const out = h('div');
     const has = (x) => q.terms.some((y) => y.k === x.k && JSON.stringify(y.v) === JSON.stringify(x.v));
@@ -72,24 +72,30 @@
       input.value = q.text;
       paint();
     });
-    const picks = h('div', { class: 'filters' }, PICKS(nums).map(([label, list]) => {
-      const sel = ui.select([{ value: '', label }, ...list.map((x, n) => ({ value: String(n), label: x.k === 'num' ? VB.app.who(x.v) : x.text }))], '', (v) => { sel.value = ''; put([list[+v]]); paint(); }, { 'aria-label': `Add: ${label.toLowerCase()}` });
-      return sel;
-    }));
-    root.append(h('div', { class: 'find' }, input, picks, chips, note), out);
+    root.append(h('div', { class: 'find' }, input, chips, note), out);
+    const same = (x) => (y) => y.k === x.k && JSON.stringify(y.v) === JSON.stringify(x.v);
+    const again = () => VB.stay.during(paint);
+    const clear = () => { Object.assign(q, { terms: [], spare: [], like: '', text: '' }); input.value = ''; again(); };
 
     function paint() {
       const typed = F.parse(q.text, who);
       const terms = [...q.terms, ...typed.terms.filter((x) => !has(x))];
-      ui.swap(chips, q.like && q.terms.length ? h('span', { class: 'muted small' }, `Like ${q.like}:`) : null,
-        q.terms.map((x) => h('button', { type: 'button', class: 'chip on', 'aria-label': `Take out ${x.text}`, onclick: () => { q.terms = q.terms.filter((y) => y !== x); if (!q.terms.length) q.like = ''; paint(); } }, x.text, ui.icon('x', 11))),
+      const got = F.find(points, terms, ctx);
+      const tags = [q.like && q.terms.length ? h('span', { class: 'muted small' }, `Like ${q.like}:`) : null,
+        q.terms.map((x) => h('button', { type: 'button', class: 'chip on', 'aria-label': `Take out ${x.text}`, onclick: () => { q.terms = q.terms.filter((y) => y !== x); if (!q.terms.length) q.like = ''; again(); } }, x.text, ui.icon('x', 11))),
         typed.terms.filter((x) => !has(x)).map((x) => h('span', { class: 'chip on typed' }, x.text)),
-        q.spare.filter((x) => !has(x)).map((x) => h('button', { type: 'button', class: 'chip', 'aria-label': `Add ${x.text}`, onclick: () => { put([x]); paint(); } }, `+ ${x.text}`)),
-        terms.length ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { Object.assign(q, { terms: [], spare: [], like: '', text: '' }); input.value = ''; paint(); } }, 'Clear') : null);
-      chips.hidden = !chips.childNodes.length;
+        q.spare.filter((x) => !has(x)).map((x) => h('button', { type: 'button', class: 'chip', 'aria-label': `Add ${x.text}`, onclick: () => { put([x]); again(); } }, `+ ${x.text}`)),
+        terms.length ? h('button', { type: 'button', class: 'linkbtn', onclick: clear }, 'Clear') : null].flat().filter(Boolean);
+      ui.swap(chips, VB.views.filters({
+        id: 'rallies', tags, n: terms.length, clear, count: `${terms.length ? `${got.length} of ` : ''}${ui.count(points.length, 'rally', 'rallies')}`,
+        // Two rotations find either, two players find both, as when they are typed.
+        groups: () => PICKS(nums).map(([label, list]) => ({ label, options: list.map((x) => ({
+          label: x.k === 'num' ? VB.app.who(x.v) : x.text, n: F.find(points, [...terms.filter((y) => !F.widens(x, y)), x], ctx).length, on: q.terms.some(same(x)),
+          toggle: () => { if (q.terms.some(same(x))) q.terms = q.terms.filter((y) => !same(x)(y)); else put([x]); if (!q.terms.length) q.like = ''; again(); },
+        })) })),
+      }));
       note.textContent = typed.lost.length ? `Not understood, so not used: ${typed.lost.join(', ')}. Try words like “#${nums[0]} kill”, “rotation 4”, “out of system”, “their ace” or “long rally”.` : '';
 
-      const got = F.find(points, terms, ctx);
       const won = got.filter((r) => r.won).length;
       const usual = points.filter((r) => r.won).length / points.length;
       const title = terms.length ? terms.map((x) => x.text).join(', ') : 'Every rally';

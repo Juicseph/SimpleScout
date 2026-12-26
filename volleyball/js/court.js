@@ -3,6 +3,7 @@
   const VB = window.VB;
   const { h, s, ui, geo } = VB;
 
+  // Blue for a kill, gray for a ball that stays up, red for a point given away. The same words as everywhere else: blue good, red bad.
   const COLORS = { kill: 'var(--kill)', dug: 'var(--inplay)', error: 'var(--miss)', blocked: 'var(--miss)' };
   const f1 = (n) => Math.round(n * 10) / 10;
 
@@ -53,12 +54,13 @@
     return d;
   }
 
-  // Result is carried by shape as well as colour: dot, ring or cross.
+  // Result is carried by shape as well as colour: dot, ring or cross. Three marks for pages about something else than hitting:
+  // 'lost', a point that went to the other side, 'near', almost as good as a kill, and 'back', neither good nor bad.
+  const DOTS = { kill: 'mk-kill', lost: 'mk-lost', near: 'mk-near' };
+  const CROSSES = { error: 'mk-miss', blocked: 'mk-miss', back: 'mk-back' };
   function landMark(p, result, r) {
-    if (result === 'kill') return s('circle', { cx: p[0], cy: p[1], r, class: 'mk-kill' });
-    if (result === 'error' || result === 'blocked') {
-      return s('path', { d: `M${p[0] - r} ${p[1] - r}l${2 * r} ${2 * r}M${p[0] + r} ${p[1] - r}l${-2 * r} ${2 * r}`, class: 'mk-miss' });
-    }
+    if (DOTS[result]) return s('circle', { cx: p[0], cy: p[1], r, class: DOTS[result] });
+    if (CROSSES[result]) return s('path', { d: `M${p[0] - r} ${p[1] - r}l${2 * r} ${2 * r}M${p[0] + r} ${p[1] - r}l${-2 * r} ${2 * r}`, class: CROSSES[result] });
     return s('circle', { cx: p[0], cy: p[1], r: r - 0.5, class: 'mk-dug' });
   }
 
@@ -78,10 +80,10 @@
 
   /*
    * Draws attacks onto a court. The thin run is the approach, the coloured line
-   * is the ball. `typical` lays the average approach over them.
+   * is the ball.
    */
-  function drawRoutes(ct, rows, { onplay, approach = true, ball = true, typical = false, r = 4, faint = false, still = false } = {}) {
-    const g = s('g', { class: 'routes' + (faint ? ' faint' : '') });
+  function drawRoutes(ct, rows, { onplay, approach = true, ball = true, r = 4, still = false } = {}) {
+    const g = s('g', { class: 'routes' });
     for (const row of rows) {
       const a = row.a;
       const c = geo.contactOf(a);
@@ -107,38 +109,92 @@
       g.append(item);
     }
     ct.svg.append(g);
-    if (typical) {
-      const top = s('g', { class: 'typical' });
-      for (const [, rs] of VB.stats.groupBy(rows, (x) => x.type || 'other')) {
-        const traced = rs.filter((x) => x.a.path && x.a.path.length > 1);
-        if (traced.length < 2) continue;
-        const mean = geo.meanPath(traced.map((x) => x.a.path)).map(ct.at);
-        const end = mean[mean.length - 1];
-        top.append(s('path', { d: smooth(mean), class: 'rt-typical-halo' }), s('path', { d: smooth(mean), class: 'rt-typical' }), s('circle', { cx: end[0], cy: end[1], r: r * 0.9, class: 'rt-typical-dot' }));
-      }
-      ct.svg.append(top);
-    }
     return g;
   }
 
-  function mini(rows, { px = 180, onplay, typical = true, view, still = false } = {}) {
-    const ct = make({ px, view, label: `${rows.length} attack routes` });
-    typical = typical && hasRuns(rows);
-    drawRoutes(ct, rows, { typical, r: 2.6, faint: typical, still: still || !onplay, onplay });
+  // The average approach on each kind of set, over whatever else is drawn.
+  function drawTypical(ct, rows, r) {
+    const top = s('g', { class: 'typical' });
+    for (const [, rs] of VB.stats.groupBy(rows, (x) => x.type || 'other')) {
+      const traced = rs.filter((x) => x.a.path && x.a.path.length > 1);
+      if (traced.length < 2) continue;
+      const mean = geo.meanPath(traced.map((x) => x.a.path)).map(ct.at);
+      const end = mean[mean.length - 1];
+      top.append(s('path', { d: smooth(mean), class: 'rt-typical-halo' }), s('path', { d: smooth(mean), class: 'rt-typical' }), s('circle', { cx: end[0], cy: end[1], r: r * 0.9, class: 'rt-typical-dot' }));
+    }
+    ct.svg.append(top);
+  }
+
+  /*
+   * The same attacks as bands: the wider, the more swings went that way, with the kills in blue inside. A click plays the band.
+   * Ways only a swing or two went stay thin lines, and errors are their crosses alone. labels: how many bands say their numbers.
+   */
+  function drawBands(ct, rows, { onplay, labels = 0, r = 4, typical = false } = {}) {
+    const { bands, singles, misses } = VB.bands.bundle(rows);
+    const thin = drawRoutes(ct, singles, { onplay, approach: false, r: r * (bands.length ? 0.7 : 1), still: !onplay });
+    if (bands.length) thin.classList.add('lone');
+    const g = s('g', { class: 'bands' });
+    const top = bands.length ? bands[0].n : 1;
+    const ends = [];
+    for (const b of bands) {
+      const [A, B] = [ct.at(b.a), ct.at(b.b)];
+      const far = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+      const [dx, dy] = [(B[0] - A[0]) / far, (B[1] - A[1]) / far];
+      const ribbon = (w, cls) => {
+        const [p, q] = [w * 0.24, w / 2];
+        return s('path', { d: `M${f1(A[0] - dy * p)} ${f1(A[1] + dx * p)}L${f1(B[0] - dy * q)} ${f1(B[1] + dx * q)}A${f1(q)} ${f1(q)} 0 0 0 ${f1(B[0] + dy * q)} ${f1(B[1] - dx * q)}L${f1(A[0] + dy * p)} ${f1(A[1] - dx * p)}Z`, class: cls });
+      };
+      const w = Math.max(2, VB.bands.width(b.n, top) * ct.u);
+      const el = s('g', { class: 'band' }, ribbon(w, 'bd-all'), b.k ? ribbon(Math.max(1.4, (w * b.k) / b.n), 'bd-kill') : null);
+      if (onplay) {
+        const [say, q] = [VB.bands.say(b), VB.stats.summary(b.rows)];
+        ui.tip(el, () => [h('strong', {}, say), h('div', {}, `${ui.count(b.n, 'swing')}: ${ui.count(b.k, 'kill')}, ${q.d} dug`), h('div', { class: 'tip-dim' }, 'Click to watch')]);
+        ui.clickable(el, `${say}, ${ui.count(b.n, 'swing')}, ${ui.count(b.k, 'kill')}. Watch.`, () => onplay(b.rows, say.toLowerCase()));
+      }
+      g.append(el);
+      ends.push({ b, at: [B[0] + dx * (w / 2 + 13), B[1] + dy * (w / 2 + 13) + 4] });
+    }
+    const x = s('g', { class: 'spots misses' });
+    const { x0, x1, y0, y1 } = ct.view;
+    for (const row of misses) {
+      const end = row.a.land || row.a.touch;
+      const at = ct.at([Math.max(x0 + 0.3, Math.min(end[0], x1 - 0.3)), Math.max(y0 + 0.3, Math.min(end[1], y1 - 0.3))]);
+      const mark = s('g', { class: 'spot' }, onplay ? s('circle', { cx: at[0], cy: at[1], r: 9, fill: 'transparent' }) : null, landMark(at, row.a.result, r * 0.85));
+      if (onplay) { ui.tip(mark, () => routeTip(row)); ui.clickable(mark, 'Watch: ' + describe(row), () => onplay([row], describe(row))); }
+      x.append(mark);
+    }
+    const words = s('g', { class: 'bd-words' });
+    const put = [];
+    for (const { b, at } of ends) {
+      if (put.length >= labels) break;
+      if (put.some((p) => Math.abs(p[0] - at[0]) < 48 && Math.abs(p[1] - at[1]) < 17)) continue;
+      put.push(at);
+      words.append(s('text', { x: f1(at[0]), y: f1(at[1]) }, `${b.k} of ${b.n}`));
+    }
+    ct.svg.append(g, thin, x);
+    if (typical) drawTypical(ct, rows, r);
+    ct.svg.append(words);
+    return bands;
+  }
+
+  // Cards and the scouting report: too small for single lines.
+  function mini(rows, { px = 180, onplay, view } = {}) {
+    const ct = make({ px, view, label: `Where ${rows.length} attacks went` });
+    drawBands(ct, rows, { typical: hasRuns(rows), r: 2.6, onplay });
     return ct.svg;
   }
 
   const hasRuns = (rows) => rows.some((r) => r.a.path.length > 1);
 
-  const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
   /*
-   * Shades: 'kill' is orange, a lane has its own color, and 'share', how often, is the color of the team on the page.
+   * Shades: 'share', how often, is navy for every team, 'kill', how well, is the blue of better, and a lane has its own color.
+   * 'film' is for a floor on video, where navy would sink into a dark court.
    */
-  const KILL = ['#fde9df', '#b32d06'];
+  const HUES = { kill: '#1a5fa8', film: '#d0390f' };
   const made = new Map();
   function heat(name, t) {
-    if (name === 'kill') return mixHex(KILL[0], KILL[1], Math.max(0, Math.min(1, t)));
-    const hue = name === 'share' ? VB.court.hue : VB.laneColor(name);
+    if (name === 'share') return VB.tone.often(t);
+    const hue = HUES[name] || VB.laneColor(name);
     const k = hue + Math.round(Math.max(0, Math.min(1, t)) * 100);
     if (!made.has(k)) made.set(k, VB.tone.shade(hue, t));
     return made.get(k);
@@ -276,7 +332,7 @@
       const img = g.createImageData(nx, ny);
       cells.forEach((n, i) => {
         const t = n / top;
-        const hex = heat('kill', t);
+        const hex = heat('share', t * 0.8); // the marks have to stand out on the darkest spot
         for (let k = 0; k < 3; k++) img.data[i * 4 + k] = parseInt(hex.slice(1 + k * 2, 3 + k * 2), 16);
         img.data[i * 4 + 3] = 255 * Math.max(0, Math.min(1, (t - 0.08) / 0.3));
       });
@@ -301,7 +357,7 @@
   }
   // What the shade and the marks of a heatmap mean.
   const heatLegend = () => h('div', { class: 'legend on-heat' },
-    h('span', {}, 'Fewer', h('i', { class: 'heat-bar', style: { background: `linear-gradient(90deg, ${heat('kill', 0)}, ${heat('kill', 0.5)}, ${heat('kill', 1)})` } }), 'More'),
+    h('span', {}, 'Fewer', h('i', { class: 'heat-bar', style: { background: `linear-gradient(90deg, ${heat('share', 0)}, ${heat('share', 0.4)}, ${heat('share', 0.8)})` } }), 'More'),
     [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => h('span', {}, s('svg', { width: 12, height: 12, 'aria-hidden': 'true' }, landMark([6, 6], id, 4)), text)));
 
   const resultLegend = (rows) => h('div', { class: 'legend' }, [['kill', 'Kill'], ['dug', 'Dug'], ['error', 'Error or blocked']].map(([id, text]) => {
@@ -309,5 +365,9 @@
     return h('span', {}, g, text);
   }), rows && !hasRuns(rows) ? null : h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-run' })), 'Approach'));
 
-  VB.court = { hue: '#3d5a80', hasRuns, make, smooth, drawRoutes, landMark, mini, hitChart, zones, spots, heatmap, heatLegend, resultLegend, describe, routeTip, heat, inkOn, COLORS };
+  const ribbonKey = (cls, w) => s('svg', { width: 24, height: 12, 'aria-hidden': 'true' }, s('path', { d: `M1 ${6 - w / 2}H22a${w / 2} ${w / 2} 0 0 1 0 ${w}H1Z`, class: cls }));
+  const bandLegend = (rows) => h('div', { class: 'legend' }, h('span', {}, ribbonKey('bd-all', 11), 'Swings'), h('span', {}, ribbonKey('bd-kill', 6), 'Kills'),
+    h('span', {}, s('svg', { width: 12, height: 12, 'aria-hidden': 'true' }, landMark([6, 6], 'error', 3.6)), 'Error or blocked'), hasRuns(rows) ? h('span', {}, s('svg', { width: 22, height: 12, 'aria-hidden': 'true' }, s('path', { d: 'M1 6H21', class: 'rt-typical' })), 'Average approach on each set') : null);
+
+  VB.court = { hasRuns, make, smooth, drawRoutes, drawBands, bandLegend, landMark, mini, hitChart, zones, spots, heatmap, heatLegend, resultLegend, describe, routeTip, heat, inkOn, COLORS };
 })();

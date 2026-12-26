@@ -5,7 +5,7 @@
   const S = VB.stats;
   const T = VB.touches;
   const H = VB.habits;
-  const COLOR = { left: '#5b4bc4', right: '#b4530a' }; // serves from farther left, and from farther right
+  const COLOR = { left: '#00806b', right: '#8a6200' }; // serves from farther left, and from farther right
   const LANE = { l: 'left', m: 'middle', r: 'right' };
   let shown = ''; // the server in the picture
   let passer = ''; // the passer in the big picture

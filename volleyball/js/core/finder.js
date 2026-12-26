@@ -192,5 +192,8 @@
     return now;
   }
 
-  VB.finder = { parse, find, context, like, widen, TESTS };
+  // Whether two of a kind mean either of them, like two rotations, and not both, like two players.
+  const widens = (a, b) => EITHER.includes(a.k) && kindOf(a) === kindOf(b);
+
+  VB.finder = { widens, parse, find, context, like, widen, TESTS };
 })(typeof window !== 'undefined' ? window : globalThis);
