@@ -157,6 +157,7 @@ const PARTS = {
     ok(typical[0] < 12 && typical[1] < 3 && far.every(([x]) => x < 60), `they land about ${Math.ceil(typical[0])} in along the net and ${Math.ceil(typical[1])} in off it from where the ball went, ${most(far, 0)} in at most (${got.n} sets, ${Math.round(got.rate)} pictures a second)`);
     same(got.rows.map((r) => r.num).slice(0, 3).join(), '8,8,4', 'the setters take turns');
     same(await p.locator('.aim-strip button').count(), got.n, 'the last sets stand along the bottom');
+    ok(await p.evaluate(() => { const r = VB.views.practice.now.counter.rows.slice(-10); const l = [...document.querySelectorAll('.aim-strip button')]; return l.length === r.length && l.every((b, i) => b.classList.contains('unsure') === !!r[i].check); }), 'and those that could go either way are marked');
     await p.keyboard.press('c');
     ok(await p.locator('.aim-score').innerText().then((t) => t.includes('Paused')), 'the count can be paused');
     await p.locator('.aim-strip button').first().click();

@@ -206,13 +206,13 @@
       const n = A.tally(l).make;
       ui.swap(score, F.score(clip, l, clip.game ? A.play(l, clip.game).rounds : [], { up, grew: n > said }), hit && when() === 'now' ? h('div', { class: 'aim-game' }, h('span', {}, 'Next hitter'), h('b', {}, B.nameOf(hit))) : null, phase === 'pause' ? h('div', { class: 'aim-game' }, h('b', {}, 'Paused')) : null, slow ? h('div', { class: 'aim-slow' }, 'This computer is too busy to see every ball. Close other programs.') : null);
       said = n;
-      ui.swap(strip, l.slice(-10).map((r) => h('button', { type: 'button', title: `${B.NAMES[r.call]}. ${B.say(r)}`, 'aria-label': `${B.NAMES[r.call]}, ${B.say(r)}. Put it right.`, onclick: (e) => mend(e.currentTarget, r) }, B.mark(r.call, 24))));
+      ui.swap(strip, l.slice(-10).map((r) => h('button', { type: 'button', class: r.check ? 'unsure' : '', title: `${B.NAMES[r.call]}${r.check ? ', could go either way' : ''}. ${B.say(r)}`, 'aria-label': `${B.NAMES[r.call]}${r.check ? ', could go either way' : ''}, ${B.say(r)}. Put it right.`, onclick: (e) => mend(e.currentTarget, r) }, B.mark(r.call, 24))));
     }
     function call(r) {
       if (!r) return;
       const end = r.play && r.play.ends ? h('b', {}, `${clip.game.kind === 'shrink' ? 'Over' : 'Done'}: ${B.ending(clip.game, r.play.round)}`) : null;
       shout.className = `aim-shout live ${r.call}`;
-      ui.swap(shout, h('strong', {}, B.NAMES[r.call]), h('span', {}, [B.crew(clip).length > 1 ? B.nameOf(r.num) : '', r.call === 'make' ? '' : B.say(r), B.facts(r)[0]].filter(Boolean).join(' · ')), end);
+      ui.swap(shout, h('strong', {}, B.NAMES[r.call]), h('span', {}, [B.crew(clip).length > 1 ? B.nameOf(r.num) : '', r.call === 'make' ? '' : B.say(r), B.facts(r)[0]].filter(Boolean).join(' · ')), r.check ? h('em', {}, 'Could go either way') : null, end);
       shout.hidden = false;
       clearTimeout(call.t);
       call.t = setTimeout(() => { shout.hidden = true; }, end ? 6000 : 2600);
