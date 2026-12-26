@@ -49,17 +49,20 @@
 
   /*
    * Every set of a clip that counts, in order: { clip, set, r (what read() makes of it), T, call, t (when it came down), type, num (setter),
-   * hit (hitter), by, check, why }. A call by the coach stands whatever the target does.
+   * hit (hitter), by, check, why, real (when it left the hands, in practice time), clock (against the clock: whose, and whether it was too late) }.
+   * A call by the coach stands whatever the target does.
    */
   function rowsOf(clip) {
     const goals = clip.type === MIX ? goalsOf(clip) : null;
     const sets = (clip.sets || []).filter((x) => !x.out).sort((a, b) => a.t0 - b.t0);
     const order = crew(clip);
-    const nums = order.length > 1 ? A.turns(sets, order, every(clip), 'turn') : sets.map(() => order[0] || '');
+    const real = A.moments(sets);
+    const clock = timed(clip) ? A.clocks(real, sets.map((x) => x.turn), order.length ? order : [''], clip.game.n) : null;
+    const nums = clock ? clock.map((c) => c.num) : order.length > 1 ? A.turns(sets, order, every(clip), 'turn') : sets.map(() => order[0] || '');
     const type = sets.map((x) => x.type || (goals ? A.guess(x, goals) || kindsOf(clip)[0].id : clip.type));
     const hits = new Map();
     for (const k of new Set(type)) { const l = line(clip, k); const mine = sets.filter((_, i) => type[i] === k); if (l.length) A.turns(mine, l, 1, 'line').forEach((n, i) => hits.set(mine[i], n)); }
-    return sets.map((set, i) => row(clip, set, type[i], set.num || nums[i], set.hit || hits.get(set) || '')).sort((a, b) => a.t - b.t);
+    return sets.map((set, i) => ({ ...row(clip, set, type[i], set.num || nums[i], set.hit || hits.get(set) || ''), real: real[i], ...(clock ? { clock: clock[i] } : {}) })).sort((a, b) => a.t - b.t);
   }
   function row(clip, set, type, num, hit, T = targetOf(type, hit)) {
     const r = A.read(set, T);
@@ -67,13 +70,43 @@
   }
   /*
    * The same rows as the clip's challenge sees them: { rows, rounds }. Each row also has play: { round, level, ends }. In a challenge with a
-   * target that shrinks, a set is called at the size the target had by then.
+   * target that shrinks, a set is called at the size the target had by then. now: how far the practice has come, for a clock.
    */
-  function gameOf(clip, rows = rowsOf(clip)) {
+  const timed = (clip) => !!clip.game && clip.game.kind === 'clock';
+  function gameOf(clip, rows = rowsOf(clip), now = clip.until == null ? null : clip.until) {
     if (!clip.game) return { rows, rounds: [] };
-    const small = (x, level) => (level ? row(x.clip, x.set, x.type, x.num, x.hit, A.shrunk(x.T, level)) : x);
-    const g = A.play(rows, clip.game, (x, level) => small(x, level).call);
+    const small = (x, level) => (level ? { ...row(x.clip, x.set, x.type, x.num, x.hit, A.shrunk(x.T, level)), real: x.real } : x);
+    const g = A.play(rows, clip.game, (x, level) => small(x, level).call, { order: crew(clip), now });
     return { rows: rows.map((x, i) => ({ ...small(x, g.at[i].level), play: g.at[i] })), rounds: g.rounds };
+  }
+
+  // The rounds as they stood with only these rows, at that moment of the practice: for a scoreboard that runs with a film or a drill.
+  const roundsOf = (clip, rows, now = null) => (clip.game ? A.play(rows, clip.game, (x) => x.call, { order: crew(clip), now }).rounds : []);
+  // One entry for a head to head, not one for each side of it.
+  const results = (rounds) => rounds.filter((o) => !o.match || o === (o.match.sides.find((x) => x.num === o.match.win) || o.match.sides[0]));
+  /*
+   * Who sets the next ball: { num, left (seconds on their clock, or null when it has not started) }. rows: so far. turn: the setter the coach just
+   * sent in. now: the moment of the practice.
+   */
+  function upNext(clip, rows, { turn = null, now = null } = {}) {
+    const order = crew(clip);
+    if (timed(clip)) {
+      const c = rows.length ? rows[rows.length - 1].clock : null;
+      if (turn != null || !c) return { num: turn || order[0] || '', left: null };
+      const left = c.from + clip.game.n - (now == null ? rows[rows.length - 1].real : now);
+      return left > 0 ? { num: c.num, left } : { num: order[(order.indexOf(c.num) + 1) % Math.max(1, order.length)] || '', left: null };
+    }
+    const sets = (clip.sets || []).filter((x) => !x.out);
+    return { num: turn || (order.length > 1 ? A.turns([...sets, {}], order, every(clip), 'turn').pop() : order[0] || ''), left: null };
+  }
+  // The drill the clip was made for: what each setter has done of it. { list, now } as in js/core/aimlog.js, or null.
+  const planOf = (clip, num, rows) => { const l = clip.plan && clip.plan[num]; return l && l.length ? VB.aimlog.progress(rows.filter((x) => x.num === num), l) : null; };
+  // Films become drills: the people, the kinds of set and the plan for one or more setters. plans: { number: [blocks] }.
+  function drillOf(plans) {
+    const nums = Object.keys(plans);
+    const list = [...new Set(nums.flatMap((n) => plans[n].map((b) => b.type)))];
+    return { num: nums[0] || null, ...(nums.length > 1 ? { setters: nums, every: EVERY } : {}), type: list.length > 1 ? MIX : list[0], ...(list.length > 1 ? { kinds: types().map((t) => t.id).filter((id) => list.includes(id)) } : {}),
+      plan: Object.fromEntries(nums.map((n) => [n, plans[n].map((b) => ({ type: b.type, n: b.n, goal: b.goal }))])) };
   }
 
   /* ---------- in words ---------- */
@@ -81,11 +114,17 @@
   const secs = (v) => (v == null ? '–' : `${v.toFixed(2)} s`);
   const say = (row) => (row.call === 'make' ? 'In the target' : row.why.length ? A.words(row.why) : row.r ? '' : 'Added by you');
   const facts = (row) => [row.r && row.r.sec != null ? `${secs(row.r.sec)}${row.r.time === 'fast' ? ' (fast)' : row.r.time === 'slow' ? ' (slow)' : ''}` : '', row.r ? `peak ${A.feet(row.r.peak)}${row.r.arc === 'low' ? ' (low)' : row.r.arc === 'high' ? ' (high)' : ''}` : '', mph(row) ? `${mph(row)} mph` : ''].filter(Boolean);
-  const GAME = { first: ['First to a number of makes', 'makes'], row: ['Makes in a row', 'in a row'], shrink: ['Shrinking target', 'misses and it is over'] };
-  const gameName = (g) => (g.kind === 'first' ? `First to ${g.n}` : g.kind === 'row' ? `${g.n} in a row` : `Shrinking target, ${VB.ui.count(g.n, 'miss', 'misses')}`);
+  const GAME = { first: ['First to a number of makes', 'makes'], row: ['Makes in a row', 'in a row'], shrink: ['Shrinking target', 'misses and it is over'], clock: ['Beat the clock', 'seconds'], duel: ['Head to head', 'balls each'] };
+  const { count } = VB.ui;
+  const gameName = (g) => ({ first: `First to ${g.n}`, row: `${g.n} in a row`, shrink: `Shrinking target, ${count(g.n, 'miss', 'misses')}`, clock: `Beat the clock, ${long(g.n)}`, duel: `Head to head, ${count(g.n, 'ball')} each` })[g.kind];
+  const long = (v) => { const t = Math.round(v); return t < 60 ? `${t} s` : `${Math.floor(t / 60)} min${t % 60 ? ` ${t % 60} s` : ''}`; };
+  const clockFace = (v) => { const t = Math.max(0, Math.ceil(v)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const against = (o) => o.match.sides.map((x) => `${x.num ? '#' + x.num : 'No name'} ${x.make}`).join(', ');
   // How a round stands, for the scoreboard, and how it ended.
-  const standing = (g, o) => (g.kind === 'first' ? `${o.make} of ${g.n}` : g.kind === 'row' ? `${o.streak} of ${g.n} in a row` : `${o.make} ${o.make === 1 ? 'make' : 'makes'}, ${o.strikes} of ${g.n} misses`);
-  const ending = (g, o) => (g.kind === 'shrink' ? `${VB.ui.count(o.make, 'make')} before ${VB.ui.count(g.n, 'miss', 'misses')}` : `${g.kind === 'first' ? VB.ui.count(g.n, 'make') : `${g.n} in a row`} in ${VB.ui.count(o.n, 'set')}`);
+  const standing = (g, o) => ({ first: () => `${o.make} of ${g.n}`, row: () => `${o.streak} of ${g.n} in a row`, shrink: () => `${count(o.make, 'make')}, ${o.strikes} of ${g.n} misses`, clock: () => count(o.make, 'make'), duel: () => against(o) })[g.kind]();
+  const ending = (g, o) => ({ first: () => `${count(g.n, 'make')} in ${count(o.n, 'set')}`, row: () => `${g.n} in a row in ${count(o.n, 'set')}`, shrink: () => `${count(o.make, 'make')} before ${count(g.n, 'miss', 'misses')}`, clock: () => `${count(o.make, 'make')} in ${long(g.n)}`, duel: () => { const [w, ...rest] = [...o.match.sides].sort((a, b) => (b.num === o.match.win) - (a.num === o.match.win)); return `${nameOf(w.num)} wins ${rest.length > 1 ? `with ${w.make}. ${rest.map((x) => `#${x.num} ${x.make}`).join(', ')}` : `${w.make} to ${rest[0].make}`}`; } })[g.kind]();
+  // What is said with a set that ends a round, or that came after the buzzer.
+  const closing = (g, r) => (r.clock && r.clock.late ? 'After the time, so it does not count' : r.play && r.play.ends ? `${{ shrink: 'Over: ', duel: '' }[g.kind] ?? 'Done: '}${ending(g, r.play.round)}` : null);
 
   // A call is a shape as well as a color.
   function mark(call, size = 16) {
@@ -99,5 +138,5 @@
     return s('path', { d: `M${-r * 0.8} ${-r * 0.8}L${r * 0.8} ${r * 0.8}M${r * 0.8} ${-r * 0.8}L${-r * 0.8} ${r * 0.8}`, class: 'cross' });
   }
 
-  VB.aimbook = { NAMES, MIX, EVERY, FILM, GAME, save, samples, isSample, stored, clips, keep, films, drop, types, typeOf, targetOf, ownTarget, setTarget, kindsOf, kinds, crew, line, every, goalsOf, allGoals, player, nameOf, rowsOf, gameOf, mph, secs, say, facts, gameName, standing, ending, mark, shape };
+  VB.aimbook = { NAMES, MIX, EVERY, FILM, GAME, save, samples, isSample, stored, clips, keep, films, drop, types, typeOf, targetOf, ownTarget, setTarget, kindsOf, kinds, crew, line, every, goalsOf, allGoals, player, nameOf, rowsOf, gameOf, timed, roundsOf, results, upNext, planOf, drillOf, mph, secs, say, facts, gameName, long, clockFace, standing, ending, closing, mark, shape };
 })();

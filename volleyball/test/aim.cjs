@@ -1,6 +1,6 @@
 /*
  * Drives the set tracker in Chromium with the two computer-drawn practice films in sample/, whose sets are known.
- *   node volleyball/test/aim.cjs [read | end | two | ways | keep | drill | live]     one part, or all of them one after the other
+ *   node volleyball/test/aim.cjs [read | end | two | ways | keep | drill | live | clock | pages]     one part, or all of them one after the other
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -182,6 +182,121 @@ const PARTS = {
     // From this side one set can be 17 in off along the net on a clean film, and this one is packed smaller: what counts is that it is the same balls.
     const again = before.map((r, i) => { const q = after.find((o) => Math.abs(o.t - r.t) < 0.3); return q ? inches(q, went[i]) : [99, 99]; });
     ok(after.length === before.length && again.every(([x, d], i) => x < Math.max(24, far[i][0] + 12) && d < 4), `and reading that film finds the same sets in it, within ${most(again, 0)} in and ${most(again, 1)} in of where the balls went (${before.length} and ${after.length} sets)`);
+  },
+
+  // A drill planned from the misses, counted against the clock with a film as the camera.
+  async clock(b) {
+    const p = await open(b, { width: 1440, height: 860 });
+    await p.getByRole('navigation', { name: 'Set tracker' }).getByRole('link', { name: 'Next drill' }).click();
+    await p.waitForSelector('.aim-next');
+    const plan = await p.evaluate(() => [...document.querySelectorAll('.aim-next table tbody tr')].map((r) => [...r.children].slice(0, 3).map((c) => c.innerText.trim())));
+    ok(plan.length > 0 && plan.reduce((n, r) => n + +r[1], 0) === 30, `30 balls are planned: ${plan.map((r) => `${r[1]} of the ${r[0]}, make ${r[2]}`).join('; ')}`);
+    await p.getByRole('button', { name: 'Count it live' }).first().click();
+    await p.waitForSelector('.late-start');
+    ok(/The next count uses the drill you planned for #8/.test(await p.locator('.late-count').innerText()), 'the plan goes along to the practice screen');
+    await p.waitForSelector('dialog.late[open]'); // it goes for the camera at once, and there is none here
+    await p.waitForTimeout(500);
+    await p.keyboard.press('Escape');
+    await p.waitForFunction(() => !document.querySelector('dialog.late[open]'));
+    errors.length = 0;
+    await p.getByRole('button', { name: 'Try it with a film' }).click();
+    const [c] = await Promise.all([p.waitForEvent('filechooser'), p.getByRole('button', { name: 'Choose a film' }).click()]);
+    await c.setFiles(FILM('setting-beside-the-net.mp4'));
+    await p.waitForSelector('.late-side:not([hidden])');
+    ok(/make/.test(await p.locator('.aim-plan').innerText()), 'and stands in the drill');
+    await p.getByLabel('Add a setter').selectOption('4');
+    await p.getByLabel('Challenge', { exact: true }).selectOption('clock');
+    await p.getByLabel('How many seconds').fill('10');
+    await p.getByLabel('How many seconds').dispatchEvent('change');
+    ok(await p.getByLabel('Sound a buzzer when the time is up').isChecked(), 'a buzzer is on, with a switch to turn it off');
+    ok(await field(p, 'The next setter comes in').count() === 0, 'against the clock nobody counts balls to change over');
+    await p.getByRole('button', { name: 'Start counting' }).click();
+    const board = p.locator('.aim-score.live');
+    same(await board.locator('.aim-clock').innerText().then((t) => t.replace(/\s+/g, ' ')), '0:10 Starts with the first set', 'the clock waits for the first ball');
+    await p.waitForFunction(() => /0:0\d/.test(document.querySelector('.aim-score.live .aim-clock').textContent), null, { timeout: 25000 });
+    ok(true, 'and runs once it has left the hands');
+    const over = await (await p.waitForFunction(() => { const e = document.querySelector('.aim-shout.live:not([hidden])'); return e && /^Time/.test(e.textContent) && e.innerText; }, null, { timeout: 25000 })).jsonValue();
+    ok(/makes? in 10 s/.test(over) && /#4.* is next/.test(over), `when the time is up it says so, and who is next: ${over.replace(/\s+/g, ' ')}`);
+    ok(/#4/.test(await board.locator('.aim-up').innerText()), 'the board waits for the next setter');
+    await p.waitForFunction(() => { const x = VB.views.practice.now.counter; return x.rows.some((r) => r.num === '4'); }, null, { timeout: 25000 });
+    const live = await p.evaluate(() => VB.views.practice.now.counter.rounds.map((o) => [o.num, o.make, o.n]));
+    ok(live[0][0] === '8' && live[1][0] === '4' && live[0][2] >= 2 && live[0][2] <= 4, `each has a clock of their own: ${live.map(([n, m, k]) => `#${n} ${m} of ${k}`).join(', ')}`);
+    // A break, which the kept film leaves out.
+    const had = await p.evaluate(() => VB.views.practice.now.counter.rows.length);
+    await p.keyboard.press('c');
+    await p.waitForTimeout(5000);
+    await p.keyboard.press('c');
+    await p.waitForFunction((n) => VB.views.practice.now.counter.rows.length > n, had, { timeout: 25000 });
+    await p.waitForTimeout(1500);
+    await p.mouse.move(400, 300); await p.mouse.move(420, 320);
+    await p.getByRole('button', { name: 'Finish the count' }).click();
+    await p.getByRole('button', { name: 'See every set' }).click();
+    await film(p);
+    const saved = await p.evaluate(() => { const x = VB.aimroom.clips().find((q) => q.live); const g = VB.aimroom.gameOf(x); return { rounds: g.rounds.map((o) => [o.num, o.make, o.n]), film: x.sets.map((q) => q.t0), real: x.sets.map((q) => q.real), until: x.until }; });
+    const gaps = (l) => l.slice(1).map((t, i) => t - l[i]);
+    ok(saved.rounds[0].join() === live[0].join() && gaps(saved.real).every((g, i) => g >= gaps(saved.film)[i] - 0.05) && gaps(saved.real).some((g, i) => g > gaps(saved.film)[i] + 0.5) && saved.until > saved.real[saved.real.length - 1], 'the film has the break cut out, and the clock still goes by the real time');
+    await at(p, saved.film[0] + 0.1);
+    ok(/0:10/.test(await p.locator('.aim-score .aim-clock').innerText()), 'the clock runs over the saved film too');
+  },
+
+  // What many sets add up to, from the sample of 40 sets, which was drawn with a tell and a setter who tires.
+  async pages(b) {
+    const p = await open(b);
+    const tab = async (name) => { await p.getByRole('navigation', { name: 'Set tracker' }).getByRole('link', { name }).click(); await p.waitForFunction((n) => { const a = document.querySelector('nav.tabs .on'); return a && a.textContent === n; }, name); };
+    const main = () => p.locator('main').innerText();
+    const close = async (cls) => { await p.locator(`dialog.${cls} [aria-label="Close"]`).click(); await p.waitForFunction((c) => !document.querySelector(`dialog.${c}`), cls); };
+    await tab('Next drill');
+    const plan = await p.evaluate(() => [...document.querySelectorAll('.aim-next table tbody tr')].map((r) => [...r.children].map((c) => c.innerText.trim())));
+    same(plan.reduce((n, r) => n + +r[1], 0), 30, `the next drill has 30 balls: ${plan.map((r) => `${r[1]} ${r[0]}s, make ${r[2]}`).join('; ')}`);
+    ok(plan.length > 1 && plan.every((r) => { const [a, n] = r[3].match(/\d+/g).map(Number); return +r[2] / +r[1] > a / n && +r[2] <= +r[1]; }), 'with a goal above what they make now for each kind');
+    await p.getByRole('button', { name: '50', exact: true }).click();
+    same(await p.evaluate(() => [...document.querySelectorAll('.aim-next table tbody tr')].reduce((n, r) => n + +r.children[1].innerText, 0)), 50, 'or 50 balls');
+
+    await tab('Same release');
+    ok(/The 1 set leaves the hands \d+ in closer to the net/.test(await p.locator('.aim-tell').innerText()), 'over all clips it says which set leaves the hands somewhere else');
+    await p.getByLabel('Clip', { exact: true }).selectOption('sample-sets-long');
+    await p.waitForFunction(() => document.querySelectorAll('.aim-spotdot').length === 40);
+    const tell = await p.locator('.aim-tell').innerText();
+    const by = +(tell.match(/The 1 set leaves the hands (\d+) in closer to the net/) || [])[1];
+    ok(Math.abs(by - 11) <= 2, `the sample's 1 sets are let go 11 in nearer the net, and it finds that (${by} in)`);
+    ok(!/The (Go|5) set leaves/.test(tell) && /cannot be judged/.test(tell), 'the other kinds are left alone, and it says what this camera cannot tell');
+    same(await p.locator('.aim-spotdot').count(), 40, 'every set stands on its line');
+    await p.getByRole('button', { name: 'See the releases side by side' }).click();
+    await p.waitForFunction(() => { const v = [...document.querySelectorAll('.hands video')]; return v.length > 2 && v.every((x) => x.readyState > 1 && !x.paused); }, null, { timeout: 15000 });
+    await p.waitForFunction(() => document.querySelector('.hands .time').textContent === 'Release', null, { timeout: 15000 });
+    const still = await p.evaluate(() => { const rows = VB.aimroom.rowsOf(VB.aimroom.clips().find((c) => c.id === 'sample-sets-long')); return [...document.querySelectorAll('.hands video')].map((v) => Math.min(...rows.map((r) => Math.abs(r.set.t0 - v.currentTime)))); });
+    ok(still.every((x) => x < 0.05), 'side by side they all stop as the ball leaves the hands');
+    ok(await p.evaluate(() => [...document.querySelectorAll('.hands-frame')].every((f) => { const v = f.querySelector('video'); const a = v.getBoundingClientRect(); return Math.abs(a.width / a.height - v.videoWidth / v.videoHeight) < 0.02 && a.width > f.clientWidth * 1.5; })), 'cut to the setter, and not stretched');
+    await p.getByRole('button', { name: 'Cover the names' }).click();
+    same(await p.locator('.hands figcaption strong').allInnerTexts(), ['Set 1', 'Set 2', 'Set 3'], 'the names can be covered');
+    ok(await p.getByRole('button', { name: 'Show where it goes' }).isHidden(), 'and then it does not show where they go');
+    await p.getByRole('button', { name: 'Show the names' }).click();
+    same((await p.locator('.hands figcaption strong').allInnerTexts()).sort(), ['1 set', '5 set', 'Go set'], 'and come back');
+    await close('hands');
+
+    await tab('Start and finish');
+    const says = await p.locator('.aim-tired .aim-say').first().innerText();
+    ok(/the arc is \d+ in lower/.test(says) && /15 of 20 in the target at the start, 10 of 20 at the end/.test(says), `it sees the setter tire: ${says}`);
+    same(await p.locator('.aim-tired').first().locator('.aim-col').count(), 40, 'with every set of the session in order');
+    await p.locator('.aim-col').nth(5).click();
+    await film(p);
+    ok(await p.locator('.aim-item.on').count() === 1, 'and each one can be watched');
+    await close('aiming');
+
+    await tab('Records');
+    const board = await main();
+    ok(/BEST STREAK|Best streak/.test(board) && /Best 20 in a row/.test(board) && /Best session/.test(board) && /Most makes in a day/.test(board), 'the board has the records');
+    const [streak] = await p.evaluate(() => { let [best, run] = [0, 0]; for (const c of VB.aimroom.clips()) { run = 0; for (const r of VB.aimroom.rowsOf(c)) { run = r.call === 'make' ? run + 1 : 0; best = Math.max(best, run); } } return [best]; });
+    same(+(await p.locator('.rec tbody tr').first().locator('strong').innerText()).match(/\d+/)[0], streak, 'the best streak is the longest one there is');
+    await p.locator('.rec td button').first().click();
+    await film(p);
+    await close('aiming');
+    await p.emulateMedia({ media: 'print' });
+    ok(await p.evaluate(() => { const seen = (q) => [...document.querySelectorAll(q)].some((e) => e.getClientRects().length); return seen('.rec') && !seen('.topbar') && !seen('nav.tabs') && !seen('.page-head') && !seen('.rec-head button'); }), 'only the board is printed');
+    same((await p.pdf({ format: 'Letter' })).toString('latin1').match(/\/Type\s*\/Page\b/g).length, 1, 'on one page');
+    await p.emulateMedia({ media: 'screen' });
+    await p.setViewportSize({ width: 390, height: 800 });
+    for (const t of ['Next drill', 'Same release', 'Start and finish', 'Records']) { await tab(t); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${t} fits a phone`); }
   },
 
   // A coach's own clip from beside the net: lines, target, reading, the count, and every way to correct it.
@@ -378,8 +493,8 @@ const PARTS = {
   async keep(b) {
     const p = await open(b);
     const cards = () => p.locator('.aim-clip').count();
-    same(await cards(), 2, 'both samples are on the page');
-    same(await p.locator('.aim-clip', { hasText: 'Computer-made sample, not real film' }).count(), 2, 'and say that they are computer-made');
+    same(await cards(), 3, 'the three samples are on the page');
+    same(await p.locator('.aim-clip', { hasText: 'Computer-made sample, not real film' }).count(), 3, 'and say that they are computer-made');
     ok(/Clip by clip/.test(await p.locator('main').innerText()), 'with progress from clip to clip');
     await p.getByRole('button', { name: 'How to film it' }).click();
     ok(/Behind the end line/.test(await p.locator('dialog.dialog').innerText()), 'both places to film from are explained');
@@ -395,9 +510,9 @@ const PARTS = {
     await p.locator('.aim-clip').first().getByRole('button', { name: /^More/ }).click();
     await p.locator('.menu button, [role=menuitem]', { hasText: 'Delete' }).click();
     await p.locator('dialog button', { hasText: 'Delete' }).click();
-    await p.waitForFunction(() => document.querySelectorAll('.aim-clip').length === 1);
+    await p.waitForFunction(() => document.querySelectorAll('.aim-clip').length === 2);
     await p.reload(); await p.waitForSelector('.aim-clip');
-    same(await cards(), 1, 'a deleted sample clip stays away');
+    same(await cards(), 2, 'a deleted sample clip stays away');
     await p.setViewportSize({ width: 400, height: 800 });
     await p.waitForTimeout(200);
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page fits a phone');

@@ -134,6 +134,8 @@
   /* ---------- the page ---------- */
   VB.views.practice = function practice(root) {
     const ok = VB.late.can();
+    const drill = VB.views.practice.drill || null; // what the next count is made for, from the set tracker's next drill
+    VB.views.practice.drill = null;
     let delay = prefs().delay;
     const custom = h('input', { type: 'number', min: SHORT, max: LONG, value: String(delay), 'aria-label': 'Seconds late', onchange: () => { pick(+custom.value || delay); } });
     const box = h('span');
@@ -146,20 +148,20 @@
         h('div', { class: 'late-set' }, h('span', { class: 'mini-label' }, 'How late'), box, h('label', { class: 'late-custom' }, custom, 'seconds')),
         h('button', { type: 'button', class: 'btn primary', onclick: () => live(delay, list) }, 'Start the camera'),
         h('p', { class: 'muted small' }, 'The browser asks to use the camera. The picture stays on this computer, and only reps you save are kept.'),
-        h('div', { class: 'late-count' }, h('div', {}, h('strong', {}, 'Setting drill?'), h('p', { class: 'muted small' }, 'Count makes and misses while they set, with the target drawn over the picture.')),
-          h('button', { type: 'button', class: 'btn', onclick: () => live(delay, list, { count: true }) }, 'Count sets live'), h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onclick: (e) => tryIt(e.currentTarget) }, 'Try it with a film')))
+        h('div', { class: 'late-count' }, h('div', {}, h('strong', {}, 'Setting drill?'), h('p', { class: 'muted small' }, 'Count makes and misses while they set, with the target drawn over the picture.', drill ? ` The next count uses the drill you planned${drill.num ? ` for ${(drill.setters || [drill.num]).map((n) => '#' + n).join(', ')}` : ''}.` : '')),
+          h('button', { type: 'button', class: 'btn', onclick: () => live(delay, list, { count: true, drill }) }, 'Count sets live'), h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', onclick: (e) => tryIt(e.currentTarget) }, 'Try it with a film')))
         : h('section', { class: 'late-start' }, h('p', {}, 'This needs Chrome or Edge on a computer with a camera. This browser cannot hold and replay a live picture.')));
     // A film in place of the camera, to see how it works before going to the gym.
     async function film_(got) {
       const known = VB.aimbook.clips().concat(VB.aimbook.samples()).flatMap(VB.aimbook.films).find((f) => f.video.name === got.name && (f.video.court || [])[0]);
-      live(delay, list, { count: true, from: { url: got.url, camera: known && known.camera, court: known && structuredClone(known.video.court[0]) } });
+      live(delay, list, { count: true, drill, from: { url: got.url, camera: known && known.camera, court: known && structuredClone(known.video.court[0]) } });
     }
     function tryIt(at) {
       const own = async () => { const [g] = await VB.media.pick(false); if (g) film_({ name: g.file.name, url: URL.createObjectURL(g.file) }); };
-      if (location.protocol === 'file:') return ui.modal('Try it with a film', h('p', {}, 'Choose a clip of setting practice and it plays as if it were the camera. The two sample films are in the app’s own folder, under sample, and come with their court lines.'), [{ label: 'Cancel', run() {} }, { label: 'Choose a film', kind: 'primary', run: () => { own(); } }]);
-      ui.menu(at, [...VB.SAMPLE_SETS.clips.map((c) => ({ label: `The sample, ${c.camera === 'side' ? 'beside the net' : 'end line'}`, run: () => film_({ name: c.video.name, url: c.video.src }) })), '-', { label: 'Choose a film', run: own }]);
+      if (location.protocol === 'file:') return ui.modal('Try it with a film', h('p', {}, 'Choose a clip of setting practice and it plays as if it were the camera. The sample films are in the app’s own folder, under sample, and come with their court lines.'), [{ label: 'Cancel', run() {} }, { label: 'Choose a film', kind: 'primary', run: () => { own(); } }]);
+      ui.menu(at, [...VB.SAMPLE_SETS.clips.map((c) => ({ label: `The sample, ${c.sets.length} sets from ${c.camera === 'side' ? 'beside the net' : 'the end line'}`, run: () => film_({ name: c.video.name, url: c.video.src }) })), '-', { label: 'Choose a film', run: own }]);
     }
-    if (ok && VB.views.practice.next === 'count') setTimeout(() => live(delay, list, { count: true }));
+    if (ok && VB.views.practice.next === 'count') setTimeout(() => live(delay, list, { count: true, drill }));
     VB.views.practice.next = null;
     const shelf = h('section');
     root.append(shelf);
@@ -183,7 +185,7 @@
 
   /* ---------- the screen by the net ---------- */
   // from: { file, url, court, camera } of a film to use in place of the camera. count: open the set count straight away.
-  async function live(delay, done, { from = null, count: first = false } = {}) {
+  async function live(delay, done, { from = null, count: first = false, drill = null } = {}) {
     let P = prefs();
     let stream = null;
     let late = null;
@@ -212,7 +214,7 @@
       on: { lines: false }, save: () => { court.c = spot.videos[0].court[0]; court.camera = spot.camera; if (!from) store.setKV('practiceCourt', { camera: court.camera, c: court.c }); tell(); counter.aimed(); },
       ondone: () => { root.classList.remove('setting'); cam.play().catch(() => {}); paint(); counter.place(); },
     });
-    const counter = VB.aimlive({ stage, root, box, late: () => late, finder: () => finder, size: () => late && late.size, court: () => court, lines, say: (t) => say(t), changed: () => paint(),
+    const counter = VB.aimlive({ stage, root, box, drill, late: () => late, finder: () => finder, size: () => late && late.size, court: () => court, lines, say: (t) => say(t), changed: () => paint(),
       closed: async (clip) => { close(); VB.views.settracker.at = clip.id; VB.app.go('settracker'); } });
     const lined = () => !!court.c;
     function tell() { if (finder && late && late.size) { const ok = finder.court(court.c, court.camera, ...late.size); if (court.c && !ok) ui.toast('The court lines do not fit this camera. Set them again for the speed.'); } }

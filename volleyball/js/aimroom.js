@@ -105,18 +105,20 @@
       score.hidden = !count;
       if (count) {
         const past = rows.filter((r) => r.t <= t + 0.01);
-        const up = ahead && (!past.length || ahead.set.t0 - t < 2.5) ? ahead.num : past.length ? past[past.length - 1].num : '';
+        const soon = ahead && (!past.length || ahead.set.t0 - t < 2.5) ? ahead : past[past.length - 1];
+        const up = soon ? soon.num : '';
+        const { left, real } = clocked(t, past, soon);
         const n = A.tally(past);
-        const key = [n.n, n.make, n.close, up, rows.length].join();
+        const key = [n.n, n.make, n.close, up, rows.length, left == null ? '' : Math.ceil(left)].join();
         if (key !== last) {
           const grew = last && n.make > +last.split(',')[1];
           last = key;
-          ui.swap(score, F.score(clip, past, clip.game ? A.play(past, clip.game).rounds : [], { up, grew }));
+          ui.swap(score, F.score(clip, past, B.roundsOf(clip, past, real), { up, grew, left }));
         }
       }
       const hot = now && t >= now.t && t < now.t + 1.2 ? now : null;
       shout.hidden = !hot;
-      if (hot && shout.dataset.id !== hot.set.id + hot.call) { shout.dataset.id = hot.set.id + hot.call; shout.className = `aim-shout ${hot.call}`; ui.swap(shout, h('strong', {}, NAMES[hot.call]), h('span', {}, [hot.call === 'make' ? '' : say(hot), ...facts(hot)].filter(Boolean).join(' · ')), hot.play && hot.play.ends ? h('b', {}, `${clip.game.kind === 'shrink' ? 'Over' : 'Done'}: ${B.ending(clip.game, hot.play.round)}`) : null); }
+      if (hot && shout.dataset.id !== hot.set.id + hot.call) { shout.dataset.id = hot.set.id + hot.call; shout.className = `aim-shout ${hot.call}`; ui.swap(shout, h('strong', {}, NAMES[hot.call]), h('span', {}, [hot.call === 'make' ? '' : say(hot), ...facts(hot)].filter(Boolean).join(' · ')), clip.game && B.closing(clip.game, hot) ? h('b', {}, B.closing(clip.game, hot)) : null); }
       if (state === 'count' && !v.paused && now && now !== on) pick(now, false);
       // Between sets there is nothing to see: go to just before the next one.
       if (state === 'count' && clean && !apart && !v.paused && !v.seeking && rows.length) {
@@ -125,6 +127,14 @@
         if (start != null && t < start - 0.4 && !rows.some((r) => t < r.t + TAIL && t >= r.set.t0 - LEAD)) goTo(start);
         else if (!in_ && t > rows[rows.length - 1].t + TAIL) v.pause();
       }
+    }
+    // Where the drill's clock stood at this moment of the film. A live count's film is cut, so it goes by the set that is on.
+    function clocked(t, past, soon) {
+      if (!B.timed(clip) || !soon) return { left: null, real: null };
+      const real = t + soon.real - soon.set.t0;
+      const c = [...rows].reverse().find((r) => r.clock.from <= real);
+      const left = c ? c.clock.from + clip.game.n - real : 0;
+      return { left: c && (left > 0 || soon.clock.from === c.clock.from) ? Math.max(0, left) : null, real };
     }
     player.watch(paint);
     new ResizeObserver(() => paint()).observe(stage);
@@ -255,7 +265,7 @@
       if (only === 'check' && !check.length) only = 'all';
       const shown = only === 'check' ? check : only === 'all' ? rows : rows.filter((r) => r.call === only);
       const tab = (id, label, k) => h('button', { type: 'button', class: 'aim-tab' + (only === id ? ' on' : ''), 'aria-pressed': String(only === id), onclick: () => { only = id; lower(); } }, id !== 'all' && id !== 'check' ? mark(id, 13) : null, label, h('b', {}, String(k)));
-      ui.swap(foot, clip.game && rounds.length ? h('section', { class: 'aim-step' }, h('h3', {}, B.gameName(clip.game)), h('ol', { class: 'aim-rounds' }, rounds.map((o) => h('li', { class: o.done ? 'won' : '' }, h('button', { type: 'button', onclick: () => { const r = rows.find((x) => x.play && x.play.round === o); if (r) pick(r, true); } }, h('b', {}, [nameOf(o.num), rounds.some((q) => q.no > 1) ? `round ${o.no}` : ''].filter(Boolean).join(', ') || 'This setter'), h('span', {}, o.done ? B.ending(clip.game, o) : `Not finished: ${B.standing(clip.game, o)}`)))))) : null,
+      ui.swap(foot, clip.game && rounds.length ? h('section', { class: 'aim-step' }, h('h3', {}, B.gameName(clip.game)), h('ol', { class: 'aim-rounds' }, B.results(rounds).map((o) => h('li', { class: o.done ? 'won' : '' }, h('button', { type: 'button', onclick: () => { const r = rows.find((x) => x.play && x.play.round === o); if (r) pick(r, true); } }, h('b', {}, [o.match ? '' : nameOf(o.num), rounds.some((q) => q.no > 1) ? (o.match ? `Match ${o.match.no}` : `Round ${o.no}`) : o.match ? 'The match' : ''].filter(Boolean).join(', ') || 'This setter'), h('span', {}, o.done ? B.ending(clip.game, o) : `Not finished: ${B.standing(clip.game, o)}`)))))) : null,
       rows.length ? h('div', { class: 'aim-tabs', role: 'group', 'aria-label': 'Which sets to list' }, tab('all', 'All', n.n), tab('make', 'Makes', n.make), tab('close', 'Close', n.close), tab('miss', 'Misses', n.miss), check.length ? tab('check', 'To check', check.length) : null)
         : h('p', { class: 'aim-warn' }, 'No sets found. Check that the court lines sit on the court, that the target is where the sets went, and that the film is not in slow motion. The ball also has to stand out from what is behind it. You can still count by hand below.'),
       only === 'check' ? h('p', { class: 'small muted' }, 'The ball came down too near an edge to be sure, or was taken out of the air early. Watch these and say what they were.') : null,

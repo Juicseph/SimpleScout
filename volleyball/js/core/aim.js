@@ -229,42 +229,114 @@
     });
   }
 
+  /*
+   * When each set really left the hands. The film of a live count has the time between the sets cut out, so those sets carry real, the
+   * moment of the practice; one that was added by hand goes by the set before it. Other films run as the practice did.
+   */
+  function moments(sets) {
+    const known = sets.find((x) => Number.isFinite(x.real));
+    if (!known) return sets.map((x) => x.t0);
+    let by = known.real - known.t0;
+    return sets.map((x) => { if (Number.isFinite(x.real)) by = x.real - x.t0; return x.t0 + by; });
+  }
+
   /* ---------- challenges ---------- */
-  const GAMES = { first: 10, row: 5, shrink: 3 }; // makes to reach, makes in a row, misses until it is over
-  const okGame = (g) => !!g && Object.prototype.hasOwnProperty.call(GAMES, g.kind) && Number.isInteger(g.n) && g.n >= 1 && g.n <= 100;
+  // Makes to reach, makes in a row, misses until it is over, seconds on the clock, balls each.
+  const GAMES = { first: 10, row: 5, shrink: 3, clock: 60, duel: 10 };
+  const LIMIT = { clock: [10, 600] };
+  const limits = (kind) => LIMIT[kind] || [1, 100];
+  const okGame = (g) => !!g && Object.prototype.hasOwnProperty.call(GAMES, g.kind) && Number.isInteger(g.n) && g.n >= limits(g.kind)[0] && g.n <= limits(g.kind)[1];
   // The target after that many makes: a little smaller each time, and never under a foot.
   const shrunk = (T, level) => ({ ...T, w: Math.min(T.w, Math.max(FT, T.w * 0.88 ** level)), l: Math.min(T.l, Math.max(FT, T.l * 0.88 ** level)) });
   /*
-   * A challenge over rows in order: { rounds, at }. Each setter plays their own, and the next one starts by itself when one is over.
-   *   rounds: [{ num, no (their first, second...), n (sets used), make, streak, best, strikes, level, done, t0, t1 }], in the order they began
-   *   at:     for each row { round, level (makes the target had shrunk by), call, ends (the set that ended the round) }
-   * callAt(row, level): what the set was at a target shrunk that far.
+   * Whose clock each set was on. A clock starts when the first ball leaves the hands and a ball let go before it runs out counts. One let go
+   * up to a few seconds later was too late and starts nothing. After that the next setter's clock starts with their first ball.
+   *   times: when each set left the hands. marks: for each set the setter whose turn the coach said starts there, or nothing.
+   * Gives for each { num, from (when that clock started), late }.
    */
-  function play(rows, g, callAt = (r) => r.call) {
-    const now = new Map(); // setter -> their round
+  const AFTER = 4;
+  function clocks(times, marks, order, secs) {
+    let [i, from] = [0, null];
+    return times.map((t, k) => {
+      const j = marks[k] == null ? -1 : order.indexOf(marks[k]);
+      if (j >= 0) [i, from] = [j, t];
+      else if (from == null) from = t;
+      else if (t > from + secs + AFTER) [i, from] = [(i + 1) % Math.max(1, order.length), t];
+      return { num: order[i] || '', from, late: t > from + secs };
+    });
+  }
+  /*
+   * Who won a head to head: the same number of balls each, and most makes. Level after that, it goes on until, ball for ball, one of
+   * those who were level makes one the others do not. sides: [[call]]. Gives the winner's place, or -1 while it is open.
+   */
+  function duel(sides, n) {
+    const k = Math.min(...sides.map((l) => l.length));
+    if (sides.length < 2 || k < n) return -1;
+    const made = sides.map((l) => l.slice(0, n).filter((c) => c === 'make').length);
+    let left = sides.map((_, i) => i).filter((i) => made[i] === Math.max(...made));
+    for (let q = n; left.length > 1 && q < k; q++) { const hit = left.filter((i) => sides[i][q] === 'make'); if (hit.length) left = hit; }
+    return left.length === 1 ? left[0] : -1;
+  }
+  /*
+   * A challenge over rows in order: { rounds, at }. Each setter plays their own, and the next one starts by itself when one is over.
+   *   rounds: [{ num, no (their first, second...), n (sets used), make, streak, best, strikes, level, done, t0, t1 (in real time), match }], in
+   *           the order they began. match, in a head to head: { no, sides: [the rounds], win (a number, or null) }
+   *   at:     for each row { round, level (makes the target had shrunk by), call, ends (the set that ended the round) }; round is null for a
+   *           ball that belongs to none, such as one after the buzzer
+   * callAt(row, level): what the set was at a target shrunk that far. order: who is in it. now: how far the practice has come, for the clock.
+   */
+  function play(rows, g, callAt = (r) => r.call, { order = [], now = null } = {}) {
+    const open = new Map(); // setter -> their round
     const count = new Map();
     const rounds = [];
+    let match = null;
+    let games = 0;
+    const start = (num, t) => {
+      count.set(num, (count.get(num) || 0) + 1);
+      const o = { num, no: count.get(num), n: 0, make: 0, streak: 0, best: 0, strikes: 0, level: 0, done: false, t0: t, t1: t };
+      open.set(num, o);
+      rounds.push(o);
+      return o;
+    };
     const at = rows.map((row) => {
-      let o = now.get(row.num);
-      if (!o || o.done) {
-        count.set(row.num, (count.get(row.num) || 0) + 1);
-        o = { num: row.num, no: count.get(row.num), n: 0, make: 0, streak: 0, best: 0, strikes: 0, level: 0, done: false, t0: row.set ? row.set.t0 : row.t, t1: row.t };
-        now.set(row.num, o);
-        rounds.push(o);
-      }
+      const from = row.real != null ? row.real : row.set ? row.set.t0 : row.t;
+      const down = from + (row.set ? Math.max(0, row.t - row.set.t0) : 0);
+      let o = open.get(row.num);
+      if (g.kind === 'clock') {
+        const c = row.clock || { from, late: false };
+        if (c.late) return { round: null, level: 0, call: callAt(row, 0), ends: false };
+        if (!o || o.t0 !== c.from) o = start(row.num, c.from);
+      } else if (g.kind === 'duel') {
+        if (!order.includes(row.num)) return { round: null, level: 0, call: callAt(row, 0), ends: false };
+        if (!match || match.win != null) { match = { no: ++games, sides: [], calls: order.map(() => []), win: null }; match.sides = order.map((num) => Object.assign(start(num, from), { match })); }
+        o = match.sides[order.indexOf(row.num)];
+      } else if (!o || o.done) o = start(row.num, from);
       const level = g.kind === 'shrink' ? o.level : 0;
       const call = callAt(row, level);
-      o.n++; o.t1 = row.t;
+      o.n++; o.t1 = down;
       if (call === 'make') { o.make++; o.streak++; o.level++; } else o.streak = 0;
       if (call === 'miss') o.strikes++;
       o.best = Math.max(o.best, o.streak);
-      o.done = g.kind === 'first' ? o.make >= g.n : g.kind === 'row' ? o.streak >= g.n : o.strikes >= g.n;
-      return { round: o, level, call, ends: o.done };
+      let ends = false;
+      if (g.kind === 'duel') {
+        match.calls[order.indexOf(row.num)].push(call);
+        const w = duel(match.calls, g.n);
+        if (w >= 0) { // balls one of them had set beyond the last ball of the other are not part of it
+          const k = Math.min(...match.calls.map((l) => l.length));
+          match.win = order[w]; ends = true;
+          match.sides.forEach((x, i) => { x.done = true; x.n = k; x.make = match.calls[i].slice(0, k).filter((c) => c === 'make').length; });
+        }
+      } else if (g.kind !== 'clock') ends = o.done = g.kind === 'first' ? o.make >= g.n : g.kind === 'row' ? o.streak >= g.n : o.strikes >= g.n;
+      return { round: o, level, call, ends };
     });
+    if (g.kind === 'clock') {
+      const last = Math.max(now == null ? -Infinity : now, ...rows.map((r) => (r.real != null ? r.real : r.set ? r.set.t0 : r.t)));
+      for (const o of rounds) if (last >= o.t0 + g.n) { o.done = true; o.t1 = o.t0 + g.n; }
+    }
     return { rounds, at };
   }
-  // The better of two finished rounds: fewer sets to get there, or more makes before the target won.
-  const better = (g, a, b) => (g.kind === 'shrink' ? a.make > b.make || (a.make === b.make && a.n < b.n) : a.n < b.n);
+  // The better of two finished rounds: fewer sets to get there, or more makes before the target won or the time was up.
+  const better = (g, a, b) => (g.kind === 'shrink' || g.kind === 'clock' ? a.make > b.make || (a.make === b.make && a.n < b.n) : a.n < b.n);
 
   const FEW = 5;
   /*
@@ -514,21 +586,23 @@
       left.forEach((o, i) => { if (o.p && Math.abs(o.t0 - f.t0) < 0.4 && (k < 0 || Math.abs(o.t0 - f.t0) < Math.abs(left[k].t0 - f.t0))) k = i; });
       if (k < 0) return f;
       const [o] = left.splice(k, 1);
-      return { ...f, id: o.id, ...said(o) };
+      return { ...f, id: o.id, ...said(o), ...(Number.isFinite(o.real) ? { real: r3(o.real + f.t0 - o.t0) } : {}) };
     });
     return [...out, ...left.filter((o) => !o.p && !fresh.some((f) => o.t0 > f.t0 - 0.3 && o.t0 < f.t1 + 0.5))].sort((a, b) => a.t0 - b.t0);
   }
   const CALLS = ['make', 'close', 'miss'];
-  const okSet = (s) => !!s && typeof s.id === 'string' && Number.isFinite(s.t0) && (!s.call || CALLS.includes(s.call))
+  const okSet = (s) => !!s && typeof s.id === 'string' && Number.isFinite(s.t0) && (!s.call || CALLS.includes(s.call)) && (s.real == null || Number.isFinite(s.real))
     && (s.p == null ? CALLS.includes(s.call) : Array.isArray(s.p) && s.p.length > 1 && s.p.every((q) => Array.isArray(q) && (q.length === 6 || q.length === 7) && q.every(Number.isFinite)));
   /* From a backup: only a clip the page can show. */
   const words_ = (l) => Array.isArray(l) && l.every((k) => typeof k === 'string');
   const plain = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+  // What a drill was made of: for each setter the kinds of set, how many balls and the makes to reach.
+  const okPlan = (p) => plain(p) && Object.values(p).every((l) => Array.isArray(l) && l.every((b) => !!b && typeof b.type === 'string' && Number.isInteger(b.n) && b.n > 0 && Number.isInteger(b.goal) && b.goal >= 0));
   const okVideo = (v) => !!v && typeof v.id === 'string';
   const okClip = (c) => !!c && typeof c.id === 'string' && typeof c.wsId === 'string' && Number.isFinite(c.at) && okVideo(c.video) && ['side', 'end'].includes(c.camera)
     && typeof c.type === 'string' && (!c.kinds || words_(c.kinds)) && Array.isArray(c.sets) && c.sets.every(okSet)
-    && (!c.setters || words_(c.setters)) && (c.every == null || (Number.isInteger(c.every) && c.every >= 0)) && (!c.hitters || (plain(c.hitters) && Object.values(c.hitters).every(words_))) && (!c.game || okGame(c.game))
+    && (!c.setters || words_(c.setters)) && (c.every == null || (Number.isInteger(c.every) && c.every >= 0)) && (!c.hitters || (plain(c.hitters) && Object.values(c.hitters).every(words_))) && (!c.game || okGame(c.game)) && (c.until == null || Number.isFinite(c.until)) && (!c.plan || okPlan(c.plan))
     && (!c.second || (okVideo(c.second.video) && ['side', 'end'].includes(c.second.camera) && (!c.second.sync || (Number.isFinite(c.second.sync.off) && Math.abs(c.second.sync.rate || 0) < 0.01))));
 
-  VB.aim = { whole, FT, SURE, HANDS, FEW, CALLS, WAYS, own, back, usual, target, okTarget, okClip, pickSets, guess, line, record, fall, peak, read, begin, why, words, inches, feet, tally, until, group, sight, cameras, carry, clamp, keyOf, owns, turns, GAMES, okGame, shrunk, play, better, top, apart, lineUp, first, second, moved, both, merge, feed };
+  VB.aim = { whole, FT, SURE, HANDS, FEW, CALLS, WAYS, own, back, usual, target, okTarget, okClip, pickSets, guess, line, record, fall, peak, read, begin, why, words, inches, feet, tally, until, group, sight, cameras, carry, clamp, keyOf, owns, turns, moments, clocks, duel, AFTER, GAMES, limits, okGame, okPlan, shrunk, play, better, top, apart, lineUp, first, second, moved, both, merge, feed };
 })(typeof window !== 'undefined' ? window : globalThis);

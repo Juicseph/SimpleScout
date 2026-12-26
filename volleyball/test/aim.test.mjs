@@ -333,3 +333,21 @@ test('a clip with the new parts is checked too', () => {
   assert.ok(A.okClip({ ...c, setters: ['4', '8'], every: 5, hitters: { Go: ['11'] }, game: { kind: 'row', n: 5 }, second: { video: { id: 'q' }, camera: 'end', sync: { off: 1, rate: 0 } } }));
   for (const bad of [{ setters: [4] }, { every: 1.5 }, { hitters: { Go: '11' } }, { game: { kind: 'x', n: 1 } }, { second: { video: {}, camera: 'end' } }, { second: { video: { id: 'q' }, camera: 'end', sync: { off: 'x' } } }]) assert.ok(!A.okClip({ ...c, ...bad }), JSON.stringify(bad));
 });
+
+test('an arm on its way up to the ball is not where the set begins', () => {
+  const { frames, see, opts, goal, view } = film('side', 'Go', SPOTS);
+  const sets = view.picks.map((p) => see(frames).find((f) => Math.abs(f.t0 - p.t0) < 0.01));
+  assert.equal(sets.length, SPOTS.length);
+  // One picture of a hand that happens to lie on the set's own curve, 5 pictures before the ball is first seen on it.
+  for (const f of sets) {
+    const y = f.alone();
+    const from = Math.min(...frames.filter((q) => q.t >= y.t0 - 0.001).map((q) => q.t));
+    const early = frames.find((q) => q.t > from - 0.15);
+    const [x, v, z] = K.place(opts.P, ...y.at(early.t));
+    early.blobs.push({ x, y: v, d: (Math.hypot(opts.P[0], opts.P[1], opts.P[2]) * 0.21) / z, n: 40, long: 1.1 });
+    for (const q of frames) if (q.t > early.t && q.t < from + 0.05) q.blobs = q.blobs.filter((b) => { const [bx, by] = K.place(opts.P, ...y.at(q.t)); return Math.hypot(b.x - bx, b.y - by) > 12; });
+  }
+  const got = A.pickSets(see(frames), true, goal);
+  assert.equal(got.list.length, SPOTS.length, 'none is lost');
+  got.list.forEach((f, i) => assert.ok(Math.abs(f.t0 - sets[i].t0) < 0.07, `${i} begins ${(f.t0 - sets[i].t0).toFixed(2)} s from where it did`));
+});

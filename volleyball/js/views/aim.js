@@ -1,4 +1,4 @@
-/* The set tracker's page: makes out of attempts like a shot tracker, where the misses go, the arcs, and how it moves from clip to clip. */
+/* The set tracker's page: makes out of attempts like a shot tracker, where the misses go, the arcs, and how it moves from clip to clip. Its other tabs are in js/views/aimpages.js. */
 (function () {
   const VB = window.VB;
   const { h, s, ui } = VB;
@@ -6,26 +6,35 @@
   const S = VB.stats;
   const pick = { num: 'all', type: 'all', clip: 'all', hit: 'all' };
   const mid = (v) => { const l = v.filter((x) => x != null).sort((a, b) => a - b); return l.length ? (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2 : null; };
-  const day = (c) => new Date(c.at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const day = (c) => VB.aimpages.day(c.at);
+  const TABS = [['count', '#/settracker', 'Count'], ['next', '#/settracker/next', 'Next drill'], ['release', '#/settracker/release', 'Same release'], ['ends', '#/settracker/ends', 'Start and finish'], ['records', '#/settracker/records', 'Records']];
+  // What can be picked at the top of each tab.
+  const FILTERS = { count: ['num', 'type', 'hit', 'clip'], next: ['num'], release: ['num', 'clip'], ends: ['num', 'type'], records: ['type'] };
   const NAMES = () => VB.aimroom.NAMES;
 
-  VB.views.settracker = function settracker(root) {
+  VB.views.settracker = function settracker(root, args = []) {
     const R = VB.aimroom;
+    const P = VB.aimpages;
+    const at = TABS.some(([id]) => id === args[0]) ? args[0] : 'count';
     const again = () => VB.app.render();
     const clips = R.clips();
     const all = clips.flatMap((c) => R.rowsOf(c));
     const go = (row) => R.open(row.clip, { closed: again, at: row.set.id });
-    async function add(got) {
+    // drill: what the clips were made for, from the next drill's page.
+    async function add(got, drill) {
       if (!got.length) return;
       const made = await R.make(got);
+      if (drill) for (const c of made) { delete c.game; delete c.setters; delete c.kinds; Object.assign(c, structuredClone(drill)); await R.keep(c); }
       if (made.length > 1) ui.toast(`${ui.count(made.length, 'clip')} added. Set up the first one, and the others can use the same court lines.`);
       again();
       R.open(made[0], { closed: again });
     }
     const adder = h('button', { type: 'button', class: 'btn primary', onclick: async () => add(await VB.media.pick(true)) }, ui.icon('plus'), 'Add a clip');
-    const counter = () => h('button', { type: 'button', class: 'btn', onclick: () => { VB.views.practice.next = 'count'; VB.app.go('practice'); } }, ui.icon('camera'), 'Count live');
+    const counter = () => h('button', { type: 'button', class: 'btn', onclick: () => live() }, ui.icon('camera'), 'Count live');
+    const live = (drill = null) => { VB.views.practice.next = 'count'; VB.views.practice.drill = drill; VB.app.go('practice'); };
     root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Set tracker'), clips.length ? [adder, counter()] : null, clips.length ? h('button', { type: 'button', class: 'btn', onclick: () => ui.modal('How to film it', filming(), [{ label: 'Close', run() {} }], { wide: true }) }, 'How to film it') : null));
     if (!clips.length) return root.append(empty(adder, counter(), again));
+    root.append(h('nav', { class: 'tabs', 'aria-label': 'Set tracker' }, TABS.map(([id, href, label]) => h('a', { href, class: at === id ? 'on' : '', 'aria-current': at === id ? 'page' : null }, label))));
 
     const fresh = clips.find((c) => c.id === VB.views.settracker.at); // just counted live
     VB.views.settracker.at = null;
@@ -38,16 +47,23 @@
     if (pick.num !== 'all' && !nums.includes(pick.num)) pick.num = 'all';
     if (pick.type !== 'all' && !kinds.includes(pick.type)) pick.type = 'all';
     if (pick.clip !== 'all' && !clips.some((c) => c.id === pick.clip)) pick.clip = 'all';
-    const fits = (r) => (pick.num === 'all' || r.num === pick.num) && (pick.type === 'all' || r.type === pick.type) && (pick.hit === 'all' || r.hit === pick.hit);
-    const rows = all.filter((r) => fits(r) && (pick.clip === 'all' || r.clip.id === pick.clip)).sort((a, b) => a.clip.at - b.clip.at || a.t - b.t);
+    const has = (k) => FILTERS[at].includes(k);
+    const val = (k) => (has(k) ? pick[k] : 'all');
+    const fits = (r) => ['num', 'type', 'hit'].every((k) => val(k) === 'all' || r[k] === pick[k]);
+    const rows = all.filter((r) => fits(r) && (val('clip') === 'all' || r.clip.id === pick.clip)).sort((a, b) => a.clip.at - b.clip.at || a.t - b.t);
     const set = (k) => (v) => { pick[k] = v; again(); };
     if (all.length) {
       root.append(h('div', { class: 'aim-pick' },
-        nums.length > 1 ? ui.select([{ value: 'all', label: 'All setters' }, ...nums.map((n) => ({ value: n, label: R.nameOf(n) || 'No name' }))], pick.num, set('num'), { 'aria-label': 'Setter' }) : null,
-        kinds.length > 1 ? ui.segmented([{ value: 'all', label: 'All sets' }, ...kinds.map((k) => ({ value: k, label: VB.setName(k) }))], pick.type, set('type'), 'Kind of set') : null,
-        hits.length ? ui.select([{ value: 'all', label: 'All hitters' }, ...hits.map((n) => ({ value: n, label: R.nameOf(n) }))], pick.hit, set('hit'), { 'aria-label': 'Hitter' }) : null,
-        clips.length > 1 ? ui.select([{ value: 'all', label: 'All clips' }, ...clips.map((c) => ({ value: c.id, label: `${day(c)}, ${c.name}` }))], pick.clip, set('clip'), { 'aria-label': 'Clip' }) : null));
-      if (rows.length) root.append(count(rows), body(rows, go));
+        has('num') && nums.length > 1 ? ui.select([{ value: 'all', label: 'All setters' }, ...nums.map((n) => ({ value: n, label: R.nameOf(n) || 'No name' }))], pick.num, set('num'), { 'aria-label': 'Setter' }) : null,
+        has('type') && kinds.length > 1 ? ui.segmented([{ value: 'all', label: 'All sets' }, ...kinds.map((k) => ({ value: k, label: VB.setName(k) }))], pick.type, set('type'), 'Kind of set') : null,
+        has('hit') && hits.length ? ui.select([{ value: 'all', label: 'All hitters' }, ...hits.map((n) => ({ value: n, label: R.nameOf(n) }))], pick.hit, set('hit'), { 'aria-label': 'Hitter' }) : null,
+        has('clip') && clips.length > 1 ? ui.select([{ value: 'all', label: 'All clips' }, ...clips.map((c) => ({ value: c.id, label: `${day(c)}, ${c.name}` }))], pick.clip, set('clip'), { 'aria-label': 'Clip' }) : null));
+      if (at === 'count' && rows.length) root.append(count(rows), body(rows, go));
+    }
+    if (at !== 'count') {
+      if (!rows.length) return root.append(h('p', { class: 'lede' }, 'Read a clip or count a drill live first.'));
+      return root.append(at === 'next' ? P.next(rows, clips.filter((c) => pick.num === 'all' || !c.plan || pick.num in c.plan), { again, lean: (rs) => lean(rs, true), live, film: async (d) => add(await VB.media.pick(false), d), open: (c) => R.open(c, { closed: again }) })
+        : at === 'release' ? P.release(rows, go) : at === 'ends' ? P.ends(rows, go) : P.records(rows, clips, go, { type: pick.type, team: VB.app.team() }));
     }
     root.append(challenges(clips.filter((c) => c.game && (pick.clip === 'all' || c.id === pick.clip)), go), progress(all.filter(fits), clips), shelf(clips, again));
   };
@@ -55,7 +71,7 @@
   function empty(adder, counter, again) {
     const R = VB.aimroom;
     return h('section', { class: 'aim-start' }, h('p', { class: 'lede' }, 'Film setters from beside the net or behind the end line. The app finds each set, draws its arc, and counts makes, close ones and misses at a target you place.'),
-      h('div', { class: 'aim-row' }, adder, counter, R.samples().map((x) => h('button', { type: 'button', class: 'btn', onclick: () => R.open(x, { closed: again }) }, x.camera === 'side' ? 'See a sample from beside the net' : 'See a sample from the end line'))),
+      h('div', { class: 'aim-row' }, adder, counter, R.samples().map((x) => h('button', { type: 'button', class: 'btn', onclick: () => R.open(x, { closed: again }) }, `See a sample: ${x.sets.length} sets from ${x.second ? 'two cameras' : x.camera === 'side' ? 'beside the net' : 'the end line'}`))),
       h('h2', {}, 'How to film it'), filming());
   }
   // The two places a camera can stand, drawn from above. The setter's half is the bottom one.
@@ -199,17 +215,26 @@
   /* ---------- challenges ---------- */
   function challenges(clips, go) {
     const R = VB.aimroom;
-    const all = clips.flatMap((c) => { const g = R.gameOf(c); return g.rounds.filter((o) => pick.num === 'all' || o.num === pick.num).map((o) => ({ clip: c, g: c.game, o, row: g.rows.find((r) => r.play && r.play.round === o) })); });
+    const all = VB.aimpages.gamesOf(clips).filter((x) => pick.num === 'all' || (x.o.match ? x.o.match.sides.some((o) => o.num === pick.num) : x.o.num === pick.num));
     if (!all.length) return '';
     const kinds = [...S.groupBy(all, (x) => `${x.g.kind}/${x.g.n}`)];
+    const most = (g) => g.kind === 'shrink' || g.kind === 'clock'; // the one with the most makes wins
+    const watch = (x) => h('td', {}, h('button', { type: 'button', class: 'btn small', onclick: () => go(x.row) }, 'Watch'));
+    const table = (heads, lines) => h('div', { class: 'tablewrap' }, h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, heads.map((x) => h('th', { scope: 'col' }, x)))), h('tbody', {}, lines)));
+    const where = (x) => h('td', {}, `${day(x.clip)}, ${x.clip.name}`);
+    function matches(l) {
+      const g = l[0].g;
+      const one = l.filter((x) => R.results([...new Set(x.o.match.sides)]).includes(x.o));
+      return table(['Match', 'Clip', 'Score', 'Won by', ''], one.map((x) => { const m = x.o.match; return h('tr', { class: m.win ? '' : 'muted' }, h('th', { scope: 'row' }, m.sides.map((o) => R.nameOf(o.num)).join(' against ')), where(x), h('td', {}, m.win ? m.sides.map((o) => o.make).join(' – ') + (m.sides[0].n > g.n ? `, after ${m.sides[0].n} balls` : '') : m.sides.map((o) => `${o.make} of ${o.n}`).join(' – ')), h('td', {}, m.win ? R.nameOf(m.win) : 'Not finished'), watch(x)); }));
+    }
     return h('section', { class: 'aim-challenges' }, h('h2', {}, 'Challenges'), kinds.map(([, l]) => {
       const { g } = l[0];
+      if (g.kind === 'duel') return h('div', {}, h('h3', {}, R.gameName(g)), matches(l));
       const over = l.filter((x) => x.o.done);
       const best = over.reduce((a, b) => (!a || A.better(g, b.o, a.o) ? b : a), null);
-      const long = (o) => { const s_ = Math.round(o.t1 - o.t0); return s_ >= 60 ? `${Math.floor(s_ / 60)} min ${s_ % 60} s` : `${s_} s`; };
-      return h('div', {}, h('h3', {}, R.gameName(g)), h('div', { class: 'tablewrap' }, h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Setter', 'Clip', 'Round', g.kind === 'shrink' ? 'Makes' : 'Sets it took', g.kind === 'shrink' ? 'Sets' : 'In the target', 'Time', ''].map((x) => h('th', { scope: 'col' }, x)))),
-        h('tbody', {}, [...over.sort((a, b) => (A.better(g, a.o, b.o) ? -1 : 1)), ...l.filter((x) => !x.o.done)].map((x) => h('tr', { class: x.o.done ? '' : 'muted' }, h('th', { scope: 'row' }, R.nameOf(x.o.num) || 'No name', x === best && over.length > 1 ? h('small', { class: 'aim-tag' }, 'best') : null), h('td', {}, `${day(x.clip)}, ${x.clip.name}`), h('td', {}, String(x.o.no)),
-          x.o.done ? [h('td', {}, String(g.kind === 'shrink' ? x.o.make : x.o.n)), h('td', {}, g.kind === 'shrink' ? String(x.o.n) : S.pct(x.o.make / x.o.n))] : h('td', { colspan: 2 }, `Not finished: ${R.standing(g, x.o)}`), h('td', {}, long(x.o)), h('td', {}, h('button', { type: 'button', class: 'btn small', onclick: () => go(x.row) }, 'Watch'))))))));
+      return h('div', {}, h('h3', {}, R.gameName(g)), table(['Setter', 'Clip', 'Round', most(g) ? 'Makes' : 'Sets it took', most(g) ? 'Sets' : 'In the target', g.kind === 'clock' ? null : 'Time', ''].filter((x) => x != null),
+        [...over.sort((a, b) => (A.better(g, a.o, b.o) ? -1 : 1)), ...l.filter((x) => !x.o.done)].map((x) => h('tr', { class: x.o.done ? '' : 'muted' }, h('th', { scope: 'row' }, R.nameOf(x.o.num) || 'No name', x === best && over.length > 1 ? h('small', { class: 'aim-tag' }, 'best') : null), where(x), h('td', {}, String(x.o.no)),
+          x.o.done ? [h('td', {}, String(most(g) ? x.o.make : x.o.n)), h('td', {}, most(g) ? String(x.o.n) : S.pct(x.o.make / x.o.n))] : h('td', { colspan: 2 }, `Not finished: ${R.standing(g, x.o)}`), g.kind === 'clock' ? null : h('td', {}, R.long(x.o.t1 - x.o.t0)), watch(x)))));
     }), clips.some((c) => c.game.kind === 'shrink') ? h('p', { class: 'muted small' }, 'A shrinking target only counts for the challenge. Everywhere else on this page those sets are scored at the full target.') : null);
   }
 

@@ -198,6 +198,8 @@
     document.title = `${(NAV.find(([id]) => id === (page === 'tempo' ? 'setter' : page)) || ['', page === 'statcheck' ? 'Stats file check' : 'Film room'])[1]} – ${VB.APP_NAME}`;
     leave = VB.views[page](main, args) || null;
     if (typeof leave !== 'function') leave = null;
+    const tab = main.querySelector('nav.tabs .on'); // and so do the tabs of a page
+    if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - tab.parentNode.offsetLeft - 16;
     VB.teams.settle(main);
   }
 

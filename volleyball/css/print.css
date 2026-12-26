@@ -1,6 +1,6 @@
 /* Only the scouting sheet prints as designed; the other pages print as they read. */
 @page { size: auto; margin: .4in; }
-html, body { background: #fff !important; }
+html, body { background: #fff !important; min-height: 0 !important; }
 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .topbar, .subbar, .teams, .page-head, .toasts, .tip, .menu, .warnbar, .filters, .sidelist { display: none !important; }
 .page { max-width: none; padding: 0; }
@@ -21,3 +21,7 @@ html, body { background: #fff !important; }
 .wb-sheet ul { margin: 0; padding: 0; list-style: none; } .wb-sheet li { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid #ddd6cf; font-size: 15px; break-inside: avoid; } .wb-sheet li b { width: 30px; text-align: right; font: 800 21px/1 var(--head); }
 .wb-sheet .wb-fine { margin: 8px 0 0; font-size: 12px; color: #5a534d; }
 .wb-sheet table { width: 100%; margin-top: 20px; border-collapse: collapse; font-size: 14px; } .wb-sheet caption { text-align: left; font: 800 20px var(--head); padding-bottom: 4px; } .wb-sheet th, .wb-sheet td { text-align: left; padding: 5px 8px 5px 0; border-bottom: 1px solid #ddd6cf; } .wb-sheet td b { font: 800 21px/1 var(--head); }
+
+/* The set tracker's record board on one page, and its other tabs without their buttons. */
+.no-print, .settracker > :is(.tabs, .aim-pick), .settracker .aim-row { display: none !important; }
+.rec-board { padding: 0; background: #fff; color: #14110f; } .rec-board .muted, .rec small, .rec-head p { color: #4a443f; } .rec th, .rec td { border-color: #b9b1a9; break-inside: avoid; } .rec td.top strong, .rec em { color: #14110f; } .rec sup { color: #14110f; } .rec td.none { color: #6f665f; } .rec td small, .rec td em { display: inline; } .rec td em { margin-left: 6px; } .rec-board .tablewrap { overflow: visible; border: 0; background: none; }

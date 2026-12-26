@@ -489,6 +489,10 @@
       const fit = () => alone({ pts, t0: pts[0].t, t1: pts[pts.length - 1].t, ...held }, P);
       // A picture or two of something else in the piece would send the search the wrong way.
       const clean = (g) => { const err = pts.map((p) => { const [x, y] = place(P, ...g.at(p.t)); return Math.hypot(x - p.x, y - p.y); }); const lim = Math.max(0.9, 2.2 * mid(err)); const good = pts.filter((_, i) => err[i] < lim); if (good.length < pts.length && good.length >= 6) pts = good; };
+      // One or two pictures and then nothing for a while: that was an arm on its way up, not the ball.
+      let arm = false;
+      const trim = () => { const gap = [1, 2].find((i) => pts.length > i + 8 && pts[i].i - pts[i - 1].i > 4); if (gap) { pts = pts.slice(gap); arm = true; } return !!gap; };
+      trim();
       let g = fit();
       if (!g) return null;
       clean(g); g = fit();
@@ -513,7 +517,8 @@
         g = fit() || g;
         clean(g); g = fit() || g;
       }
-      return sound(g, pts) && g.rms < 1 ? { pts, g } : null;
+      if (trim()) g = fit() || g;
+      return sound(g, pts) && g.rms < 1 ? { pts, g, arm } : null;
     };
     const bits = runs(fresh(frames), { w }).flatMap((r) => part(r));
     const pieces = bits.filter((r) => r.length >= 6 && far(r) > 2.5 * mid(r.map((p) => p.d)));
@@ -530,19 +535,19 @@
       if (twin >= 0) { if (whole[twin].n >= m.pts.length || whole[twin].begun) continue; whole.splice(twin, 1); }
       m.pts.forEach((p) => taken.add(p.b));
       const [a, z] = [m.pts[0].t, m.pts[m.pts.length - 1].t];
-      if (f && a > f.t0 - 0.08 && z < f.t1 + 0.08) { whole.push(f); continue; }
-      const [t0, t1] = [f && a > f.t0 - 0.08 ? f.t0 : a, f && z < f.t1 + 0.08 ? f.t1 : z];
+      if (f && !m.arm && a > f.t0 - 0.08 && z < f.t1 + 0.08) { whole.push(f); continue; }
+      const [t0, t1] = [f && !m.arm && a > f.t0 - 0.08 ? f.t0 : a, f && z < f.t1 + 0.08 ? f.t1 : z];
       const l = { pts: m.pts, t0, t1 };
       let peak = 0;
       for (let i = 0; i <= 20; i++) peak = Math.max(peak, m.g.at(t0 + ((t1 - t0) * i) / 20)[2]);
-      whole.push({ ...l, n: m.pts.length, joined: !!f && f.joined && t1 === f.t1, begun: !!f && f.begun && t0 === f.t0, space: m.g.at, blur: m.g.blur, alone: (Q = P) => alone(l, Q), at: (t) => place(P, ...m.g.at(t)).slice(0, 2), speed: m.g.speed, sure: m.g.sure / m.g.speed, peak, over: false, from: m.g.from, to: m.g.to, pull: m.g.pull, rms: m.g.rms });
+      whole.push({ ...l, n: m.pts.length, arm: m.arm, joined: !!f && f.joined && t1 === f.t1, begun: !!f && f.begun && t0 === f.t0, space: m.g.at, blur: m.g.blur, alone: (Q = P) => alone(l, Q), at: (t) => place(P, ...m.g.at(t)).slice(0, 2), speed: m.g.speed, sure: m.g.sure / m.g.speed, peak, over: false, from: m.g.from, to: m.g.to, pull: m.g.pull, rms: m.g.rms });
     }
     // A few pictures beside a long flight at the same time are something else.
     const real = whole.filter((f) => f.n >= 14 || !whole.some((g) => g.n > f.n * 1.4 && Math.min(f.t1, g.t1) - Math.max(f.t0, g.t0) > 0.4 * (f.t1 - f.t0))).sort((a, b) => a.t0 - b.t0);
-    // A ball does not leave the hands while its pictures still show it on the way to them: where two curves meet at a flat angle, the touch worked out from them can be too early.
+    // A ball does not leave the hands while its pictures still show it on the way to them: where two curves meet at a flat angle, the touch worked out from them can be too early. With an arm taken off its start, it left them between the two.
     for (const f of real) {
       const one = f.pts[0];
-      const e = real.find((x) => x !== f && x.n > 11 && x.t0 < f.t0 - 0.2 && x.pts[x.pts.length - 1].t > f.t0 + 0.04 && x.pts[x.pts.length - 1].t < one.t + 0.08 && Math.hypot(x.pts[x.pts.length - 1].x - one.x, x.pts[x.pts.length - 1].y - one.y) < w * 0.05);
+      const e = real.find((x) => { const z = x.pts[x.pts.length - 1]; return x !== f && x.n > 11 && x.t0 < f.t0 - 0.2 && z.t > (f.arm ? one.t - 0.2 : f.t0 + 0.04) && z.t < one.t + 0.08 && Math.hypot(z.x - one.x, z.y - one.y) < w * (f.arm ? 0.08 : 0.05); });
       if (!e) continue;
       const l = { pts: f.pts, t0: Math.min(one.t, (e.pts[e.pts.length - 1].t + one.t) / 2), t1: f.t1 };
       Object.assign(f, { t0: l.t0, begun: true, alone: (Q = P) => alone(l, Q) });

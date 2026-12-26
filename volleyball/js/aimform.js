@@ -91,13 +91,13 @@
     function who() {
       const crew = B.crew(clip);
       const setCrew = (l) => { clip.num = l[0] || null; if (l.length > 1) clip.setters = l; else { delete clip.setters; delete clip.every; } on.who(); on.again(); };
-      const turns = crew.length > 1 ? h('label', { class: 'aim-field' }, h('span', {}, 'The next setter comes in'), ui.select([...[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((n) => ({ value: String(n), label: n === 1 ? 'after every ball' : `after ${n} balls` })), { value: '0', label: 'when I say so' }], String(B.every(clip)), (x) => { clip.every = +x; on.who(); on.again(); }, { class: 'dark' })) : null;
+      const turns = crew.length > 1 && !B.timed(clip) ? h('label', { class: 'aim-field' }, h('span', {}, 'The next setter comes in'), ui.select([...[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map((n) => ({ value: String(n), label: n === 1 ? 'after every ball' : `after ${n} balls` })), { value: '0', label: 'when I say so' }], String(B.every(clip)), (x) => { clip.every = +x; on.who(); on.again(); }, { class: 'dark' })) : null;
       return h('div', {}, h('div', { class: 'aim-field' }, h('span', {}, crew.length > 1 ? 'Setters, in the order they go' : 'Setter'), lineOf(crew, setters(crew), { label: crew.length ? 'Add a setter' : 'Setter', none: 'No name', more: 'Add another', change: setCrew })), turns,
-        crew.length > 1 && !B.every(clip) ? h('p', { class: 'small muted' }, 'Open the first set of each turn in the list and pick who set it. The ones after it follow. In a live count, press N.') : null,
-        h('label', { class: 'aim-field' }, h('span', {}, 'Set'), ui.select(typeList(clip), clip.type, (x) => { clip.type = x; kindTo(B.kinds(clip)[0]); on.kind(); on.again(); }, { class: 'dark' })), clip.type === B.MIX ? kinds() : null, hits(), game());
+        crew.length > 1 && !B.every(clip) && !B.timed(clip) ? h('p', { class: 'small muted' }, 'Open the first set of each turn in the list and pick who set it. The ones after it follow. In a live count, press N.') : null,
+        h('label', { class: 'aim-field' }, h('span', {}, 'Set'), ui.select(typeList(clip), clip.type, (x) => { clip.type = x; kindTo(B.kinds(clip)[0]); on.kind(); on.again(); }, { class: 'dark' })), clip.type === B.MIX ? kinds() : null, plan(), hits(), game());
     }
     // The drill in one line, for a panel that has more to show than the form.
-    const told_ = () => [B.crew(clip).map((n) => '#' + n).join(', ') || 'No setter named', clip.type === B.MIX ? 'mixed sets' : VB.setName(clip.type), clip.game ? B.gameName(clip.game) : ''].filter(Boolean).join(' · ');
+    const told_ = () => [B.crew(clip).map((n) => '#' + n).join(', ') || 'No setter named', clip.plan ? 'planned drill' : '', clip.type === B.MIX ? 'mixed sets' : VB.setName(clip.type), clip.game ? B.gameName(clip.game) : ''].filter(Boolean).join(' · ');
     let shut = true;
     const folded = () => h('details', { class: 'aim-more aim-drill', open: !shut, ontoggle: (e) => { if (e.target === e.currentTarget) shut = !e.currentTarget.open; } }, h('summary', {}, 'The drill', h('span', {}, told_())), who());
     // Which kinds the drill has: the fewer there are, the surer it is which one a set was.
@@ -124,12 +124,25 @@
         } }))), h('p', { class: 'small muted' }, 'With a hitter picked you can give them a target of their own below.'));
       return box;
     }
+    // What a drill made from the misses is made of.
+    function plan() {
+      const list = Object.entries(clip.plan || {}).filter(([n, l]) => l.length && (B.crew(clip).includes(n) || n === ''));
+      if (!list.length) return null;
+      return h('div', { class: 'aim-field aim-plan' }, h('span', {}, 'The plan'), list.map(([n, l]) => h('p', {}, list.length > 1 ? h('b', {}, `${B.nameOf(n)}: `) : null, l.map((b) => `${b.n} ${VB.setName(b.type)}s, make ${b.goal}`).join('. ') + '.')), h('div', {}, btn('Drop the plan', () => { delete clip.plan; on.who(); on.again(); }, 'dark small')));
+    }
     function game() {
       const g = clip.game;
       const put = (x) => { if (x) clip.game = x; else delete clip.game; on.who(); };
-      const count = g ? h('input', { type: 'number', min: 1, max: 100, value: String(g.n), 'aria-label': `How many ${B.GAME[g.kind][1]}`, onchange: (e) => { if (!clip.game || clip.game.kind !== g.kind) return; const n = Math.round(+e.target.value); if (n >= 1 && n <= 100) put({ ...g, n }); else e.target.value = g.n; } }) : null;
-      return h('div', { class: 'aim-field' }, h('span', {}, 'Challenge'), h('span', { class: 'aim-two' }, ui.select([{ value: '', label: 'None, just count' }, ...Object.entries(B.GAME).map(([value, [label]]) => ({ value, label }))], g ? g.kind : '', (x) => { put(x ? { kind: x, n: A.GAMES[x] } : null); on.again(); }, { class: 'dark', 'aria-label': 'Challenge' }), g ? [count, B.GAME[g.kind][1]] : null),
-        g && g.kind === 'shrink' ? h('small', {}, 'Every make takes an eighth off the target, down to a foot.') : null);
+      const [least, most] = g ? A.limits(g.kind) : [];
+      const count = g ? h('input', { type: 'number', min: least, max: most, step: g.kind === 'clock' ? 5 : 1, value: String(g.n), 'aria-label': `How many ${B.GAME[g.kind][1]}`, onchange: (e) => { if (!clip.game || clip.game.kind !== g.kind) return; const n = Math.round(+e.target.value); if (n >= least && n <= most) put({ ...g, n }); else e.target.value = g.n; } }) : null;
+      const crew = B.crew(clip);
+      const how = g && {
+        shrink: 'Every make takes an eighth off the target, down to a foot.',
+        clock: `The clock starts when the first set leaves the hands. A set let go before the time is up counts.${crew.length > 1 ? ' Then the next setter’s clock starts with their first set.' : ''}`,
+        duel: crew.length > 1 ? 'Most makes wins. If they are level, it goes on until one is ahead after the same number of balls.' : null,
+      }[g.kind];
+      return h('div', { class: 'aim-field' }, h('span', {}, 'Challenge'), h('span', { class: 'aim-two' }, ui.select([{ value: '', label: 'None, just count' }, ...Object.entries(B.GAME).map(([value, [label]]) => ({ value, label }))], g ? g.kind : '', (x) => { if (x === 'duel') clip.every = 1; else if (g && g.kind === 'duel') delete clip.every; put(x ? { kind: x, n: A.GAMES[x] } : null); on.again(); }, { class: 'dark', 'aria-label': 'Challenge' }), g ? [count, B.GAME[g.kind][1]] : null),
+        how ? h('small', {}, how) : null, g && g.kind === 'duel' && crew.length < 2 ? h('small', { class: 'aim-warn' }, 'This needs two setters. Add the second one at the top.') : null);
     }
 
     /* the target */
@@ -212,20 +225,39 @@
 
   /* ---------- the scoreboard ---------- */
   /*
-   * rows: the sets so far, as gameOf() gives them. rounds: of the challenge. up: whose turn it is. grew: the last one was a make, just now.
-   * With several setters the big number is for the one whose turn it is, and the others stand under it.
+   * rows: the sets so far, as gameOf() gives them. rounds: of the challenge. up: whose turn it is. left: seconds on their clock, null before it
+   * starts. grew: the last one was a make, just now. With several setters the big number is for the one whose turn it is, and the others stand
+   * under it.
    */
-  function score(clip, rows, rounds, { up = '', grew = false } = {}) {
-    const many = B.crew(clip).length > 1;
-    const mine = many ? rows.filter((r) => r.num === up) : rows;
-    const n = A.tally(mine);
+  function score(clip, rows, rounds, { up = '', grew = false, left = null } = {}) {
     const g = clip.game;
-    const round = g ? [...rounds].reverse().find((o) => o.num === up) || null : null;
-    const others = many ? B.crew(clip).filter((x) => x !== up).map((x) => { const q = A.tally(rows.filter((r) => r.num === x)); return h('span', {}, h('b', {}, '#' + x), ` ${q.make} / ${q.n}`); }) : [];
+    if (g && g.kind === 'duel' && B.crew(clip).length > 1) return versus(clip, rounds, g, up);
+    const many = B.crew(clip).length > 1;
+    const clock = B.timed(clip);
+    const round = !g ? null : clock ? (left == null ? null : rounds[rounds.length - 1]) : [...rounds].reverse().find((o) => o.num === up) || null;
+    const mine = clock ? (round ? rows.filter((r) => r.clock && !r.clock.late && r.clock.from === round.t0) : []) : many ? rows.filter((r) => r.num === up) : rows;
+    const n = A.tally(mine);
+    const best = (num) => rounds.filter((o) => o.done && o.num === num).reduce((a, b) => (!a || A.better(g, b, a) ? b : a), null);
+    const others = clock ? B.crew(clip).concat(many ? [] : ['']).slice(0, many ? undefined : 1).map((x) => { const o = best(x); return o ? h('span', {}, many ? h('b', {}, '#' + x) : 'Best', ` ${B.standing(g, o)}`) : null; }).filter(Boolean)
+      : many ? B.crew(clip).filter((x) => x !== up).map((x) => { const q = A.tally(rows.filter((r) => r.num === x)); return h('span', {}, h('b', {}, '#' + x), ` ${q.make} / ${q.n}`); }) : [];
+    const plan = B.planOf(clip, many ? up : B.crew(clip)[0] || '', rows);
     return [many && up ? h('div', { class: 'aim-up' }, B.nameOf(up)) : null,
+      clock ? h('div', { class: 'aim-clock' + (left != null && left <= 10 ? ' low' : '') }, B.clockFace(left == null ? g.n : left), left == null ? h('small', {}, 'Starts with the first set') : null) : null,
       h('div', { class: 'aim-big' }, h('strong', { class: grew ? 'pop' : null }, String(n.make)), h('span', {}, `/ ${n.n}`)), h('div', { class: 'aim-small' }, h('b', {}, n.n ? VB.stats.pct(n.pct) : '–'), h('span', {}, `Streak ${n.streak}`), h('span', {}, `Best ${n.best}`)),
-      g ? h('div', { class: 'aim-game' + (round && round.done ? ' won' : '') }, h('span', {}, B.gameName(g) + (round && round.no > 1 ? `, round ${round.no}` : '')), h('b', {}, round ? (round.done ? (g.kind === 'shrink' ? `Over: ${B.ending(g, round)}` : `Done in ${VB.ui.count(round.n, 'set')}`) : B.standing(g, round)) : 'Not started')) : null,
+      g && !clock ? h('div', { class: 'aim-game' + (round && round.done ? ' won' : '') }, h('span', {}, B.gameName(g) + (round && round.no > 1 ? `, round ${round.no}` : '')), h('b', {}, round ? (round.done ? (g.kind === 'shrink' ? `Over: ${B.ending(g, round)}` : `Done in ${ui.count(round.n, 'set')}`) : B.standing(g, round)) : 'Not started')) : null,
+      plan ? h('div', { class: 'aim-game aim-blocks' }, plan.list.map((b) => h('span', { class: b === plan.now ? 'now' : '' }, h('i', {}, VB.setName(b.type)), h('i', {}, `${b.had} / ${b.n}`), h('i', { class: b.met ? 'met' : '' }, `${b.made} of ${b.goal} makes`))), plan.now ? null : h('b', {}, plan.list.every((b) => b.met) ? 'Every goal met' : 'All balls done')) : null,
       others.length ? h('div', { class: 'aim-others' }, others) : null];
+  }
+  // Two or more against each other: everybody's makes and a mark for each ball.
+  function versus(clip, rounds, g, up) {
+    const crew = B.crew(clip);
+    const m = rounds.length ? rounds[rounds.length - 1].match : null;
+    const side = (num, i) => { const calls = m ? m.calls[i] : []; return h('div', { class: 'aim-vs' + (num === up && !(m && m.win) ? ' up' : '') + (m && m.win === num ? ' won' : '') }, h('span', {}, B.nameOf(num) || 'No name'), h('strong', {}, String(calls.filter((c) => c === 'make').length)), h('i', {}, calls.slice(-12).map((c) => B.mark(c, 13)))); };
+    const each = m ? Math.min(...m.calls.map((l) => l.length)) : 0;
+    const won = rounds.filter((o) => o.match && o.match.win === o.num);
+    return [h('div', { class: 'aim-game first' }, h('span', {}, B.gameName(g) + (m && m.no > 1 ? `, match ${m.no}` : ''))), h('div', { class: 'aim-sides' }, crew.map(side)),
+      h('div', { class: 'aim-game' + (m && m.win ? ' won' : '') }, h('b', {}, m && m.win ? `${B.nameOf(m.win)} wins` : each >= g.n ? 'Level, so it goes on' : `Ball ${Math.min(g.n, each + 1)} of ${g.n}`), up && !(m && m.win) ? h('span', {}, `${B.nameOf(up)} to set`) : null),
+      m && m.no > 1 ? h('div', { class: 'aim-others' }, crew.map((x) => h('span', {}, h('b', {}, '#' + x), ` won ${won.filter((o) => o.num === x).length}`))) : null];
   }
 
   VB.aimform = { board, drill, reach, scene, score, setters, hitters, typeList, btn };
