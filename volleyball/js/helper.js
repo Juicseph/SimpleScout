@@ -24,12 +24,13 @@
     const s = url.href;
     const nos = [...new Set(matches.flatMap(keysOf))].filter((n) => n.length >= 3).sort((a, b) => b.length - a.length);
     for (const n of nos) {
-      const at = s.search(new RegExp(`(?<![0-9A-Za-z])${n.replace(/[^\w]/g, '\\$&')}(?![0-9A-Za-z])`));
-      if (at > url.origin.length) return s.slice(0, at) + '{match}' + s.slice(at + n.length);
+      const all = new RegExp(`(?<![0-9A-Za-z])${n.replace(/[^\w]/g, '\\$&')}(?![0-9A-Za-z])`, 'g');
+      const path = s.slice(url.origin.length);
+      if (path.search(all) > 0) return url.origin + path.replace(all, '{match}');
     }
     return null;
   }
-  const pageOf = (m) => { const p = store.kv.helperPage; const n = keysOf(m)[0]; return p && n ? p.replace('{match}', encodeURIComponent(n)) : null; };
+  const pageOf = (m) => { const p = store.kv.helperPage; const n = keysOf(m)[0]; return p && n ? p.replaceAll('{match}', encodeURIComponent(n)) : null; };
 
   /* ---------- setting it up ---------- */
   /* wsId: whose matches. changed: called after files went in. */

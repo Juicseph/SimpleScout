@@ -1747,10 +1747,10 @@ async function helper(b) {
   await link.fill('https://example.com/schedule');
   await p.getByRole('button', { name: 'Use it' }).click();
   await p.waitForFunction(() => /None of your match numbers/.test(document.querySelector('.helper-set .form-err').textContent));
-  await link.fill('https://example.com/match/900012/files');
+  await link.fill('https://example.com/match/900012/files?of=900012');
   await p.getByRole('button', { name: 'Use it' }).click();
   await p.waitForFunction(() => /has a button that opens/.test(document.querySelector('.helper-set').textContent));
-  eq(await p.evaluate(() => VB.store.kv.helperPage), 'https://example.com/match/{match}/files', 'one address shows where every match’s page is');
+  eq(await p.evaluate(() => VB.store.kv.helperPage), 'https://example.com/match/{match}/files?of={match}', 'one address shows where every match’s page is, with the number in it twice');
   const [w] = await Promise.all([ctx.waitForEvent('page'), p.getByRole('button', { name: 'Open the small window' }).click()]);
   await w.waitForSelector('.helper-next h1');
   const text = () => w.locator('.helper-box').innerText();
@@ -1759,12 +1759,19 @@ async function helper(b) {
   ok(/0 of 2 done/.test(await text()) && /Oct 24, 2026, match 900013/.test(await text()) && /save the \.xml/.test(await text()), 'the window says which match is next and which file it needs', await text());
   await w.getByRole('button', { name: 'Skip' }).click();
   ok(/match 900012/.test(await text()), 'Skip goes on to the next');
-  await w.evaluate(() => { window.open = (u) => { window.OPENED = u; }; });
-  await w.getByRole('button', { name: 'Open its page' }).click();
-  eq(await w.evaluate(() => window.OPENED), 'https://example.com/match/900012/files', 'and its page opens on a click');
+  // A stand-in for the site, so nothing leaves this computer.
+  await ctx.route('https://example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>Match page</title>' }));
+  const had = ctx.pages().length;
+  const [site] = await Promise.all([ctx.waitForEvent('page'), w.getByRole('button', { name: 'Open its page' }).click()]);
+  await site.waitForURL('https://example.com/match/900012/files?of=900012');
+  ok(ctx.pages().length === had + 1, 'and its page opens on a click');
 
   await w.getByRole('button', { name: 'Skip' }).click();
   ok(/match 900013/.test(await text()), 'and round again');
+  eq(ctx.pages().length, had + 1, 'no page opens without a click');
+  await w.getByRole('button', { name: 'Open its page' }).click();
+  await site.waitForURL('https://example.com/match/900013/files?of=900013');
+  eq(ctx.pages().length, had + 1, 'the next one opens in the same tab');
 
   // Saved in the browser: not the match it asked for, and with a name that says nothing. It goes in by itself.
   await save('download (3).xml', X[0]);
