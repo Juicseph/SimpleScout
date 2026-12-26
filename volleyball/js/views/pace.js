@@ -14,7 +14,7 @@
     const [mine, theirs] = [P.timed(serves), P.timed(faced)];
     if (!mine.length && !theirs.length) {
       return root.append(h('div', { class: 'blank-state' }, h('h2', {}, 'No serve times in this film'),
-        h('p', {}, 'Serve speed needs times to a fraction of a second. Import the .dvw and the .xml of a match together to get them, or tag every touch yourself. A .dvw alone only has whole seconds.')));
+        h('p', {}, 'Serve speed needs times to a fraction of a second. They are in the .xml: a .dvw alone only has whole seconds. Find all missing on the Matches page adds the .xml to matches you already have. Touches you tag yourself have them too.')));
     }
     const { secs } = VB.views;
     const mphOf = (v) => (v == null ? '–' : `${Math.round(v)} mph`);

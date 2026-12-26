@@ -458,8 +458,7 @@ async function fromFiles() {
     await p.locator('.btn', { hasText: 'Add match' }).click();
     const [c] = await Promise.all([p.waitForEvent('filechooser'), p.locator('.menu button', { hasText: 'Import stats files' }).click()]);
     await c.setFiles(files);
-    await p.waitForSelector('.dialog .btn.primary');
-    if (/already/i.test(await p.locator('.dialog').textContent())) { await p.locator('.dialog-foot .primary').click(); await p.waitForSelector('.dialog .codes'); }
+    await p.waitForSelector('.dialog .codes');
     await p.locator('.dialog-foot .primary').click();
     await p.waitForSelector('.room');
     await p.evaluate(() => { location.hash = '#/film'; });
@@ -473,6 +472,8 @@ async function fromFiles() {
   await p.keyboard.press('Escape');
   ok('a match from an .xml alone says why it has no 3D view');
 
+  // The .dvw on its own, so not after the .xml: that would keep the exact times.
+  await p.evaluate(() => VB.store.deleteMatch([...VB.store.data.matches.values()].find((x) => x.source).id));
   await bring([file('dvw')]);
   await p.locator('button', { hasText: 'Watch in 3D' }).click();
   const f = await viewer(p);

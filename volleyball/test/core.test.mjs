@@ -191,7 +191,12 @@ test('both files together keep the .dvw detail and take the .xml times', () => {
   const want = fixture.plan(VB, 'sample-m1').attacks;
   assert.equal(m.sharpened, want.length);
   assert.ok(list.every((a, i) => Math.abs(a.t - want[i].t) < 0.011 && a.type === want[i].type));
-  assert.throws(() => importer.parse(pair(fixture.xml(VB, 'sample-m1', { shift: 300 }))), /different matches/);
+  // A clip list made from another cut of the film has another clock. The plays say how far apart they are.
+  const later = importer.parse(pair(fixture.xml(VB, 'sample-m1', { shift: 300 })));
+  assert.ok(Math.abs(later.gap - 300) <= 1 && later.sharpened === want.length);
+  const off = later.attacks.map((a, i) => a.t - want[i].t);
+  assert.ok(Math.max(...off) - Math.min(...off) < 0.02, 'exact against each other');
+  assert.throws(() => importer.parse([{ name: BASE + '.dvw', text: fixture.dvw(VB, 'sample-m2') }, { name: BASE + '.xml', text: fixture.xml(VB, 'sample-m1') }]), /different matches/);
 });
 
 test('a 6-2 is read from the line-up, not the rotation number', () => {

@@ -332,7 +332,9 @@
     const m = dvw || xml;
     if (!m) throw new Error('Choose a .dvw or .xml match file.');
     m.number = m.number || numberIn(files[0].name);
+    m.files = Object.fromEntries([['dvw', dvw], ['xml', xml]].filter(([, x]) => x).map(([k]) => { const f = files.find((x) => x.name.toLowerCase().endsWith('.' + k)); return [k, { name: f.name, sum: sum(f.text) }]; }));
     if (dvw && xml) {
+      m.gap = sameClock(dvw.attacks, xml);
       m.sharpened = sharpen(dvw.attacks, xml.attacks);
       for (const team of ['A', 'B']) sharpenHits(dvw.rallies, team, xml.acts[team]);
       if (m.sharpened < dvw.attacks.length / 2) throw new Error('The .dvw and .xml look like different matches. Import one match at a time.');
@@ -340,6 +342,38 @@
     m.key = m.number ? 'no:' + m.number : `${m.date}|${m.teams.A.name}|${m.teams.B.name}`;
     return m;
   }
+  // A short mark of what is in a file, to tell when the same one is chosen twice.
+  function sum(text) {
+    let n = 5381;
+    for (let i = 0; i < text.length; i++) n = ((n * 33) ^ text.charCodeAt(i)) >>> 0;
+    return n.toString(36) + text.length.toString(36);
+  }
+
+  /*
+   * Seconds between the clocks of two lists of the same attacks, which differ when the files were made from other copies of
+   * the film. Every pair of swings by one player votes, and the true gap is the one most of them agree on. Null when none is.
+   */
+  function clockGap(one, two) {
+    const by = new Map();
+    for (const x of two) { const k = x.team + x.num; if (!by.has(k)) by.set(k, []); by.get(k).push(x.t); }
+    const votes = new Map();
+    const all = [];
+    for (const a of one) for (const t of by.get(a.team + a.num) || []) { const d = t - a.t; all.push(d); const n = Math.round(d); votes.set(n, (votes.get(n) || 0) + 1); }
+    const near = (n) => (votes.get(n - 1) || 0) + (votes.get(n) || 0) + (votes.get(n + 1) || 0);
+    // No gap at all is what to expect, so it wins a tie.
+    const top = [...votes.keys()].reduce((best, n) => (near(n) > near(best) || (near(n) === near(best) && Math.abs(n) < Math.abs(best)) ? n : best), 0);
+    if (near(top) < Math.max(3, Math.min(one.length, two.length) / 2)) return null;
+    const d = all.filter((x) => Math.abs(x - top) <= 1.5).sort((a, b) => a - b);
+    const mid = d[Math.floor(d.length / 2)];
+    return Math.abs(mid) <= 1 ? 0 : mid;
+  }
+  // The clip list's times, moved onto the clock of these attacks.
+  function sameClock(attacks, xml) {
+    const gap = clockGap(attacks, xml.attacks);
+    if (gap) for (const x of new Set([...xml.attacks, ...xml.acts.A, ...xml.acts.B])) x.t -= gap;
+    return gap;
+  }
+
   function sharpen(attacks, exact) {
     const left = new Set(exact);
     let n = 0;
@@ -355,7 +389,7 @@
   function sharpenHits(rallies, team, acts) {
     const left = new Set(acts);
     for (const r of rallies) for (const h of r.hits) {
-      if (h.team !== team || h.t == null || !'SREA'.includes(h.skill)) continue;
+      if (h.team !== team || h.t == null || !'SREA'.includes(h.skill) || (h.mend && h.mend.t != null)) continue; // a time the coach set stays
       let best = null;
       for (const x of left) if (x.skill === h.skill && x.num === h.num && Math.abs(x.t - h.t) <= 1.5 && (!best || Math.abs(x.t - h.t) < Math.abs(best.t - h.t))) best = x;
       if (best) { h.t = best.t; h.exact = true; left.delete(best); }
@@ -419,5 +453,5 @@
     return pack;
   }
 
-  VB.importer = { parse, build, rallyPack, carry, decode, isStats, gridPoint, zoneMiddle, lineOrCross, PASS_GRADES, EXTRA_TYPES };
+  VB.importer = { parse, build, rallyPack, carry, sharpen, sharpenHits, clockGap, decode, isStats, gridPoint, zoneMiddle, lineOrCross, PASS_GRADES, EXTRA_TYPES };
 })(typeof window !== 'undefined' ? window : globalThis);

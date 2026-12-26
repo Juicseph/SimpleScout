@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -432,7 +432,7 @@ async function confs(b) {
   eq([(await shown()).length, await p.locator('.matches-sift [role=status]').innerText()], [40, `${n} matches`], 'forty matches at a time');
   await button(p, 'Show 4 more').click();
   eq([(await shown()).length, await p.locator('.matches-more button').count()], [n, 0], 'and then the rest');
-  await p.locator('.matches-sift select').selectOption({ label: 'ACC (' + await p.evaluate(() => VB.teams.matchesIn([...VB.store.data.teams.values()].filter((t) => VB.conf.of(t) === 'acc' && t.wsId === 'cw')).length) + ')' });
+  await p.locator('.matches-sift select').first().selectOption({ label: 'ACC (' + await p.evaluate(() => VB.teams.matchesIn([...VB.store.data.teams.values()].filter((t) => VB.conf.of(t) === 'acc' && t.wsId === 'cw')).length) + ')' });
   ok((await shown()).length > 3 && (await shown()).every((x) => /Stanford|Miami(?! \()/.test(x)), 'a conference leaves the matches of its teams', await shown());
   await p.locator('.matches-sift input').fill('stanf');
   ok((await shown()).length > 1 && (await shown()).every((x) => /Stanford/.test(x)), 'and a name those of one team', await shown());
@@ -639,7 +639,8 @@ async function several(b) {
   eq(got.map((x) => [x.key, x.cam, x.exact]), [['no:900001', 'side', true], ['no:900002', 'side', false], ['no:900003', 'side', true]], 'all three are in, two with the exact times of their own clip lists, and the camera chosen once');
   ok(got[0].n === n1 && got[2].n === n1 && got[1].n >= n2, 'each with its own attacks');
   // Again, with one of them new: only that one is offered. Then nothing new.
-  await pick([f('morning.dvw', fixture.dvw(VB, 'sample-m1', {})), f('next.dvw', number(fixture.dvw(VB, 'sample-m1', { shift: 9000 }), '900004'))]);
+  const on = (text, day) => text.replace('10/17/2026', day);
+  await pick([f('morning.dvw', fixture.dvw(VB, 'sample-m1', {})), f('next.dvw', on(number(fixture.dvw(VB, 'sample-m1', { shift: 9000 }), '900004'), '10/31/2026'))]);
   await p.waitForSelector('.folder-item');
   eq([await p.locator('.folder-item').count(), /Already in the app: Ridgeline vs Copper Valley/.test(await p.locator('dialog').textContent())], [1, true], 'a match that is here already is named, not added twice');
   await p.locator('dialog').getByRole('button', { name: 'Not now' }).click();
@@ -647,9 +648,162 @@ async function several(b) {
   await p.waitForFunction(() => /All of these are in the app/.test(document.querySelector('dialog')?.textContent));
   await p.locator('dialog .btn.primary').click();
   // One match's two files still open its own form.
-  await pick([f('a.dvw', number(fixture.dvw(VB, 'sample-m1', late), '900005')), f('b.xml', fixture.xml(VB, 'sample-m1', late))]);
+  await pick([f('a.dvw', on(number(fixture.dvw(VB, 'sample-m1', late), '900005'), '11/07/2026')), f('b.xml', fixture.xml(VB, 'sample-m1', late))]);
   await p.waitForFunction(() => /Sets in this file/.test(document.querySelector('dialog')?.textContent) && /clip times from the \.xml/.test(document.querySelector('dialog').textContent));
   console.log('ok  the two files of one match still open the form for one match');
+  await p.close();
+}
+
+/* The files of a match: what is missing, adding and replacing one, many at once, and finding all of them. */
+async function files(b) {
+  globalThis.VB = globalThis.VB || {};
+  require('../sample/sample-data.js');
+  const fixture = require('./fixture.cjs');
+  const p = await open(b, '#/film');
+  const f = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+  const [DVW, XML] = [fixture.dvw(VB, 'sample-m1', {}), fixture.xml(VB, 'sample-m1', {})];
+  const give = async (button, file) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), button.click()]); await c.setFiles(file); };
+  const add = async (list) => { await p.locator('.page-head .btn', { hasText: 'Add match' }).click(); await give(p.locator('.menu button', { hasText: 'Import stats files' }), list); };
+  const dlg = p.locator('dialog');
+  const said = (re) => p.waitForFunction((r) => new RegExp(r).test((document.querySelector('.files-say') || {}).textContent || ''), re.source);
+  const state = () => p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source); return { missing: VB.files.missing(m), exact: VB.statfiles.sharp(VB.store.ralliesOf(m.id)), kind: m.source.kind, n: VB.store.attacksOf(m.id).length, ts: VB.store.attacksOf(m.id).map((a) => a.t), ids: VB.store.attacksOf(m.id).map((a) => a.id), lineup: m.lineup, title: m.title }; });
+  ok(!(await p.locator('.lacks').count()) && !(await p.getByRole('button', { name: 'Find all missing' }).count()), 'the sample matches never had files, so nothing is said to be missing');
+
+  await add([f('2026-10-17_900001_MADE-UP.dvw', DVW)]);
+  await dlg.getByRole('button', { name: 'Import', exact: true }).click();
+  await p.waitForSelector('.room');
+  await p.evaluate(() => { location.hash = '#/film'; });
+  await p.waitForSelector('.match .lacks');
+  eq([await p.locator('.match .lacks').textContent(), await p.locator('.page-head .badge').textContent()], ['No .xml', '1'], 'a match from a .dvw alone says it has no .xml, and the page counts it');
+  // Lined up with film, by hand.
+  await p.evaluate(async () => { const m = [...VB.store.data.matches.values()].find((x) => x.source); const l = VB.store.attacksOf(m.id); for (const a of l) a.t += 30; await VB.store.put('attacks', ...l); m.lineup = []; await VB.store.put('matches', m); });
+  await p.locator('.match .lacks').click();
+  eq(await p.locator('.file-line').evaluateAll((l) => l.map((x) => [x.querySelector('h3').textContent, x.querySelector('.file-is').textContent, x.querySelector('button').textContent])), [['.dvw', 'In', 'Replace'], ['.xml', 'Missing', 'Add'], ['Video', 'Missing', 'Add video']], 'its files: what is in, what is missing');
+  ok(/no set speed and no serve speed/.test(await p.locator('.file-line').nth(1).textContent()) && /900001_MADE-UP\.dvw/.test(await p.locator('.file-line').first().textContent()), 'what the missing one costs, and the name of the one that is in');
+  const addXml = dlg.getByRole('button', { name: 'Add the .xml' });
+  await give(addXml, f('other.dvw', DVW));
+  await said(/not a \.xml file/);
+  const swap = XML.replace(/(<code>(?:HOME|AWAY) [^<]*<\/code>)/g, '$1').replace(/Jersey<\/group><text>(\d)(\d)/g, (_, a, c) => `Jersey</group><text>${a}${(+c + 3) % 10}`);
+  await give(addXml, f('other.xml', swap));
+  await said(/Nothing was changed/);
+  eq((await state()).missing, ['xml'], 'a file of another match is turned down, with nothing changed');
+  const was = await state();
+  await give(addXml, f('clips.xml', XML));
+  await said(/clips\.xml is in/);
+  const now = await state();
+  ok(!now.missing.length && now.exact && now.n === was.n && /set speed and serve speed work/.test(await p.locator('.files-say').textContent()), 'the right one goes in without the .dvw, and set and serve speed start to work');
+  ok(now.ts.every((t, i) => Math.abs(t - was.ts[i]) <= 1.5) && now.ts.some((t, i) => t !== was.ts[i]), 'film that was lined up stays lined up');
+  await dlg.getByRole('button', { name: 'Undo' }).click();
+  await said(/Undone/);
+  eq([(await state()).ts, (await state()).missing], [was.ts, ['xml']], 'and it can be taken back');
+  await give(addXml, f('clips.xml', XML));
+  await said(/clips\.xml is in/);
+  await give(dlg.getByRole('button', { name: 'Replace the .xml' }), f('clips.xml', XML));
+  await said(/already has/);
+  console.log('ok  the same file again changes nothing');
+
+  // A corrected .dvw: asks first, keeps the exact times, the film and the ids.
+  const lines = DVW.split('\r\n');
+  const at = lines.findIndex((l) => /^[*a]\d\dA/.test(l));
+  const fixed = lines.map((l, i) => (i === at ? l.replace(/^([*a]\d\dA.)./, '$1#') : l)).join('\r\n');
+  await give(dlg.getByRole('button', { name: 'Replace the .dvw' }), f('fixed.dvw', fixed));
+  await said(/in place of the/);
+  ok(/Kept: film you lined up/.test(await p.locator('.files-ask').textContent()), 'replacing the .dvw says what stays and what does not');
+  await p.locator('.files-ask').getByRole('button', { name: 'Replace the .dvw' }).click();
+  await said(/fixed\.dvw is in/);
+  const then = await state();
+  eq([then.ids, then.exact, then.missing, then.title], [now.ids, true, [], now.title], 'the same attacks, still with exact times');
+  ok(then.ts.every((t, i) => Math.abs(t - now.ts[i]) < 0.03), 'in the same place on the film');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await p.waitForFunction(() => !document.querySelector('.lacks'));
+  await p.reload();
+  await p.waitForSelector('.match');
+  ok(!(await p.locator('.lacks').count()), 'after a reload nothing is missing');
+  await p.evaluate(() => VB.store.deleteMatch([...VB.store.data.matches.values()].find((x) => x.source).id));
+
+  // From a .dvw, then both files chosen together, with film: only the .xml is news, and the film goes along.
+  await add([f('2026-10-17_900001_MADE-UP.dvw', DVW)]);
+  await dlg.getByRole('button', { name: 'Import', exact: true }).click();
+  await p.waitForSelector('.room');
+  await p.evaluate(() => { location.hash = '#/film'; });
+  await p.waitForSelector('.match .lacks');
+  const before = await state();
+  await p.evaluate(([a, b]) => { const g = (n, t, type) => ({ file: new File([t], n, { type }) }); VB.views.importStats([g('x.dvw', a).file, g('x.xml', b).file], [g('film.mp4', 'x', 'video/mp4')]); }, [DVW, XML]);
+  await said(/x\.xml is in/);
+  const after = await state();
+  eq([after.ids, after.missing, after.kind, await p.locator('.file-line').last().locator('.file-is').textContent()], [before.ids, [], 'dvw', 'In'], 'both files for a match that has only one: the missing one goes in, and film with it');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await p.evaluate(() => VB.store.deleteMatch([...VB.store.data.matches.values()].find((x) => x.source).id));
+
+  // An .xml on its own, then its .dvw through the usual import.
+  await add([f('2026-10-17_900001_MADE-UP.xml', XML)]);
+  await dlg.getByRole('button', { name: 'Import', exact: true }).click();
+  await p.waitForSelector('.room');
+  await p.evaluate(() => { location.hash = '#/film'; });
+  await p.waitForFunction(() => (document.querySelector('.match .lacks') || {}).textContent === 'No .dvw');
+  await add([f('scout.dvw', DVW)]);
+  await said(/in place of the/);
+  await p.locator('.files-ask .btn.primary').click();
+  await said(/scout\.dvw is in/);
+  const both = await state();
+  ok(!both.missing.length && both.exact && both.kind === 'dvw', 'a .dvw chosen on its own finds its match, and keeps the exact times of the .xml');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+
+  // Tagged by hand, then its stats file.
+  await p.evaluate(async () => {
+    const { store } = VB;
+    const m = [...store.data.matches.values()].find((x) => x.source);
+    const own = store.attacksOf(m.id).filter((_, i) => i % 4 === 0).map(({ src, rally, ...a }, i) => ({ ...a, id: 'own' + i, matchId: 'byhand', videoId: 'v' }));
+    await store.put('matches', { id: 'byhand', wsId: m.wsId, teamA: m.teamA, teamB: m.teamB, title: m.title, date: m.date, camera: 'end', focus: 'both', bestOf: 5, videos: [{ id: 'v', name: 'film.mp4', size: 1 }], createdAt: 1 });
+    await store.put('attacks', ...own);
+    await store.deleteMatch(m.id);
+    VB.app.render();
+  });
+  await p.waitForFunction(() => VB.store.data.matches.has('byhand') && document.querySelectorAll('.match').length === 1);
+  ok(!(await p.locator('.lacks').count()) && !(await p.getByRole('button', { name: 'Find all missing' }).count()), 'a match tagged by hand never had a stats file, so it is not called missing');
+  await add([f('scout.dvw', DVW)]);
+  await dlg.getByRole('button', { name: 'Add to that match' }).click();
+  await said(/You tagged \d+ attacks here yourself/);
+  await p.locator('.files-ask .btn.primary').click();
+  await said(/scout\.dvw is in/);
+  const hand = await p.evaluate(() => { const l = VB.store.attacksOf('byhand'); return { n: l.length, own: l.filter((a) => a.id.startsWith('own')).length, src: l.every((a) => a.src === 'dvw'), video: l.every((a) => a.videoId === 'v') }; });
+  const total = VB.SAMPLE.attacks.filter((a) => a.matchId === 'sample-m1').length;
+  eq(hand, { n: total, own: Math.ceil(total / 4), src: true, video: true }, 'a match tagged by hand takes the file, with no attack in twice');
+  await dlg.getByRole('button', { name: 'Undo' }).click();
+  await said(/Undone/);
+  ok((await p.evaluate(() => VB.store.attacksOf('byhand').length)) === Math.ceil(total / 4), 'and Undo gives the coach’s own tags back');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await p.evaluate(() => VB.store.deleteMatch('byhand'));
+
+  // Many: three matches from their .dvw alone, then every .xml at once, with names that say nothing.
+  const day = (text, n, d) => text.split('900001').join(n).replace('10/17/2026', d);
+  const M = [[{}, '900011', '10/03/2026'], [{ sixTwo: true, shift: 100 }, '900012', '10/10/2026'], [{ shift: 7 }, '900013', '10/24/2026']];
+  await add(M.map(([o, n, d]) => f(`${n}.dvw`, day(fixture.dvw(VB, 'sample-m1', o), n, d))));
+  await dlg.getByRole('button', { name: 'Add 3 matches' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && document.querySelectorAll('.lacks').length === 3, null, { timeout: 30000 });
+  await p.getByRole('button', { name: 'Find all missing' }).click();
+  await p.waitForSelector('.hunt-sum');
+  eq(await p.locator('.hunt-sum strong').allTextContents(), ['3'], 'find all missing counts what is missing');
+  const [d] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Save as a list' }).click()]);
+  const csv = require('fs').readFileSync(await d.path(), 'utf8');
+  ok(/^\ufeffDate,Team 1,Team 2,Match number,Missing/.test(csv) && /2026-10-24,Ridgeline,Copper Valley,900013,\.xml video/.test(csv), 'the list has the date, the teams, the match number and what is missing');
+  await p.getByRole('button', { name: 'Write a request' }).click();
+  ok(/900012: \.xml \(clip list with video times\)/.test(await p.locator('.files-letter').inputValue()), 'the request names every match and file');
+  await p.locator('dialog').last().getByRole('button', { name: 'Close' }).last().click();
+  // Three different matches need three different clip lists: the same plays on other days, told apart by the date in the name.
+  await give(p.getByRole('button', { name: 'Choose files' }), M.slice(0, 2).map(([o, n, x]) => { const [mm, dd, yy] = x.split('/'); return f(`${yy}-${mm}-${dd} list.xml`, fixture.xml(VB, 'sample-m1', o)); }));
+  await p.waitForSelector('.hunt-found');
+  ok(/2 \.xml/.test(await p.locator('.hunt-found').textContent()), 'two of them are found by their teams, date and plays');
+  await p.getByRole('button', { name: 'Attach files to 2 matches' }).click();
+  await p.waitForFunction(() => /Attached files for 2 matches/.test(document.querySelector('.hunt-say').textContent), null, { timeout: 20000 });
+  eq(await p.locator('.hunt-sum strong').allTextContents(), ['1'], 'and one is still missing');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await p.waitForFunction(() => document.querySelectorAll('.lacks').length === 1);
+  // The same through Add match, with a new match next to it.
+  await add([f('2026-10-24 list.xml', fixture.xml(VB, 'sample-m1', { shift: 7 })), f('new.dvw', day(fixture.dvw(VB, 'sample-m1', {}), '900014', '11/14/2026'))]);
+  await dlg.getByRole('button', { name: 'Add 1 match and files for 1 match' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && /Added 1 match and the missing files of 1 match/.test(document.body.textContent), null, { timeout: 20000 });
+  eq(await p.locator('.lacks').count(), 1, 'a new match and a missing file go in together');
   await p.close();
 }
 
@@ -706,6 +860,28 @@ async function folder(b) {
   await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source && /Foothill/.test(x.title)); location.hash = '#/room/' + m.id; });
   await p.waitForFunction(() => document.querySelector('.room video')?.readyState > 0);
   console.log('ok  its film plays, with no other question');
+  // A match whose .xml comes later: noticed when the app opens, and by Find all missing as soon as it is in the folder.
+  const third = one.split('900001').join('900003').replace('10/17/2026', '10/31/2026');
+  await put([['later.dvw', third]]);
+  await p.goto(url + '#/film');
+  await p.reload();
+  await p.locator('.folder-line .btn.primary').click();
+  await p.locator('dialog').getByRole('button', { name: 'Add 1 match' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && document.querySelectorAll('.lacks').length === 2);
+  await p.getByRole('button', { name: 'Find all missing' }).click();
+  await p.getByRole('button', { name: 'Look in Matches' }).click();
+  await p.waitForFunction(() => /nothing in there fits/.test((document.querySelector('.hunt-say') || {}).textContent));
+  await put([['2026-10-31 clips.xml', fixture.xml(VB, 'sample-m1', {})]]);
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await p.waitForSelector('.hunt-found');
+  ok(/Found files for 1 match/.test(await p.locator('.hunt-found').textContent()) && /Not found for 1 match/.test(await p.locator('.hunt').textContent()), 'a file saved into the folder is found when the coach comes back to the app, with no click');
+  await p.locator('dialog').getByRole('button', { name: 'Done' }).click();
+  await p.reload();
+  await p.waitForFunction(() => /missing files for 1 match in Matches/.test((document.querySelector('.folder-line') || {}).textContent));
+  await p.locator('.folder-line .btn.primary').click();
+  await p.locator('dialog').getByRole('button', { name: 'Add files for 1 match' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && document.querySelectorAll('.lacks').length === 1);
+  console.log('ok  and the line about the folder offers it too');
   // A browser that wants a click first, as Chrome does unless told to allow the folder every time.
   await p.addInitScript(() => { FileSystemHandle.prototype.queryPermission = async () => (window.said ? 'granted' : 'prompt'); FileSystemHandle.prototype.requestPermission = async () => { window.said = true; return 'granted'; }; });
   await p.goto(url + '#/film');
@@ -1441,7 +1617,7 @@ async function radio(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio };
+  const parts = { matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

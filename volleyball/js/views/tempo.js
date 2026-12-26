@@ -21,7 +21,7 @@
     if (!all.length) return root.append(VB.app.noData());
     if (!timed.length) {
       return root.append(h('div', { class: 'blank-state' }, h('h2', {}, 'No set times in this film'),
-        h('p', {}, 'Set speed needs times to a fraction of a second. Import the .dvw and the .xml of a match together to get them. A .dvw alone only has whole seconds.')));
+        h('p', {}, 'Set speed needs times to a fraction of a second. They are in the .xml: a .dvw alone only has whole seconds. Find all missing on the Matches page adds the .xml to matches you already have.')));
     }
     const rows = who ? timed.filter((r) => r.setNo === who) : timed;
     const subject = who ? VB.app.who(who) : team.name;

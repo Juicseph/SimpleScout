@@ -167,8 +167,8 @@
     }, o.label)));
   }
 
-  function download(name, text) {
-    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
+  function download(name, text, type = 'application/json') {
+    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }

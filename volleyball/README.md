@@ -76,6 +76,22 @@ The app reads DataVolley scout files (`.dvw`) and VolleyMetrics clip lists (`.xm
 
 The import screen shows how each set code comes in (X5 as Go, V5 as 4, and so on) and how the six pass grades become 0 to 3. Change either one and the app remembers.
 
+**Files of a match, and what is missing.** Next to each match the page says what it lacks: **No .xml** or **No .dvw**. Click that, or choose **Files for this match** in the match's menu, to see its three files (`.dvw`, `.xml` and video), what you go without, and a button to add or replace each one.
+
+| Missing | What you go without |
+|---|---|
+| `.xml` | Set speed and serve speed. Clips can start up to a second off, because a `.dvw` only has whole seconds. |
+| `.dvw` | 3D, set tempo and every touch that is not an attack. Spots are rounded to about 1.5 m. |
+
+- An `.xml` can be added to a match that is here from its `.dvw` without choosing the `.dvw` again. Only the times change. The result is the same as importing both together.
+- The app reads the plays before it adds a file. A file of another match is turned down and nothing changes.
+- Replacing a `.dvw` asks first. Film you lined up, runs you traced, attacks you tagged yourself and your answers in the stats file check stay. Other changes to imported attacks, like the type of set, do not. **Undo** in the same window takes it back.
+- A match you tagged by hand never had a stats file, so it is not called missing. It can still take one. Swings that are in both become one and keep the run you traced.
+
+**Find all missing**, at the top of the **Matches** page, does it for every match at once. Show it a folder or pick files, and it reads each one, works out which match it belongs to and attaches them together. What the files are called does not matter. If you leave the window open and save more files into that folder, it looks again when you come back. For what is left you can save a list (date, teams, match number, what is missing) or have the app write a request for all of them. With many matches, a menu above the list shows only the ones without an `.xml`, a `.dvw` or video. Chrome does not hand over the Downloads folder itself, so make a folder inside it.
+
+The app does not fetch files from VolleyMetrics. Hudl, which runs it, does not let bots or AI tools collect data from its services without written permission.
+
 **Line up the film.** The times in the file belong to the video it was coded from. If yours starts earlier or later, the clips will be off. A bar above the film asks you to check the first attack. If the picture is not at contact, move the video to that contact and press **Move all tags here**. Then check an attack late in the match. If the film was cut between sets, use **Move this and later**. The menu at the top right of the film room opens this bar again.
 
 **One folder:** press **Add match** and choose **Use a folder for all matches**, then pick a folder. Put each match's film and stats files in it, loose or in folders of their own. The app looks each time you open it, works out which files belong together from their names, dates and teams, and offers what is new. You confirm every pair before anything comes in, and the files stay where they are. In Chrome and Edge it remembers the folder and may ask you to allow it. Safari and Firefox need the folder picked each time. In Chrome and Edge the folder can also hold an [automatic backup](#your-video-and-your-tags) of your tags.
@@ -440,7 +456,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. It also checks the block shadow from both cameras, and reads the sample film's scoreboard and compares every point with the sample's own rallies. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `shade`, `scan`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
+`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, the files each match has and is missing, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
 
 `test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
 

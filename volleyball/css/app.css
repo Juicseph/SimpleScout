@@ -119,6 +119,23 @@ table.season.solo { max-width: 460px; }
 .match-act .icon-only .badge { position: absolute; top: -7px; right: -7px; margin: 0; }
 .menu .badge { margin-left: 8px; }
 .match-act { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A file a match is missing, and the files of one match */
+.lacks { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 9px 2px 6px; border: 1px dashed var(--soft); border-radius: 6px; background: none; color: var(--ink); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.lacks:hover { background: var(--hover); border-style: solid; }
+.files { display: grid; }
+.file-line { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.file-line:first-child { border-top: 1px solid var(--line); }
+.file-line h3 { margin: 0; font-size: 18px; } .file-line p { margin: 1px 0 0; font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.file-is { justify-self: start; padding: 2px 9px; border: 1px solid var(--good); border-radius: 6px; font-size: 12.5px; color: var(--good); }
+.file-line.none .file-is { border-color: var(--line); color: var(--soft); } .file-line.out .file-is { border-color: var(--bad); background: var(--bad); color: #fff; }
+.files-ask { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); } .files-ask p, .files-ok, .files-say .form-err { margin: 0; }
+.files-ok .linkbtn { font-size: inherit; }
+.files-which { max-height: 190px; overflow: auto; } .files-letter { width: 100%; font: 400 13px/1.5 var(--body); }
+.hunt { gap: 18px; } .hunt section h3 { margin: 0 0 4px; } .hunt section > p { margin: 0 0 10px; } .hunt-say:empty { display: none; } .hunt-say { margin: 0; font-weight: 600; }
+.hunt-sum { display: flex; flex-wrap: wrap; gap: 6px 34px; } .hunt-sum div { display: flex; align-items: baseline; gap: 8px; } .hunt-sum strong { font: 800 40px/1 var(--head); font-variant-numeric: tabular-nums; }
+.hunt-found .folder-item { margin-bottom: 10px; } .hunt-left { margin: 0 0 8px; padding: 0; list-style: none; max-height: 40vh; overflow: auto; } .hunt .row, .files-ask .row { display: flex; flex-wrap: wrap; gap: 8px; } .hunt-left .when { flex: none; width: 96px; color: var(--soft); font-variant-numeric: tabular-nums; } .hunt-left .lacks { margin-left: auto; }
+.hunt-left li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.matches-get { display: inline-flex; gap: 10px; }
 .page.dropping { outline: 2px dashed var(--accent); outline-offset: -8px; }
 
 /* Headline numbers */

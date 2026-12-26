@@ -12,6 +12,7 @@
   const MOST = 3000;
   const state = { on: null, name: '', busy: false, found: null }; // on: 'ready' | 'locked' | 'lost' | null
   const seen = new Set(); // banners on the page
+  const memo = {}; // what each file is, for as long as the app is open
   const tell = () => seen.forEach((fn) => fn());
 
   /* ---------- reading the folder ---------- */
@@ -28,7 +29,7 @@
   async function agree(...files) {
     try {
       const m = importer.parse(await Promise.all(files.map(async (f) => ({ name: f.name, text: importer.decode(await f.file.arrayBuffer()) }))));
-      return m.sharpened / m.attacks.length;
+      return m.sharpened / m.attacks.length - (m.gap ? 0.2 : 0); // the same clock is the better match of two
     } catch (e) { return 0; }
   }
   /* The match a stats file belongs with. A match's .dvw and .xml go together, and two copies of one file are one match. */
@@ -45,11 +46,15 @@
   }
 
   /*
-   * -> { news: [{ stats: [file], info, films, sets, why }], links: [{ match, films, ... }], old: [{ match }], films: [all free film], bad: [name] }
+   * -> { news: [{ stats: [file], info, films, sets, why }], links: [{ match, films, ... }], adds: [{ match, stats, brings: ['xml'] }],
+   *      old: [{ match }], films: [all free film], bad: [name] }
+   * adds: stats files that a match here is missing.
    * picked: files the coach chose just now, so ones they once asked not to be offered are back in.
    */
-  async function sort(list, picked = false) {
-    const read = { ...(store.kv.folderSeen || {}) };
+  async function sort(list, picked = false, onstep = () => {}) {
+    const many = list.filter((f) => importer.isStats(f.name)).length;
+    let at = 0;
+    const read = { ...(store.kv.folderSeen || {}), ...memo };
     const now = {};
     const groups = [];
     const films = [];
@@ -59,6 +64,7 @@
       if (!file) continue;
       Object.assign(f, { file, size: file.size, day: local(file.lastModified) });
       if (!importer.isStats(f.name)) { films.push(f); continue; }
+      onstep(++at, many);
       const id = [f.path, file.size, file.lastModified].join('|');
       let info = read[id];
       if (!info) {
@@ -81,6 +87,7 @@
       const main = twin.stats.find((x) => x.info.kind === 'dvw') || twin.stats[0];
       Object.assign(twin, { info: main.info, path: main.path, name: main.name });
     }
+    Object.assign(memo, now);
     if (!picked) await store.setKV('folderSeen', now);
 
     const ms = [...store.data.matches.values()];
@@ -89,7 +96,15 @@
       const f = films.find((x) => x.name === v.name && x.size === v.size);
       if (f && !(await store.getHandle(v.id).catch(() => null))) await VB.media.attach(v.id, { file: f.file, handle: f.handle });
     }
-    const has = (g) => ms.find((m) => m.source && g.stats.some((x) => x.info.key === m.source.key));
+    // The match here that a group of files is of: by its number or name, or else by teams, date and then the plays.
+    const here = new Map();
+    for (const g of groups) {
+      let match = ms.find((m) => g.stats.some((x) => VB.files.known(x.info.key, m)));
+      const like = match ? [] : VB.files.near({ date: g.info.date, teams: { A: { name: g.info.a }, B: { name: g.info.b } } });
+      if (like.length) try { const m = await open(g.stats); match = like.find((x) => VB.files.samePlays(m, x)); } catch (e) { console.warn(e); }
+      here.set(g, match || null);
+    }
+    const has = (g) => here.get(g);
     const used = new Set(ms.flatMap((m) => [...m.videos, ...(m.angles || [])]).filter((v) => !v.pending).map((v) => `${v.name}|${v.size || ''}`));
     const free = films.filter((f) => !used.has(`${f.name}|${f.size}`));
     const skip = new Set((!picked && store.kv.folderSkip) || []);
@@ -98,35 +113,68 @@
     const { pairs } = P.pair(cards, free);
     const news = [];
     const links = [];
+    const adds = [];
     const old = [];
     for (const { stats: { g }, films: mine, sets, why } of pairs) {
       const match = has(g);
       const item = { ...g, films: mine, sets, why };
-      if (!match) { if (!skip.has(g.info.key)) news.push(item); } else if (mine.length && match.videos.every((v) => v.pending) && (match.videos.length === 1 ? mine.length === 1 : mine.length === match.videos.length)) links.push({ ...item, match }); else old.push(item);
+      if (!match) { if (!skip.has(g.info.key)) news.push(item); } else if (mine.length && match.videos.every((v) => v.pending) && (match.videos.length === 1 ? mine.length === 1 : mine.length === match.videos.length)) links.push({ ...item, match }); else if (!VB.files.brings(match, g.stats.map((x) => x.info.kind)).length) old.push(item);
       if (match) item.match = match;
+      const brings = match ? VB.files.brings(match, g.stats.map((x) => x.info.kind)) : [];
+      if (brings.length) adds.push({ ...item, match, brings });
     }
     news.sort((x, y) => ((x.info.date || '') < (y.info.date || '') ? 1 : -1));
-    return { news, links, old, films: free, bad, total: groups.length };
+    adds.sort((x, y) => ((x.match.date || '') < (y.match.date || '') ? 1 : -1));
+    return { news, links, adds, old, films: free, bad, total: groups.length };
+  }
+  const open = async (stats) => importer.parse(await Promise.all(stats.map(async (f) => ({ name: f.name, text: importer.decode(await f.file.arrayBuffer()) }))));
+  // Adds what each match was missing. -> { n: how many matches, failed: [what went wrong] }
+  async function addAll(adds, onstep = () => {}) {
+    const failed = [];
+    let n = 0;
+    for (const [i, x] of adds.entries()) {
+      onstep(i + 1, adds.length);
+      try {
+        // An .xml goes into a match that has its .dvw on its own. Otherwise everything there is for the match goes in together.
+        const only = x.brings.length === 1 && x.brings[0] === 'xml' && store.ralliesOf(x.match.id);
+        const m = await open(only ? x.stats.filter((f) => f.info.kind === 'xml') : x.stats);
+        const no = VB.files.wrong(x.match, m);
+        if (no) throw new Error(no);
+        await VB.files.take(x.match, m);
+        n++;
+      } catch (e) { console.warn(e); failed.push(`${x.match.title}: ${e.message}`); }
+    }
+    return { n, failed };
   }
 
+  const listed = (files) => files.map((g) => ({ path: g.file.name, name: g.file.name, handle: g.handle || null, get: async () => g.file }));
+  // Says how far along the reading is, once it takes long enough to wonder.
+  function reading() {
+    const p = h('p', { role: 'status' }, 'Reading your files…');
+    let box = null;
+    const wait = setTimeout(() => { box = ui.modal('Reading your files', p); }, 600);
+    return { step: (i, n) => { p.textContent = `Reading ${i} of ${n}…`; }, end: () => { clearTimeout(wait); if (box) box.close(); } };
+  }
   /* Stats files, and film if there is some, picked or dropped all at once. files, film: [{ file, handle }]. */
   async function several(files, film = []) {
-    const all = [...files, ...film].map((g) => ({ path: g.file.name, name: g.file.name, handle: g.handle || null, get: async () => g.file }));
-    const got = await sort(all, true);
+    const say = reading();
+    let got;
+    try { got = await sort(listed([...files, ...film]), true, say.step); } finally { say.end(); }
     // One match has a form of its own, with more to choose.
-    if (got.total === 1 && !got.bad.length) return { one: [...got.news, ...got.links, ...got.old][0].stats.map((f) => f.file) };
+    if (got.total === 1 && !got.bad.length) return { one: [...got.news, ...got.links, ...got.adds, ...got.old][0].stats.map((f) => f.file) };
     if (!got.total) return { none: got.bad };
-    if (got.news.length || got.links.length) review(got, `${ui.count(got.news.length + got.links.length, 'match', 'matches')} in these files`);
+    const n = got.news.length + got.links.length;
+    if (n || got.adds.length) review(got, n ? `${ui.count(n, 'match', 'matches')} in these files` : `Files for ${ui.count(got.adds.length, 'match', 'matches')}`);
     else ui.modal('Already imported', h('div', {}, h('p', {}, 'All of these are in the app:'), h('ul', { class: 'notes' }, got.old.map((g) => h('li', {}, g.match.title))), h('p', { class: 'muted small' }, AGAIN), unread(got)), [{ label: 'Close', kind: 'primary', run() {} }]);
     return {};
   }
-  const AGAIN = 'To import one again, choose its files on their own.';
+  const AGAIN = 'To replace a file, open the menu of its match and choose Files for this match.';
   const unread = (got) => (got.bad.length ? h('p', { class: 'muted small' }, `Could not read ${got.bad.join(', ')}.`) : null);
 
-  async function read(handle) {
+  async function read(handle, onstep) {
     state.busy = true; tell();
     try {
-      state.found = await sort(await walk(handle));
+      state.found = await sort(await walk(handle), false, onstep);
       Object.assign(state, { on: 'ready', name: handle.name });
     } catch (e) {
       console.warn('Could not read the folder', e);
@@ -154,7 +202,7 @@
   }
   function after(got) {
     if (!got) return ui.toast(`${state.name} could not be read.`);
-    if (got.news.length || got.links.length) return review();
+    if (got.news.length || got.links.length || got.adds.length) return review();
     ui.modal('Nothing new in the folder', h('p', {}, got.total ? `Every match in ${state.name} is in the app already.` : `There are no .dvw or .xml files in ${state.name} yet. Put each match's film and its stats file in it. They can be loose, or in a folder for each match.`), [{ label: 'Close', kind: 'primary', run() {} }]);
   }
   // save: the backup of the tags goes in there too.
@@ -166,20 +214,45 @@
     return use(handle);
   }
   // Firefox and Safari: the browser hands over the files this once.
+  const whole = () => new Promise((ok) => {
+    const i = h('input', { type: 'file', multiple: true, style: { display: 'none' } });
+    i.webkitdirectory = true;
+    i.addEventListener('change', () => { ok([...i.files]); i.remove(); });
+    i.addEventListener('cancel', () => { ok([]); i.remove(); });
+    document.body.append(i);
+    i.click();
+  });
+  const inside = (f) => (f.webkitRelativePath || f.name).split('/').slice(f.webkitRelativePath ? 1 : 0).join('/');
+  const loose = (files) => files.filter((f) => importer.isStats(f.name) || VB.media.isVideo(f)).map((f) => ({ path: inside(f), name: f.name, handle: null, get: async () => f }));
   async function once() {
-    const files = await new Promise((ok) => {
-      const i = h('input', { type: 'file', multiple: true, style: { display: 'none' } });
-      i.webkitdirectory = true;
-      i.addEventListener('change', () => { ok([...i.files]); i.remove(); });
-      i.addEventListener('cancel', () => { ok([]); i.remove(); });
-      document.body.append(i);
-      i.click();
-    });
+    const files = await whole();
     if (!files.length) return;
-    const inside = (f) => (f.webkitRelativePath || f.name).split('/').slice(f.webkitRelativePath ? 1 : 0).join('/');
     state.name = (files[0].webkitRelativePath || 'the folder').split('/')[0];
-    state.found = await sort(files.filter((f) => importer.isStats(f.name) || VB.media.isVideo(f)).map((f) => ({ path: inside(f), name: f.name, handle: null, get: async () => f })));
+    state.found = await sort(loose(files));
     after(state.found);
+  }
+  /*
+   * Looks for files without showing a list of its own. how: 'kept' the folder for matches, 'folder' another one, just this once,
+   * 'files' some files, or a folder handle from before. -> { got, name, handle } or null when the coach backed out.
+   */
+  async function seek(how, onstep) {
+    if (how === 'files') {
+      const files = await ui.pickFile('.dvw,.xml', true);
+      return files.length ? { got: await sort(loose(files), true, onstep), name: ui.count(files.length, 'file'), handle: null } : null;
+    }
+    if (how === 'folder' && !window.showDirectoryPicker) {
+      const files = await whole();
+      return files.length ? { got: await sort(loose(files), true, onstep), name: (files[0].webkitRelativePath || 'the folder').split('/')[0], handle: null } : null;
+    }
+    const mine = how === 'kept' ? await kept() : null;
+    if (how === 'kept' && !mine) return null;
+    let handle = mine || how;
+    if (how === 'folder') { try { handle = await window.showDirectoryPicker({ id: 'missing', mode: 'read' }); } catch (e) { if (e.name !== 'AbortError') throw e; return null; } }
+    if (mine) {
+      if ((await handle.requestPermission({ mode: VB.backups.state.shares ? 'readwrite' : 'read' }).catch(() => 'denied')) !== 'granted') return null;
+      return { got: await read(handle, onstep), name: handle.name, handle: 'kept' };
+    }
+    return { got: await sort(await walk(handle), true, onstep), name: handle.name, handle };
   }
   async function again() {
     const handle = await kept();
@@ -215,12 +288,12 @@
     const paint = () => {
       if (!el.isConnected && el.dataset.on) return seen.delete(paint);
       el.dataset.on = '1';
-      const { news = [], links = [] } = state.found || {};
-      const n = news.length + links.length;
+      const { news = [], links = [], adds = [] } = state.found || {};
+      const n = news.length + links.length + adds.length;
       const line = state.busy ? [`Looking in ${state.name}…`]
         : state.on === 'locked' ? [VB.backups.state.shares ? `Look in ${state.name} for new matches, and keep backing up to it?` : `Look in ${state.name} for new matches?`, h('button', { type: 'button', class: 'btn', onclick: again }, 'Look now')]
           : state.on === 'lost' ? [`${state.name} is not where it was.`, h('button', { type: 'button', class: 'btn', onclick: () => choose() }, 'Choose the folder again')]
-            : n ? [h('strong', {}, [news.length ? `${ui.count(news.length, 'new match', 'new matches')}` : '', links.length ? `film for ${ui.count(links.length, 'match', 'matches')}` : ''].filter(Boolean).join(', and ')), ` in ${state.name}`, h('button', { type: 'button', class: 'btn primary', onclick: review }, 'See what is there')] : null;
+            : n ? [h('strong', {}, [news.length ? `${ui.count(news.length, 'new match', 'new matches')}` : '', links.length ? `film for ${ui.count(links.length, 'match', 'matches')}` : '', adds.length ? `missing files for ${ui.count(adds.length, 'match', 'matches')}` : ''].filter(Boolean).join(', and ')), ` in ${state.name}`, h('button', { type: 'button', class: 'btn primary', onclick: review }, 'See what is there')] : null;
       el.hidden = !line;
       if (line) ui.swap(el, ...line);
     };
@@ -245,7 +318,14 @@
     const day = (g) => (g.info.date ? new Date(g.info.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'No date in the file');
     const list = h('div', { class: 'folder-list' });
     let go = null;
-    const count = () => { if (go) { const n = items.filter((x) => x.on).length; go.textContent = `Add ${ui.count(n, 'match', 'matches')}`; go.disabled = !n; } };
+    const adds = got.adds || [];
+    let filling = adds.length > 0; // the files that matches here were missing go in too
+    const count = () => {
+      if (!go) return;
+      const n = items.filter((x) => x.on).length;
+      go.textContent = `Add ${[n || !filling ? ui.count(n, 'match', 'matches') : '', filling ? `files for ${ui.count(adds.length, 'match', 'matches')}` : ''].filter(Boolean).join(' and ')}`;
+      go.disabled = !n && !filling;
+    };
     const paint = () => {
       ui.swap(list, ...items.map((x) => {
         const { g } = x;
@@ -269,7 +349,7 @@
     };
     paint();
     const err = h('p', { class: 'form-err', role: 'alert' });
-    const box = ui.modal(title || `In ${state.name}`, h('div', { class: 'form' }, list,
+    const box = ui.modal(title || `In ${state.name}`, h('div', { class: 'form' }, adds.length ? filler(adds, (v) => { filling = v; count(); }) : null, items.length ? list : null,
       !got.news.length ? null : own.length > 1 ? h('label', { class: 'form-row' }, h('span', {}, 'Save under'), ui.select(own.map((w) => ({ value: w.id, label: w.name })), wsId, (v) => { wsId = v; })) : own.length ? null : h('label', { class: 'form-row' }, h('span', {}, 'Your team'), mine, h('small', {}, 'Keeps these apart from the sample data.')),
       title && got.old.length ? h('p', { class: 'muted small' }, `Already in the app: ${got.old.map((g) => g.match.title).join(', ')}. ${AGAIN}`) : null,
       got.news.length > 1 ? h('p', { class: 'muted small' }, 'Set codes and pass grades come in the way you last chose them. To go over them first, import one match on its own.') : null,
@@ -280,7 +360,8 @@
       go.disabled = true;
       const doing = items.filter((y) => y.on);
       let [n, films, odd, match] = [0, 0, 0, null];
-      const failed = [];
+      const filled = filling ? await addAll(adds, (i, of) => { go.textContent = `Adding files, ${i} of ${of}…`; }) : { n: 0, failed: [] };
+      const failed = [...filled.failed];
       for (const [i, x] of doing.entries()) {
         go.textContent = doing.length > 1 ? `Adding ${i + 1} of ${doing.length}…` : 'Adding…';
         try {
@@ -294,17 +375,26 @@
           await store.setKV('folderLast', { camera: x.camera, side: x.side });
         } catch (e) { console.warn(e); failed.push(`${x.link ? x.g.match.title : name(x.g)}: ${e.message}`); }
       }
-      const done = [n ? `Added ${ui.count(n, 'match', 'matches')}` : '', films ? `film for ${ui.count(films, 'match', 'matches')}` : ''].filter(Boolean).join(' and ');
+      const done = [n ? `Added ${ui.count(n, 'match', 'matches')}` : '', films ? `film for ${ui.count(films, 'match', 'matches')}` : '', filled.n ? `the missing files of ${ui.count(filled.n, 'match', 'matches')}` : ''].filter(Boolean).join(' and ').replace(/^(film|the)/, 'Added $1');
       if (n) await VB.schools.tidy();
       if (match) VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
       const handle = await kept();
       if (handle && state.on === 'ready') await read(handle); else if (!title) state.found = null;
       VB.app.go('#/film');
-      if (failed.length) return void setTimeout(() => ui.modal('Some matches could not be added', h('ul', { class: 'notes' }, failed.map((t) => h('li', {}, t))), [{ label: 'Close', kind: 'primary', run() {} }]));
+      if (failed.length) return void setTimeout(() => ui.modal('Some files could not be added', h('ul', { class: 'notes' }, failed.map((t) => h('li', {}, t))), [{ label: 'Close', kind: 'primary', run() {} }]));
+      if (!done) return;
       ui.toast(`${done[0].toUpperCase()}${done.slice(1)}${odd ? `. ${ui.count(odd, 'touch', 'touches')} in the stats cannot be right` : ''}`, n === 1 ? (odd ? { label: 'Check them', run: () => VB.app.go(`#/statcheck/${match.id}`) } : { label: 'Open film', run: () => VB.app.go(`#/room/${match.id}`) }) : undefined);
     } }], { class: 'wide' });
     go = box.dlg.querySelector('.dialog-foot .primary');
     count();
+  }
+  const tally = (adds) => ['xml', 'dvw'].map((k) => [k, adds.filter((x) => x.brings.includes(k)).length]).filter(([, n]) => n).map(([k, n]) => `${n} .${k}`).join(' and ');
+  /* What matches here were missing, as one thing to say yes to. */
+  function filler(adds, onchange, title = `Missing files for ${ui.count(adds.length, 'match', 'matches')} already here`) {
+    return h('section', { class: 'folder-item' },
+      h('label', { class: 'check' }, onchange ? h('input', { type: 'checkbox', checked: true, onchange: (e) => onchange(e.target.checked) }) : null, h('strong', {}, title)),
+      h('p', { class: 'muted small' }, `${tally(adds)}. Film you lined up, runs you traced and attacks you tagged yourself stay.`),
+      h('details', {}, h('summary', {}, 'Which ones'), h('ul', { class: 'notes files-which' }, adds.map((x) => h('li', {}, `${x.match.title}${x.match.date ? `, ${x.match.date}` : ''}: ${x.stats.filter((f) => x.brings.includes(f.info.kind)).map((f) => f.name).join(' and ')}`)))));
   }
   async function link(match, films) {
     for (const [i, f] of films.entries()) {
@@ -317,5 +407,5 @@
     await store.put('matches', match);
   }
 
-  VB.folder = { items, banner, look, use, choose, review, several, state };
+  VB.folder = { items, banner, look, use, choose, review, several, seek, addAll, link, filler, kept, state };
 })();

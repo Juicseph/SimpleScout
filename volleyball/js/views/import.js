@@ -2,6 +2,7 @@
 (function () {
   const VB = window.VB;
   const { h, ui, store, rally, importer } = VB;
+  const SF = VB.statfiles;
 
   const field = (label, control, hint) => h('label', { class: 'form-row' }, h('span', {}, label), control, hint ? h('small', {}, hint) : null);
   const sorry = (text) => ui.modal('Could not import that', h('p', {}, text), [{ label: 'Close', kind: 'primary', run() {} }]);
@@ -27,14 +28,25 @@
       console.warn(e);
       return sorry(e.message);
     }
-    const old = [...store.data.matches.values()].find((x) => x.source && x.source.key === m.key);
-    if (!old) return form(m, null, got);
+    const old = VB.files.find(m);
     const openIt = { label: 'Open match', run: () => VB.app.go(`#/room/${old.id}`) };
-    if (old.source.kind === 'dvw' && m.kind === 'xml') {
-      return ui.modal('Already imported', h('p', {}, `${old.title} is here from its .dvw file, which has more detail than the .xml. To sharpen its clip times, choose both files together.`), [openIt]);
+    if (!old) {
+      const own = VB.files.byHand(m);
+      if (!own) return form(m, null, got);
+      return ui.modal('You tagged this match yourself', h('p', {}, `${own.title} is here already, tagged by hand. Add ${Object.values(m.files)[0].name} to it, or bring it in as a match of its own?`),
+        [{ label: 'Its own match', run: () => { setTimeout(() => form(m, null, got)); } }, { label: 'Add to that match', kind: 'primary', run: () => { setTimeout(() => VB.files.open(own, m)); } }]);
+    }
+    // A file for a match that is here goes to that match's list of files, and film that came with it to the match. Both files of a
+    // match that has both start over.
+    const lack = VB.files.brings(old, Object.keys(m.files));
+    if (Object.keys(m.files).length === 1 || lack.length) {
+      if (got.length && old.videos.every((v) => v.pending)) await VB.media.addTo(old, got);
+      // Its .dvw is in: only the .xml is news.
+      if (m.kind === 'dvw' && lack.join() === 'xml') { const f = [...files].find((x) => /\.xml$/i.test(x.name)); m = importer.parse([{ name: f.name, text: importer.decode(await f.arrayBuffer()) }]); }
+      return VB.files.open(old, m);
     }
     const n = store.attacksOf(old.id).filter((a) => a.src).length;
-    ui.modal('Already imported', h('p', {}, `${old.title} is already here. Importing again replaces its ${n} imported attacks. Runs you traced, attacks you tagged yourself and your answers in the stats file check are kept. Other edits to the imported ones are not.`),
+    ui.modal('Already imported', h('p', {}, `${old.title} is already here. Importing again replaces its ${n} imported attacks. Film you lined up, runs you traced, attacks you tagged yourself and your answers in the stats file check are kept. Other edits to the imported ones are not.`),
       [{ label: 'Cancel', run() {} }, openIt, { label: 'Import again', kind: 'primary', run: () => { setTimeout(() => form(m, old, got)); } }]);
   };
 
@@ -91,6 +103,8 @@
   }
 
   VB.views.trimName = trimName;
+  // A file for a match that is here, once it is known to belong to it. Teams, date and camera stay the match's own.
+  VB.views.importInto = (m, match, side) => save(m, match, { an: store.data.teams.get(match.teamA).name, bn: store.data.teams.get(match.teamB).name, date: match.date || m.date, camera: match.camera, side, wsId: match.wsId, got: [], perSet: false, ...defaults(m) });
   /* Straight in, for files the coach has already looked over in a list. Set codes and pass grades come in as they did last time. */
   VB.views.quickImport = (m, o) => {
     const known = (name) => VB.schools.called(name, (t) => t.wsId === o.wsId);
@@ -115,7 +129,7 @@
     const known = (name) => VB.schools.called(name, (t) => t.wsId !== sample);
     const nameOf = (k) => (old ? store.data.teams.get(old['team' + k]).name : (known(m.teams[k].name) || { name: trimName(m.teams[k].name) }).name);
     const inputs = { a: h('input', { value: nameOf('A') }), b: h('input', { value: nameOf('B') }), date: h('input', { type: 'date', value: (old && old.date) || m.date || '' }) };
-    const v = { camera: old ? old.camera : 'end', side: null };
+    const v = { camera: old ? old.camera : 'end', side: old ? SF.sideOf(store.attacksOf(old.id), old.bestOf) : null };
     let wsId = old ? old.wsId : (own.find((w) => w.id === VB.app.ws().id) || own[0] || {}).id || '';
     const wsName = h('input', { value: nameOf('A'), 'aria-label': 'Your team', oninput: () => { wsTyped = true; } });
     let wsTyped = false;
@@ -208,12 +222,20 @@
     }
 
     const match = old || { id: store.uid(), wsId, videos: [], createdAt: Date.now() };
+    const mine = old ? store.attacksOf(old.id) : [];
+    const [was, had] = [old ? store.ralliesOf(old.id) : null, old && old.source];
+    const files = old ? SF.of(old, was) : {};
+    SF.keepTimes(m, match, was); // before anything reads the file's times
+    const file = m.attacks.map((a) => a.t);
+    // Film of a match the coach tagged by hand: one for each set, or one for all of it.
+    const films = old && !had ? old.videos.length : 0;
+    const perSet = o.perSet || (old && old.perSet) || (films > 1 && films === m.sets);
+    if (films === 1) for (const a of m.attacks) a.video = 1;
     Object.assign(match, { teamA: ids.A, teamB: ids.B, title: `${o.an} vs ${o.bn}`, date: o.date, camera: o.camera, focus: 'both', bestOf: m.bestOf, source: { key: m.key, kind: m.kind } });
     match.offense = { A: m.teams.A.offense, B: m.teams.B.offense };
     const last = m.attacks[m.attacks.length - 1];
     match.ctx = { ...rally.freshCtx(o.camera), set: last.set, a: m.final[0], b: m.final[1], rotA: last.rotA || 1, rotB: last.rotB || 1, serve: last.serve };
-    const mine = old ? store.attacksOf(old.id) : [];
-    const parts = o.perSet ? m.sets : new Set(m.attacks.map((a) => a.video)).size;
+    const parts = perSet ? m.sets : new Set(m.attacks.map((a) => a.video)).size;
     while (match.videos.length < parts) {
       const g = o.got[match.videos.length];
       const vid = g ? VB.media.toVideo(g) : { id: store.uid(), name: parts > 1 ? `Match video ${match.videos.length + 1}` : 'Match video', pending: true };
@@ -221,22 +243,24 @@
       if (g) await VB.media.attach(vid.id, g);
     }
     // One file per set: each starts again near zero, and is lined up on its own.
-    if (o.perSet || (old && old.perSet)) {
+    if (perSet) {
       match.perSet = true;
       const start = {};
       for (const a of m.attacks) { if (!(a.set in start)) start[a.set] = a.t - 10; a.t = Math.round((a.t - start[a.set]) * 100) / 100; a.video = a.set; }
     }
-    match.lineup = match.videos.map((x) => x.id); // files whose times nobody has checked yet
     const attacks = importer.build(m, { match, types: o.chosen, pass: o.pass, side: o.side, lanes: Object.fromEntries(list.map((t) => [t.id, t.lane])) });
-    for (const a of attacks) {
-      const was = mine.find((x) => x.id === a.id && x.num === a.num);
-      if (was && was.contactFix) a.contactFix = was.contactFix;
-      if (was && was.steps && was.videoId === a.videoId) a.steps = was.steps; // seconds of the film, so new tag times do not move them
-      if (was && was.path.length > 1) Object.assign(a, { path: was.path, contact: null, land: was.land });
-    }
-    const pack = importer.carry(importer.rallyPack(m), store.ralliesOf(match.id));
-    const { del: out } = VB.check.again(pack, store.ralliesOf(match.id), attacks); // changes `attacks` in place
-    await store.del('attacks', ...mine.filter((a) => a.src).map((a) => a.id));
+    const kept = old ? SF.takeOver(attacks, file, mine, { matchId: match.id, pack: was, kind: (had || {}).kind || null, m }) : { gone: [], film: false };
+    const pack = importer.carry(importer.rallyPack(m), was);
+    const { del: out } = VB.check.again(pack, was, attacks); // changes `attacks` in place
+    match.source.files = Object.fromEntries(Object.entries(m.files || {}).map(([k, x]) => [k, { ...x, at: Date.now() }]));
+    if (!match.source.files.xml && SF.sharp(pack)) match.source.files.xml = files.xml || {};
+    if (m.kind === 'xml') match.source.times = SF.timesOf(m); // for the .dvw, should it come later
+    const also = had ? [had.key, ...(had.also || [])].filter((k) => k !== m.key) : [];
+    if (also.length) match.source.also = [...new Set(also)];
+    // Film whose times nobody has checked yet. What was lined up stays so, but exact times are worth another look.
+    if (!kept.film || !match.lineup) match.lineup = match.videos.map((x) => x.id);
+    else if (SF.sharp(pack) && !SF.sharp(was)) SF.lookAgain(match);
+    await store.del('attacks', ...kept.gone, ...out.filter((id) => mine.some((a) => a.id === id)));
     await store.put('attacks', ...attacks.filter((a) => !out.includes(a.id)));
     await store.saveRallies(match.id, pack);
     await store.put('matches', match);
