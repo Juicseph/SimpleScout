@@ -6,6 +6,9 @@
  *          --teams teams.json: teams to list with their logos, as
  *          [{ "name": "Mesa", "note": "West", "colors": "#1c5732,#c0b260", "logo": "mesa.png" }] with logo paths next to the .json.
  *          "was" names the colors an earlier copy packed, to be replaced if the coach has not changed them.
+ *          --logos logos.json: logos for the schools the app knows by name (js/core/conferences.js), given to a team when it
+ *          first comes in, as { "teams": { "Boise State": { "logo": "data:image/png;base64,…", "colors": { "main": "#0033a1",
+ *          "second": "#fa4515" } } }, "conferences": { "pac12": "data:image/png;base64,…" } }.
  * The copy holds real names and stats, so it is written outside this folder and should not be committed.
  */
 const fs = require('node:fs');
@@ -45,9 +48,20 @@ if (opt.teams) {
   starter.teamsKey = require('node:crypto').createHash('sha1').update(JSON.stringify(starter.teams)).digest('hex').slice(0, 12);
 }
 fs.writeFileSync(path.join(out, 'sample/starter-match.js'), `VB.STARTER = ${JSON.stringify(starter)};\n`);
+let scripts = '<script src="sample/starter-match.js"></script>';
+if (opt.logos) {
+  const { teams = {}, conferences = {} } = JSON.parse(fs.readFileSync(opt.logos, 'utf8'));
+  for (const f of ['conferences']) vm.runInContext(fs.readFileSync(path.join(APP, `js/core/${f}.js`), 'utf8'), ctx, { filename: f });
+  const { conf } = window.VB;
+  const picture = (x) => /^data:image\/(png|webp|jpeg);base64,[a-z0-9+/=]+$/i.test(x || '');
+  const odd = [...Object.entries(teams).filter(([n, t]) => (conf.school(n) || {}).name !== n || !picture(t.logo)).map(([n]) => n), ...Object.entries(conferences).filter(([id, x]) => conf.label(id) === conf.NONE || !picture(x)).map(([id]) => id)];
+  if (odd.length) throw new Error(`Not a school or conference of the list, or no picture: ${odd.join(', ')}`);
+  fs.writeFileSync(path.join(out, 'sample/school-logos.js'), `VB.LOGOS = ${JSON.stringify({ teams, conferences })};\n`);
+  scripts += '\n  <script src="sample/school-logos.js"></script>';
+}
 const index = path.join(out, 'index.html');
 const tag = '<script src="sample/sample-data.js"></script>';
 const html = fs.readFileSync(index, 'utf8');
 if (!html.includes(tag)) throw new Error('index.html has changed: could not add the starter match.');
-fs.writeFileSync(index, html.replace(tag, `${tag}\n  <script src="sample/starter-match.js"></script>`));
+fs.writeFileSync(index, html.replace(tag, `${tag}\n  ${scripts}`));
 console.log(`${out}: ${match.attacks.length} attacks, ${match.rallies.length} rallies, ${match.sets} sets, ${match.date}`);

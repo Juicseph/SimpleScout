@@ -97,9 +97,22 @@ Importing the same match again replaces the imported attacks. It keeps runs you 
 
 Every report starts with a row of your teams. Click one to switch to it. The heading under the row shows its logo, its name, a line of your own words and how the chosen film went.
 
-**Edit teams** at the end of the row, or **Teams and logos** in the top right menu, is where you add a team, pick its logo, choose its two colors and type the line under its name, such as a conference or a record. The app does not look up records or rankings. A team without colors takes them from its logo. You can list teams before you have film of them. Logos also show on the matches page, the planning pages and the printed report. They stay in this browser and in your backups, and none come with the app.
+**Edit teams** at the end of the row, or **Teams and logos** in the top right menu, is where you add a team, pick its logo, choose its two colors and type the line under its name, such as a conference or a record. The app does not look up records or rankings. A team without colors takes them from its logo. You can list teams before you have film of them. Logos also show on the matches page, the planning pages and the printed report. They stay in this browser and in your backups, and none come with the app. (A copy made for you with `tools/make-starter.cjs` can have them packed in.)
 
 A logo needs no background of its own: the app cuts a white outline around its shape and puts it on the team's color, with the same logo large and faint behind the heading. A PNG with a clear background works best. The team's two colors also run the menu line, tabs and main buttons. **Use the logo's colors** in a team's menu takes them from the logo again.
+
+## Many teams: conferences
+
+With more than 12 teams, the row above each report shows one conference at a time. Pick a conference from the list, or type a few letters in **Find a team** to get to any team in any conference. The app opens on your own team and conference: the school your team is named after in the top right menu. The Matches page has the same two controls, and so does **Edit teams**. The team menus on the Matchup, Serve receive, Wristbands and Playbook pages are grouped by conference too.
+
+You do not have to sort anything. The app has a list of the 32 NCAA Division 1 women's volleyball conferences and their 348 teams for the 2026 season, and matches it with the school name in each stats file:
+
+- A long name from a file becomes the usual short one: "University of California, Los Angeles" becomes UCLA. A name you typed yourself is never changed.
+- A school that came in under two names becomes one team with all of its film, notes and players. The two stay apart if they play each other, or if both have plans saved.
+- Two schools with nearly the same name stay apart. Earlier versions put the University of Miami and Miami University together as "Miami". If that happened to you, **Edit teams** says so on that team.
+- A team the list does not know, such as a club team, is under **No conference**.
+
+If a team is in the wrong conference, change it in **Edit teams**. Your choice stays, and goes along in backups. The list is for one season and does not update itself. For another season, change `js/core/conferences.js`.
 
 ## Check a stats file
 
@@ -427,7 +440,7 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. It also checks the block shadow from both cameras, and reads the sample film's scoreboard and compares every point with the sample's own rallies. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `shade`, `scan`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
+`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
 
 `test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
 
@@ -435,7 +448,7 @@ node --test volleyball/test/*.test.mjs
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium. Its parts are `sample`, `coach`, `defense`, `swap`, `beside`, `reel`, `files` and `photo`.
 
-`tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. With `--teams` it also packs a list of teams with their logos. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
+`tools/make-starter.cjs` makes a copy of the app that opens on a real match, from its `.dvw` file. With `--teams` it also packs a list of teams with their logos, and with `--logos` the logos of any schools on the conference list. The copy goes outside this folder, because it holds real names and stats that should not be committed. `test/starter.cjs` checks it with an invented match.
 
 The movement in the 3D view was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. The body model is from MakeHuman (CC0). The 3D engine is three.js (MIT). Videos are written with mp4-muxer (MIT).
 

@@ -295,6 +295,7 @@
         } catch (e) { console.warn(e); failed.push(`${x.link ? x.g.match.title : name(x.g)}: ${e.message}`); }
       }
       const done = [n ? `Added ${ui.count(n, 'match', 'matches')}` : '', films ? `film for ${ui.count(films, 'match', 'matches')}` : ''].filter(Boolean).join(' and ');
+      if (n) await VB.schools.tidy();
       if (match) VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
       const handle = await kept();
       if (handle && state.on === 'ready') await read(handle); else if (!title) state.found = null;

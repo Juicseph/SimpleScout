@@ -171,6 +171,7 @@
       try { await store.restore(json, { mine: true }); } catch (e) { return void ui.toast(e.message); }
       const to = got.length && store.data.matches.get(got[0].m.id);
       if (to) VB.app.setScope({ wsId: to.wsId, teamId: null, matchIds: null });
+      await VB.schools.tidy();
       if (VB.folder.state.on === 'ready') await VB.folder.look();
       ui.toast(got.length ? `Brought back ${ui.count(got.length, 'match', 'matches')} and ${ui.count(got.reduce((n, r) => n + r.n, 0), 'attack')}` : 'Anything that was missing is back');
       VB.app.render();

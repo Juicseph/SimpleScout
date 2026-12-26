@@ -152,8 +152,10 @@
     return close;
   }
 
+  // An option with `options` of its own is a heading over them.
   function select(options, value, onchange, props = {}) {
-    const el = h('select', { ...props, onchange: () => onchange(el.value) }, options.map((o) => h('option', { value: o.value }, o.label)));
+    const one = (o) => (o.options ? h('optgroup', { label: o.label }, o.options.map(one)) : h('option', { value: o.value }, o.label));
+    const el = h('select', { ...props, onchange: () => onchange(el.value) }, options.map(one));
     el.value = value == null ? '' : value;
     return el;
   }

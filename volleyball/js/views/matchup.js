@@ -30,7 +30,7 @@
     const saved = all.lines || {};
     const write = (patch) => { store.setKV(KEEP, { ...all, ...patch }); VB.app.render(); };
     const keep = (patch) => write({ pairs: { ...(all.pairs || {}), [key]: { ...my, ...patch } } });
-    const picker = (label, value, no, on) => ui.select(teams.filter((t) => t !== no).map((t) => ({ value: t.id, label: t.name })), value.id, on, { 'aria-label': label });
+    const picker = (label, value, no, on) => VB.teams.choose(teams.filter((t) => t !== no), value.id, on, { 'aria-label': label });
     VB.app.wear(root, us, them);
     root.append(head(picker('Your team', us, null, (id) => write({ [ws]: { us: id, them: id === them.id ? us.id : them.id } })), [h('span', {}, 'against'), picker('Their team', them, us, (id) => write({ [ws]: { us: us.id, them: id } }))], us, them));
 

@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
+ *   node volleyball/test/pages.cjs reels     one part: matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -383,6 +383,113 @@ async function teams(b) {
   await p.waitForFunction(() => document.querySelectorAll('.team-pick').length && ![...document.querySelectorAll('.team-pick')].some((x) => /Granite/.test(x.title)));
   eq(await p.evaluate(() => [...VB.store.data.teams.values()].some((t) => t.name === 'Granite Hill')), false, 'a team without film can be taken off the list');
   await p.close();
+}
+
+// Many teams at once: sorted into conferences by the names in their stats files, chosen and found, and moved where the list is wrong.
+async function confs(b) {
+  const ctx = await b.newContext({ viewport: { width: 1300, height: 900 } });
+  const start = async () => {
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(10000);
+    p.on('pageerror', (e) => errors.push(`confs: ${e.message}`));
+    await p.goto(URL_ + '#/film');
+    await p.waitForSelector('.match');
+    return p;
+  };
+  // Matches made up between real schools, under the full names of a stats file, as an earlier version of the app kept them.
+  const LONG = ['Utah State University', 'Boise State University', 'Gonzaga University', 'Oregon State University', 'University of California, Los Angeles', 'The Ohio State University', 'University of Nebraska-Lincoln', 'Stanford University', 'University of Miami', 'Miami University', 'University of Texas at Austin', 'Louisiana State University', 'Granite Hill College'];
+  let p = await start();
+  await p.evaluate(async (long) => {
+    const src = VB.store.data.matches.get('sample-m2');
+    const early = (n) => n.replace(/^California State University,?\s+/i, 'Cal State ').replace(/^(The )?University of /i, '').replace(/ University$/i, '').trim();
+    const teams = long.map((n, i) => ({ id: 'ct' + i, wsId: 'cw', name: early(n), roster: [{ num: '1', name: '', pos: 'S' }], fileNames: [n] }));
+    teams.push({ id: 'ct-b', wsId: 'cw', name: 'Boise St.', roster: [{ num: '7', name: '', pos: 'OH' }], fileNames: ['Boise St.'], note: '3rd' }); // the same school again, under the name of another file
+    teams[4].name = 'Bruins'; // typed by the coach
+    const played = [...long.slice(1).map((n, i) => [0, i + 1]), ...long.slice(2).map((n, i) => [1, i + 2]), ['-b', 5], ...Array.from({ length: 20 }, (_, i) => [i % 4 + 2, i % 5 + 6])];
+    await VB.store.put('workspaces', { id: 'cw', name: 'Utah State' });
+    await VB.store.put('teams', ...teams);
+    await VB.store.put('matches', ...played.map(([x, y], i) => { const [A, B] = ['ct' + x, 'ct' + y].map((id) => teams.find((t) => t.id === id)); return { id: 'cm' + i, wsId: 'cw', teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: `2026-09-${String(1 + i % 28).padStart(2, '0')}`, bestOf: src.bestOf, videos: [] }; }));
+    await VB.store.setKV('scope', { wsId: 'cw', teamId: null, matchIds: null });
+  }, LONG);
+  await p.close();
+  p = await start();
+  await p.waitForSelector('.toast');
+  eq(await p.locator('.toast').innerText(), '12 teams sorted into 5 conferences. 1 team here under two names is now one.', 'an older library is sorted when it opens, and it says so');
+  const at = () => p.evaluate(() => Object.fromEntries([...VB.store.data.teams.values()].filter((t) => t.wsId === 'cw').map((t) => [t.name, VB.conf.label(VB.conf.of(t))])));
+  eq(await at(), { 'Utah State': 'Pac-12', 'Boise State': 'Pac-12', Gonzaga: 'Pac-12', 'Oregon State': 'Pac-12', Bruins: 'Big Ten', 'Ohio State': 'Big Ten', Nebraska: 'Big Ten', Stanford: 'ACC', Miami: 'ACC', 'Miami (OH)': 'MAC', Texas: 'SEC', LSU: 'SEC', 'Granite Hill College': 'No conference' }, 'each school has its short name and conference, and a name the coach typed stays');
+  eq(await p.evaluate(() => { const t = VB.store.data.teams.get('ct1'); return [t.roster.map((x) => x.num), t.note, t.fileNames, VB.store.data.matches.get('cm23').teamA, VB.store.data.matches.get('cm23').title, VB.store.data.matches.get('cm0').title]; }), [['1', '7'], '3rd', ['Boise State University', 'Boise St.'], 'ct1', 'Boise State vs Ohio State', 'Utah State vs Boise State'], 'a school that was here twice is one team with the film, players and notes of both');
+  eq(await p.evaluate(async () => {
+    const was = [...VB.store.data.teams.values()].filter((t) => t.mixed).length;
+    await VB.store.put('workspaces', { id: 'cw2', name: 'Other' });
+    await VB.store.put('teams', { id: 'cx', wsId: 'cw2', name: 'Miami', roster: [], fileNames: ['University of Miami', 'Miami University'] });
+    await VB.schools.tidy();
+    const t = VB.store.data.teams.get('cx');
+    return [was, t.name, t.mixed, t.fileNames, VB.schools.called('Miami University', (x) => x.wsId === 'cw2')];
+  }), [0, 'Miami', ['Miami (OH)'], ['University of Miami'], null], 'two schools an earlier version took for one are marked, and kept apart from here on');
+  // The list of matches.
+  const n = await p.evaluate(() => VB.store.matchesOf('cw').length);
+  const shown = () => p.locator('.match h2').allInnerTexts();
+  eq([(await shown()).length, await p.locator('.matches-sift [role=status]').innerText()], [40, `${n} matches`], 'forty matches at a time');
+  await button(p, 'Show 4 more').click();
+  eq([(await shown()).length, await p.locator('.matches-more button').count()], [n, 0], 'and then the rest');
+  await p.locator('.matches-sift select').selectOption({ label: 'ACC (' + await p.evaluate(() => VB.teams.matchesIn([...VB.store.data.teams.values()].filter((t) => VB.conf.of(t) === 'acc' && t.wsId === 'cw')).length) + ')' });
+  ok((await shown()).length > 3 && (await shown()).every((x) => /Stanford|Miami(?! \()/.test(x)), 'a conference leaves the matches of its teams', await shown());
+  await p.locator('.matches-sift input').fill('stanf');
+  ok((await shown()).length > 1 && (await shown()).every((x) => /Stanford/.test(x)), 'and a name those of one team', await shown());
+  await p.locator('.matches-sift input').fill('gonz');
+  ok(/No matches of “gonz” in the ACC/.test(await p.locator('.matches-none').innerText()), 'a team of another conference is not here, and it says why', '');
+  // The row of teams.
+  await p.evaluate(() => { location.hash = '#/attackers'; });
+  await p.waitForSelector('.team-pick');
+  const row = () => p.locator('.team-pick').evaluateAll((o) => o.map((x) => x.title.replace(', no film yet', '')));
+  const view = async () => [await p.locator('.conf-pick option:checked').innerText(), await row(), await p.evaluate(() => VB.app.team().name)];
+  eq(await view(), ['Pac-12 (4)', ['Boise State', 'Gonzaga', 'Oregon State', 'Utah State'], 'Utah State'], 'the row opens on the coach’s own conference');
+  await p.locator('.conf-pick select').selectOption('b1g');
+  eq(await view(), ['Big Ten (3)', ['Bruins', 'Nebraska', 'Ohio State'], 'Utah State'], 'another conference shows its teams, and the reports wait for a team');
+  await p.locator('.team-pick[title="Nebraska"]').click();
+  eq(await view(), ['Big Ten (3)', ['Bruins', 'Nebraska', 'Ohio State'], 'Nebraska'], 'a team is picked from it');
+  await p.locator('.team-find input').pressSequentially('miami');
+  eq(await p.locator('.team-hits b').allInnerTexts(), ['Miami', 'Miami (OH)'], 'a search goes through every conference');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('Enter');
+  eq(await view(), ['MAC (1)', ['Miami (OH)'], 'Miami (OH)'], 'and the keyboard picks what it finds');
+  await p.locator('.team-find input').fill('ucla');
+  await p.locator('.team-hits li').first().click();
+  eq((await view())[2], 'Bruins', 'a team is found by its school too');
+  // Other pages choose from the same groups, one's own first.
+  for (const page of ['matchup', 'receive', 'cards', 'playbook']) {
+    await p.evaluate((x) => { location.hash = '#/' + x; }, page);
+    await p.waitForFunction(() => document.querySelector('main optgroup'));
+    ok((await p.locator('main optgroup').first().getAttribute('label')) === 'Pac-12', `${page}: teams are listed under their conferences`, '');
+  }
+  // Where the list is wrong, or knows nothing.
+  await p.evaluate(() => { location.hash = '#/attackers'; });
+  await p.locator('.team-find input').fill('granite');
+  await p.keyboard.press('Enter');
+  eq((await view())[0], 'No conference (1)', 'a team the list does not know has no conference');
+  await p.locator('.teams-edit').click();
+  await p.locator('.team-line', { has: p.locator('[aria-label="More for Granite Hill College"]') }).getByLabel(/conference/i).selectOption('wcc');
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForFunction(() => /WCC/.test(document.querySelector('.conf-pick option:checked').textContent));
+  eq((await view())[1], ['Granite Hill College'], 'the coach puts it in one');
+  await p.reload();
+  await p.waitForSelector('.team-pick');
+  eq((await at())['Granite Hill College'], 'WCC', 'and it stays');
+  const copy = await p.evaluate(() => JSON.parse(JSON.stringify(VB.store.backup())));
+  eq(copy.teams.find((t) => t.name === 'Granite Hill College').conf, 'wcc', 'in the backup as well');
+  // A new opening starts at home again.
+  await p.close();
+  p = await start();
+  await p.evaluate(() => { location.hash = '#/attackers'; });
+  await p.waitForSelector('.team-pick');
+  eq(await view(), ['Pac-12 (4)', ['Boise State', 'Gonzaga', 'Oregon State', 'Utah State'], 'Utah State'], 'the next opening starts with the coach’s own team');
+  await p.setViewportSize({ width: 390, height: 844 });
+  for (const page of ['attackers', 'film']) {
+    await p.evaluate((x) => { location.hash = '#/' + x; }, page);
+    await p.waitForTimeout(300);
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${page} fits a phone`, '');
+  }
+  await ctx.close();
 }
 
 // Slips in a stats file: asked about one at a time, answered on film, and followed by the reports.
@@ -1333,7 +1440,7 @@ async function radio(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio };
+  const parts = { matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

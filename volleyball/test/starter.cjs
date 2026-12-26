@@ -33,6 +33,14 @@ make('--out', next, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112
 assert.throws(() => make('--out', path.join(__dirname, 'x'), '--home', 'Harbor', '--away', 'Mesa', file), 'real data must not land in the app folder');
 assert.ok(!fs.existsSync(path.join(copy, 'test')) && !fs.existsSync(path.join(copy, 'tools')));
 
+// Logos for schools the app knows: one gets the logo and its colors when it first comes in.
+const dressed = path.join(tmp, 'dressed');
+const LOGO = 'data:image/png;base64,' + DOT;
+fs.writeFileSync(path.join(tmp, 'logos.json'), JSON.stringify({ teams: { 'Boise State': { logo: LOGO, colors: { main: '#0a3b8c', second: '#f06020' } }, 'Utah State': { logo: LOGO, colors: { main: '#102030', second: '#a0b0c0' } } }, conferences: { pac12: LOGO } }));
+make('--out', dressed, '--home', 'Harbor', '--away', 'Mesa', '--home-colors', '#112233,#445566', '--logos', path.join(tmp, 'logos.json'), file);
+fs.writeFileSync(path.join(tmp, 'logos2.json'), JSON.stringify({ teams: { Harbor: { logo: LOGO } } }));
+assert.throws(() => make('--out', path.join(tmp, 'none'), '--home', 'Harbor', '--away', 'Mesa', '--logos', path.join(tmp, 'logos2.json'), file), /Harbor/, 'a school that is not on the list is refused');
+
 const url = (dir) => 'file://' + path.join(dir, 'index.html');
 const errors = [];
 const ok = (m) => console.log('ok  ' + m);
@@ -114,7 +122,28 @@ async function existing() {
   await ctx.close();
 }
 
-Promise.all([fresh(), existing()]).then(() => {
+async function logos() {
+  const { ctx, p } = await open('logos');
+  await see(p, copy);
+  // Two schools that came in without logos, and one the coach gave a logo.
+  await p.evaluate(async (logo) => {
+    const wsId = VB.app.ws().id;
+    await VB.store.put('teams', { id: 'l1', wsId, name: 'Boise State', roster: [], fileNames: ['Boise State University'], listed: true }, { id: 'l2', wsId, name: 'Utah State', roster: [], fileNames: ['Utah State University'], listed: true, logo: logo + '#own', colors: { main: '#ffffff', second: '#000000' } });
+    await VB.schools.tidy();
+  }, LOGO);
+  const got = () => p.evaluate(() => ['l1', 'l2'].map((id) => { const t = VB.store.data.teams.get(id); return [(t.logo || '').slice(-4), (t.colors || {}).main || '']; }));
+  assert.deepEqual(await got(), [['', ''], ['#own', '#ffffff']]);
+  await see(p, dressed);
+  assert.deepEqual(await got(), [[DOT.slice(-4), '#0a3b8c'], ['#own', '#ffffff']]);
+  ok('a copy with school logos gives them to the teams without one, and leaves the coach\'s alone');
+  await p.evaluate(async () => { const t = VB.store.data.teams.get('l1'); await VB.store.put('teams', { ...t, logo: '', colors: null }); });
+  await see(p, dressed);
+  assert.deepEqual((await got())[0], ['', '']);
+  ok('a logo the coach took off stays off');
+  await ctx.close();
+}
+
+Promise.all([fresh(), existing(), logos()]).then(() => {
   assert.deepEqual(errors, []);
   ok('no page errors');
 }).catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => fs.rmSync(tmp, { recursive: true, force: true }));

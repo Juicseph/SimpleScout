@@ -19,8 +19,9 @@
   const team = () => store.data.teams.get(scope.teamId);
   const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 
+  // conf: the conference on view in the row of teams. Without one it is the chosen team's.
   function setScope(patch) {
-    scope = { ...scope, ...patch };
+    scope = { ...scope, ...('teamId' in patch ? { conf: null } : {}), ...patch };
     store.setKV('scope', scope);
   }
 
@@ -44,7 +45,7 @@
   function repairScope() {
     if (!ws()) scope.wsId = ([...store.data.workspaces.values()][0] || {}).id || null;
     const list = scoutable();
-    if (!list.some((x) => x.team.id === scope.teamId)) { scope.teamId = list.length ? list[0].team.id : null; scope.matchIds = null; }
+    if (!list.some((x) => x.team.id === scope.teamId)) { const first = list.length > VB.teams.FEW && list.find((x) => x.team === home()) || list[0]; scope.teamId = first ? first.team.id : null; scope.matchIds = null; }
     if (scope.matchIds) {
       scope.matchIds = scope.matchIds.filter((id) => matchesOfTeam().some((m) => m.id === id));
       if (!scope.matchIds.length) scope.matchIds = null;
@@ -98,7 +99,12 @@
       if (now) now.focus({ preventScroll: true });
     };
     const box = document.createDocumentFragment();
-    box.append(VB.teams.row(teams.map((t) => t.team), scope.teamId, pick), VB.teams.heading(title, team(), scopeMatches(), ms.length ? filmBtn : null, ...extra));
+    box.append(VB.teams.row(teams.map((t) => t.team), scope.teamId, pick, { conf: scope.conf, home: home() && VB.conf.of(home()), show: (id) => {
+      setScope({ conf: id });
+      render();
+      const now = document.querySelector('.conf-pick select');
+      if (now) now.focus({ preventScroll: true });
+    } }), VB.teams.heading(title, team(), scopeMatches(), ms.length ? filmBtn : null, ...extra));
     return box;
   }
   // A team that is on the list but in no match yet.
@@ -158,6 +164,21 @@
   const chrome = (c) => { for (const k of ['app', 'app-ink', 'lit', 'lit-ink']) { if (c) document.documentElement.style.setProperty('--' + k, c[k]); else document.documentElement.style.removeProperty('--' + k); } };
   // The team this workspace is named after.
   const own = () => { const list = store.teamsOf(scope.wsId).filter((t) => t.colors && ws().name.toLowerCase().includes(t.name.toLowerCase())); return list.sort((a, b) => b.name.length - a.name.length)[0]; };
+  // The same without asking for its colors: the school the workspace is named after, or the longest name in it.
+  const home = () => {
+    if (!ws()) return null;
+    const [list, s] = [store.teamsOf(scope.wsId), VB.conf.school(ws().name)];
+    return (s && list.find((t) => VB.conf.schoolOf(t) === s)) || list.filter((t) => ws().name.toLowerCase().includes(t.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0] || null;
+  };
+  // A library of many teams opens on the coach's own conference. Not again when the page is only loaded afresh.
+  function openHome() {
+    let again = false;
+    try { again = sessionStorage.getItem('open') === '1'; sessionStorage.setItem('open', '1'); } catch (e) { /* blocked storage: opens at home each time */ }
+    repairScope();
+    const [t, mine] = [team(), home()];
+    if (again || !t || !mine || scoutable().length <= VB.teams.FEW || VB.conf.of(t) === VB.conf.of(mine)) return;
+    if (scoutable().some((x) => x.team === mine)) setScope({ teamId: mine.id, matchIds: null });
+  }
   function wear(el, t, against) {
     const c = VB.tone.team(t.colors);
     chrome(c);
@@ -208,13 +229,16 @@
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
   VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'season', 'report', 'reels', 'practice', 'settracker'];
-  VB.app = { ws, team, own, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
+  VB.app = { ws, team, own, home, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };
     await VB.views.addStarter();
+    const did = await VB.schools.tidy();
+    openHome();
     addEventListener('hashchange', render);
     render();
+    if (did && did.sorted && did.conferences > 1 && store.teamsOf(ws().id).length > VB.teams.FEW) ui.toast(`${did.sorted} teams sorted into ${did.conferences} conferences.${did.joined ? ` ${ui.count(did.joined, 'team')} here under two names ${did.joined === 1 ? 'is' : 'are'} now one.` : ''}`);
     await VB.backups.start();
     VB.folder.look();
   });

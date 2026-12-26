@@ -48,10 +48,12 @@
   }
 
   function put(kind, ...objs) {
+    if (kind === 'attacks') byMatch = null;
     for (const o of objs) data[kind].set(o.id, o);
     return write(kind, (s) => objs.forEach((o) => s.put(o))).then(told);
   }
   function del(kind, ...ids) {
+    if (kind === 'attacks') byMatch = null;
     for (const id of ids) data[kind].delete(id);
     return write(kind, (s) => ids.forEach((id) => s.delete(id))).then(told);
   }
@@ -84,7 +86,12 @@
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-  const attacksOf = (matchId) => [...data.attacks.values()].filter((a) => a.matchId === matchId).sort(VB.stats.order);
+  // Attacks by match, so a page about one match does not go through every match of a season. Made again after a change.
+  let byMatch = null;
+  function attacksOf(matchId) {
+    if (!byMatch) { byMatch = new Map(); for (const a of data.attacks.values()) { if (!byMatch.has(a.matchId)) byMatch.set(a.matchId, []); byMatch.get(a.matchId).push(a); } }
+    return (byMatch.get(matchId) || []).slice().sort(VB.stats.order);
+  }
   const matchesOf = (wsId) => [...data.matches.values()].filter((m) => m.wsId === wsId).sort((a, b) => (a.date < b.date ? 1 : -1));
   const teamsOf = (wsId) => [...data.teams.values()].filter((t) => t.wsId === wsId);
 

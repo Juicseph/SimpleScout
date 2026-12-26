@@ -7,7 +7,8 @@
   const sorry = (text) => ui.modal('Could not import that', h('p', {}, text), [{ label: 'Close', kind: 'primary', run() {} }]);
 
   // School names as the files write them, trimmed to what a coach would call the team.
-  const trimName = (n) => n.replace(/^California State University,?\s+/i, 'Cal State ').replace(/^(The )?University of /i, '').replace(/ University$/i, '').trim();
+  // A school the app knows goes by its short name. Others lose the words every school has.
+  const trimName = (n) => (VB.conf.school(n) || {}).name || n.replace(/^California State University,?\s+/i, 'Cal State ').replace(/^(The )?University of /i, '').replace(/ University$/i, '').trim();
 
   VB.views.pickStats = async () => { const files = await ui.pickFile('.dvw,.xml', true); if (files.length) VB.views.importStats(files); };
 
@@ -92,7 +93,7 @@
   VB.views.trimName = trimName;
   /* Straight in, for files the coach has already looked over in a list. Set codes and pass grades come in as they did last time. */
   VB.views.quickImport = (m, o) => {
-    const known = (name) => [...store.data.teams.values()].find((t) => t.wsId === o.wsId && (t.fileNames || []).includes(name));
+    const known = (name) => VB.schools.called(name, (t) => t.wsId === o.wsId);
     const [an, bn] = ['A', 'B'].map((k) => (known(m.teams[k].name) || { name: trimName(m.teams[k].name) }).name);
     if (!m.date) throw new Error('The stats file has no date. Import it on its own to set one.');
     if (an.toLowerCase() === bn.toLowerCase()) throw new Error('Both teams have the same name in the stats file.');
@@ -111,7 +112,7 @@
   function form(m, old, got) {
     const sample = VB.SAMPLE.workspace.id;
     const own = [...store.data.workspaces.values()].filter((w) => w.id !== sample);
-    const known = (name) => [...store.data.teams.values()].find((t) => t.wsId !== sample && (t.fileNames || []).includes(name));
+    const known = (name) => VB.schools.called(name, (t) => t.wsId !== sample);
     const nameOf = (k) => (old ? store.data.teams.get(old['team' + k]).name : (known(m.teams[k].name) || { name: trimName(m.teams[k].name) }).name);
     const inputs = { a: h('input', { value: nameOf('A') }), b: h('input', { value: nameOf('B') }), date: h('input', { type: 'date', value: (old && old.date) || m.date || '' }) };
     const v = { camera: old ? old.camera : 'end', side: null };
@@ -168,6 +169,7 @@
       const parts = new Set(m.attacks.map((a) => a.video)).size;
       if (got.length > 1 && !perSet && got.length !== parts) { err.textContent = `Choose one video, or one per set (${m.sets}).`; return false; }
       const match = await save(m, old, { an, bn, date: inputs.date.value, ...v, wsId, wsName: wsName.value.trim(), got, perSet, types, chosen, pass });
+      await VB.schools.tidy();
       VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
       const odd = VB.views.toCheck(match).length;
       ui.toast(`Imported ${m.attacks.length} attacks${odd ? `. ${ui.count(odd, 'touch', 'touches')} cannot be right` : ''}`, odd ? { label: 'Check them', run: () => VB.app.go(`#/statcheck/${match.id}`) } : undefined);

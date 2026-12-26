@@ -20,7 +20,7 @@
       root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No matches for ${ws.name} yet`),
         h('p', {}, 'Import .dvw and .xml stats files, one match or many at once, or add film and tag it yourself. You can also drop files anywhere on this page, or keep every match in one folder.'),
         h('div', { class: 'row' }, addButton())));
-    } else root.append(h('div', { class: 'matches' }, matches.map(row)));
+    } else root.append(...library(ws, matches));
     root.append(VB.backups.line());
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); root.classList.add('dropping'); } });
     root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('dropping'); });
@@ -34,6 +34,34 @@
       else if (film.length) add(film);
     });
   };
+
+  const PAGE = 40; // rows put up at once
+  const see = {}; // what is being looked for, for each workspace, while the app is open
+  /* The matches, newest first. With many of them: one conference at a time, or the ones of a team. */
+  function library(ws, matches) {
+    const list = h('div', { class: 'matches' });
+    const teams = [...new Set(matches.flatMap((m) => [m.teamA, m.teamB]))].map((id) => store.data.teams.get(id)).filter(Boolean);
+    const now = (see[ws.id] = see[ws.id] || { conf: 'all', typed: '', n: PAGE });
+    const more = h('div', { class: 'row matches-more' });
+    const count = h('span', { class: 'muted', role: 'status' });
+    const home = VB.app.home();
+    const groups = VB.conf.group(teams, home && VB.conf.of(home));
+    if (now.conf !== 'all' && !groups.some((g) => g.id === now.conf)) now.conf = 'all';
+    const inConf = () => (now.conf === 'all' ? teams : groups.find((g) => g.id === now.conf).teams);
+    function paint() {
+      const ids = new Set((now.typed.trim() ? VB.conf.find(inConf(), now.typed) : inConf()).map((t) => t.id));
+      const hits = matches.filter((m) => ids.has(m.teamA) || ids.has(m.teamB));
+      ui.swap(list, ...(hits.length ? hits.slice(0, now.n).map(row) : [h('p', { class: 'muted matches-none' }, `No matches of “${now.typed.trim()}”${now.conf === 'all' ? '' : ` in the ${VB.conf.label(now.conf)}. Choose all conferences to look further`}.`)]));
+      ui.swap(more, ...(hits.length > now.n ? [h('button', { type: 'button', class: 'btn', onclick: () => { const at = now.n; now.n += PAGE; paint(); const next = list.children[at]; if (next) next.querySelector('a').focus({ preventScroll: true }); } }, `Show ${Math.min(PAGE, hits.length - now.n)} more`), h('span', { class: 'muted small' }, `${now.n} of ${hits.length}`)] : []));
+      count.textContent = `${ui.count(hits.length, 'match', 'matches')}${hits.length < matches.length ? ` of ${matches.length}` : ''}`;
+    }
+    paint();
+    if (matches.length <= VB.teams.FEW) return [list];
+    const again = () => { now.n = PAGE; paint(); };
+    return [h('div', { class: 'matches-sift' },
+      groups.length > 1 ? ui.select([{ value: 'all', label: `All conferences (${matches.length})` }, ...groups.map((g) => ({ value: g.id, label: `${g.name} (${VB.teams.matchesIn(g.teams).length})` }))], now.conf, (v) => { now.conf = v; again(); }, { 'aria-label': 'Conference' }) : null,
+      h('input', { type: 'search', value: now.typed, placeholder: 'Find a team', 'aria-label': 'Find the matches of a team', oninput: (e) => { now.typed = e.target.value; again(); } }), count), list, more];
+  }
 
   /* One match: who, when and how it went, then the two things to do with it. Everything else is in its menu. */
   function row(m) {
@@ -151,6 +179,7 @@
         if (picked) { const team = store.data.teams.get(m['team' + t]); team.colors = colors; await store.put('teams', team); }
       }
       await store.put('matches', m);
+      await VB.schools.tidy();
       done(m);
     } }]);
   }
