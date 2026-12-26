@@ -21,7 +21,7 @@
   /* ---------- saved reps ---------- */
   // Reps are not a match: they stay out of every report. The players here only need something shaped like one.
   const holder = () => ({ id: 'practice', title: 'Practice', videos: all().map((r) => ({ id: r.id, name: 'this rep' })), camera: 'end' });
-  const nameOf = (num) => { const t = VB.app.own(); const p = num && t && t.roster.find((x) => x.num === num); return num ? `#${num}${p && p.name ? ' ' + p.name : ''}` : ''; };
+  const nameOf = (num) => { const t = VB.app.home(); const p = num && t && t.roster.find((x) => x.num === num); return num ? `#${num}${p && p.name ? ' ' + p.name : ''}` : ''; };
   const top = (r) => Math.max(0, ...(r.paths || []).map((p) => p.mph || 0));
   const when = (r) => new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   const day = (r) => new Date(r.at).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });

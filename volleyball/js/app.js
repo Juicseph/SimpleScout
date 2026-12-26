@@ -20,9 +20,9 @@
   const team = () => store.data.teams.get(scope.teamId);
   const go = (hash) => { if (location.hash === hash) render(); else location.hash = hash; };
 
-  // conf: the conference on view in the row of teams. Without one it is the chosen team's.
+  // conf: the conference on view in the row of teams. Without one it is the chosen team's. visit: where to go back to, see below.
   function setScope(patch) {
-    scope = { ...scope, ...('teamId' in patch ? { conf: null } : {}), ...patch };
+    scope = { ...scope, ...('teamId' in patch ? { conf: null, visit: null } : {}), ...patch };
     store.setKV('scope', scope);
   }
 
@@ -38,7 +38,7 @@
     const list = [...n].sort((a, b) => b[1] - a[1]).map(([id, count]) => ({ team: store.data.teams.get(id), count }));
     const film = list.some((x) => x.count) ? list.filter((x) => x.count) : list;
     // Then the teams the coach keeps on the list, with or without film.
-    return [...film, ...store.teamsOf(scope.wsId).filter((t) => t.listed && !film.some((x) => x.team.id === t.id)).map((t) => ({ team: t, count: 0 }))];
+    return [...film, ...store.teamsOf(scope.wsId).filter((t) => (t.listed || t.id === ws().home) && !film.some((x) => x.team.id === t.id)).map((t) => ({ team: t, count: 0 }))];
   }
   const matchesOfTeam = () => store.matchesOf(scope.wsId).filter((m) => m.teamA === scope.teamId || m.teamB === scope.teamId);
   const scopeMatches = () => matchesOfTeam().filter((m) => !scope.matchIds || scope.matchIds.includes(m.id));
@@ -46,7 +46,7 @@
   function repairScope() {
     if (!ws()) scope.wsId = ([...store.data.workspaces.values()][0] || {}).id || null;
     const list = scoutable();
-    if (!list.some((x) => x.team.id === scope.teamId)) { const first = list.length > VB.teams.FEW && list.find((x) => x.team === home()) || list[0]; scope.teamId = first ? first.team.id : null; scope.matchIds = null; }
+    if (!list.some((x) => x.team.id === scope.teamId)) { const first = list.find((x) => x.team === home()) || list[0]; scope.teamId = first ? first.team.id : null; scope.matchIds = null; }
     if (scope.matchIds) {
       scope.matchIds = scope.matchIds.filter((id) => matchesOfTeam().some((m) => m.id === id));
       if (!scope.matchIds.length) scope.matchIds = null;
@@ -95,19 +95,21 @@
     }
     if (!teams.length) return h('div', { class: 'page-head' }, h('h1', {}, title), h('span', { class: 'grow' }), ...extra);
     const pick = (id) => {
-      if (id === scope.teamId) return;
+      if (id === scope.teamId) { if (scope.visit) { setScope({ teamId: id }); render(); } return; }
       setScope({ teamId: id, matchIds: null });
       if (/^#\/attackers\//.test(location.hash)) go('#/attackers'); else render();
       const now = document.querySelector('.team-pick.on');
       if (now) now.focus({ preventScroll: true });
     };
     const box = document.createDocumentFragment();
-    box.append(VB.teams.row(teams.map((t) => t.team), scope.teamId, pick, { conf: scope.conf, home: home() && VB.conf.of(home()), show: (id) => {
+    box.append(VB.teams.row(teams.map((t) => t.team), scope.teamId, pick, { conf: scope.conf, mine: home(), show: (id) => {
       setScope({ conf: id });
       render();
       const now = document.querySelector('.conf-pick select');
       if (now) now.focus({ preventScroll: true });
     } }), VB.teams.heading(title, team(), films ? scopeMatches() : ms, films && ms.length ? filmBtn : null, ...extra));
+    const back = scope.visit && scope.visit.wsId === scope.wsId && store.data.teams.get(scope.visit.teamId);
+    if (back) box.append(h('p', { class: 'visiting' }, `The menu goes back to ${back.name}. `, h('button', { type: 'button', class: 'linkbtn', onclick: () => { setScope({ teamId: scope.teamId, matchIds: scope.matchIds }); render(); } }, `Stay with ${team().name}`)));
     return box;
   }
   // A team that is on the list but in no match yet.
@@ -125,6 +127,7 @@
       { label: 'Add a team', run: addTeam },
       ws() ? { label: `Rename ${ws().name}`, run: renameTeam } : null,
       '-',
+      ws() && store.teamsOf(scope.wsId).length ? { label: home() ? 'Change my team' : 'Choose my team', run: () => VB.teams.mine() } : null,
       { label: 'Teams and logos', run: () => VB.teams.dialog() },
       { label: 'Settings', run: () => VB.views.settingsDialog() },
       { label: `Automatic backup${{ ready: ': on', locked: ': paused', lost: ': paused' }[VB.backups.state.on] || ''}`, run: () => VB.backups.dialog() },
@@ -165,23 +168,41 @@
   const REPORTS = ['attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'rallies', 'oncourt', 'story', 'matchup', 'receive', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike'];
   // Buttons, tabs and highlights follow it too. What good, bad and a kill look like never changes, so reports read alike.
   const chrome = (c) => { for (const k of ['app', 'app-ink', 'lit', 'lit-ink']) { if (c) document.documentElement.style.setProperty('--' + k, c[k]); else document.documentElement.style.removeProperty('--' + k); } };
-  // The team this workspace is named after.
-  const own = () => { const list = store.teamsOf(scope.wsId).filter((t) => t.colors && ws().name.toLowerCase().includes(t.name.toLowerCase())); return list.sort((a, b) => b.name.length - a.name.length)[0]; };
-  // The same without asking for its colors: the school the workspace is named after, or the longest name in it.
+  /*
+   * My team: the one the coach chose, or the school the workspace is named after, or the longest name in it. Every report is about it
+   * until another team is picked in the row of teams.
+   */
   const home = () => {
     if (!ws()) return null;
     const [list, s] = [store.teamsOf(scope.wsId), VB.conf.school(ws().name)];
-    return (s && list.find((t) => VB.conf.schoolOf(t) === s)) || list.filter((t) => ws().name.toLowerCase().includes(t.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0] || null;
+    return list.find((t) => t.id === ws().home) || (s && list.find((t) => VB.conf.schoolOf(t) === s)) || list.filter((t) => ws().name.toLowerCase().includes(t.name.toLowerCase())).sort((a, b) => b.name.length - a.name.length)[0] || null;
   };
-  // A library of many teams opens on the coach's own conference. Not again when the page is only loaded afresh.
+  async function setHome(id) {
+    await store.put('workspaces', Object.assign(ws(), { home: id }));
+    setScope({ teamId: id, matchIds: null });
+    render();
+  }
+  // The app opens on my team, whoever was on view last time. Not again when the page is only loaded afresh.
   function openHome() {
     let again = false;
     try { again = sessionStorage.getItem('open') === '1'; sessionStorage.setItem('open', '1'); } catch (e) { /* blocked storage: opens at home each time */ }
+    if (!again && scope.visit) setScope(scope.visit);
     repairScope();
-    const [t, mine] = [team(), home()];
-    if (again || !t || !mine || scoutable().length <= VB.teams.FEW || VB.conf.of(t) === VB.conf.of(mine)) return;
-    if (scoutable().some((x) => x.team === mine)) setScope({ teamId: mine.id, matchIds: null });
+    const mine = home();
+    if (!again && mine && team() !== mine && scoutable().some((x) => x.team === mine)) setScope({ teamId: mine.id, matchIds: null });
   }
+  /* A link to another team's page is a visit: the menu leads back to the team that was picked. */
+  function visit(patch) {
+    const { wsId, teamId, matchIds } = scope;
+    const back = scope.visit || { wsId, teamId, matchIds };
+    setScope(patch);
+    if (patch.teamId !== back.teamId || scope.wsId !== back.wsId) setScope({ visit: back });
+  }
+  const homeward = (e) => {
+    if (!scope.visit || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    setScope(scope.visit);
+    if (location.hash === e.currentTarget.getAttribute('href')) render();
+  };
   function wear(el, t, against) {
     const c = VB.tone.team(t.colors);
     chrome(c);
@@ -205,15 +226,16 @@
       return;
     }
     const main = h('main', { class: 'page ' + page });
-    if (REPORTS.includes(page) && team()) wear(main, team()); else chrome(own() ? VB.tone.team(own().colors) : null);
+    if (REPORTS.includes(page) && team()) wear(main, team()); else chrome(home() && home().colors ? VB.tone.team(home().colors) : null);
+    const back = VB.stay.hold({ page, about: `${args.join('/')}|${scope.wsId}|${scope.teamId}` });
     const inRoom = page === 'room';
     const at = { statcheck: 'film', tempo: 'setter' }[page] || page; // screens of another page
     const [group, open] = MENU.find(([, pages]) => pages.some(([id]) => id === at)) || [];
     if (group) been.set(group, at);
     const bar = inRoom ? null : h('header', { class: 'topbar' }, h('a', { class: 'brand', href: '#/film' }, brandMark(), VB.APP_NAME),
-      h('nav', { 'aria-label': 'Main' }, MENU.map(([label, pages]) => h('a', { href: '#/' + (been.get(label) || pages[0][0]), class: pages === open ? 'on' : '', 'aria-current': pages === open ? 'true' : null }, label))),
+      h('nav', { 'aria-label': 'Main' }, MENU.map(([label, pages]) => h('a', { href: '#/' + (been.get(label) || pages[0][0]), onclick: homeward, class: pages === open ? 'on' : '', 'aria-current': pages === open ? 'true' : null }, label))),
       h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn dark', 'aria-haspopup': 'menu', onclick: (e) => wsMenu(e.currentTarget) }, ws().name, ui.icon('down', 14)));
-    const sub = inRoom || !open ? null : h('nav', { class: 'subbar', 'aria-label': 'Pages' }, open.map(([id, label]) => h('a', { href: '#/' + id, class: at === id ? 'on' : '', 'aria-current': at === id ? 'page' : null }, label)));
+    const sub = inRoom || !open ? null : h('nav', { class: 'subbar', 'aria-label': 'Pages' }, open.map(([id, label]) => h('a', { href: '#/' + id, onclick: homeward, class: at === id ? 'on' : '', 'aria-current': at === id ? 'page' : null }, label)));
     const warn = store.saving ? null : h('div', { class: 'warnbar', role: 'alert' }, 'This browser is blocking local storage, so nothing you tag will be kept. Leave private browsing, or export before you close.');
     document.body.className = inRoom ? 'dark-room' : '';
     document.body.replaceChildren(...[bar, sub, warn, main].filter(Boolean));
@@ -225,6 +247,7 @@
     const tab = main.querySelector('nav.tabs .on'); // and so do the tabs of a page
     if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - tab.parentNode.offsetLeft - 16;
     VB.teams.settle(main);
+    back(main);
   }
 
   // A court seen from above with one attack across it.
@@ -232,7 +255,7 @@
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
   VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'beaten', 'season', 'report', 'averages', 'wins', 'teamslike', 'playerslike', 'reels', 'practice', 'settracker'];
-  VB.app = { ws, team, own, home, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, matchesWith, who, scopeHead, teamHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
+  VB.app = { ws, team, home, setHome, visit, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, matchesWith, who, scopeHead, teamHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {
     scope = { ...scope, ...(store.kv.scope || {}) };

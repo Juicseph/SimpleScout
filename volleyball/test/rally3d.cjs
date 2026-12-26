@@ -43,7 +43,7 @@ const shot = (p, name) => SHOTS && p.screenshot({ path: path.join(SHOTS, name + 
 
 async function fromSample() {
   const { ctx, p } = await start('sample');
-  await card(p, 'Ridgeline').locator('button', { hasText: 'Watch in 3D' }).click();
+  await card(p, 'Ridgeline').getByRole('button', { name: 'Watch in 3D' }).click();
   let f = await viewer(p);
   await f.locator('#play.on').click();
   assert.equal(await f.locator('#title').textContent(), 'Set 1, 0–0');
@@ -66,7 +66,7 @@ async function fromSample() {
   await p.waitForSelector('dialog.replay', { state: 'detached' });
 
   // From a stat: the clips behind it, starting at the attack on screen.
-  await p.evaluate(() => { location.hash = '#/attackers/7'; });
+  await p.evaluate(() => { VB.app.setScope({ teamId: 'sample-copper', matchIds: null }); location.hash = '#/attackers/7'; });
   await p.waitForSelector('.maps .route');
   const row = await p.evaluate(() => { const r = VB.app.rows().filter((x) => x.a.num === '7' && x.a.type === 'Go').sort(VB.stats.order); VB.watch(r, 'Go'); return { n: r.length, rally: r[0].a.rally, t: r[0].a.t }; });
   await in3d(p, 'Watch in 3D');
@@ -147,7 +147,7 @@ async function beside() {
 async function defense() {
   const { ctx, p } = await start('defense');
   p.setDefaultTimeout(45000);
-  await p.evaluate(() => { location.hash = '#/attackers/7'; });
+  await p.evaluate(() => { VB.app.setScope({ teamId: 'sample-copper', matchIds: null }); location.hash = '#/attackers/7'; });
   await p.locator('button', { hasText: 'Test a defense in 3D' }).click();
   const f = await viewer(p);
   const swings = VB.defense.swings(VB.SAMPLE.matches.flatMap((m) => VB.stats.enrichAll(VB.SAMPLE.attacks.filter((a) => a.matchId === m.id), m, VB.DEFAULT_SET_TYPES)).filter((r) => r.num === '7' && r.a.team === 'B'), (id) => VB.SAMPLE.rallies[id]).list;
@@ -405,7 +405,7 @@ async function coachWork() {
 /* Going to the floor for a ball, the hop after a big point, and one moment as a photo. */
 async function photo() {
   const { ctx, p } = await start('photo');
-  await card(p, 'Ridgeline').locator('button', { hasText: 'Watch in 3D' }).click();
+  await card(p, 'Ridgeline').getByRole('button', { name: 'Watch in 3D' }).click();
   const f = await viewer(p);
   await f.evaluate(() => document.querySelector('#play').classList.contains('on') && document.querySelector('#play').click());
   const down = await f.evaluate(async () => {
@@ -465,7 +465,7 @@ async function fromFiles() {
     await p.waitForSelector('.match');
   };
   await bring([file('xml')]);
-  assert.equal(await p.locator('button', { hasText: 'Watch in 3D' }).count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Watch in 3D' }).count(), 0);
   await p.locator('.match-act button[aria-label^="More"]').click();
   await p.locator('.menu button', { hasText: 'Watch in 3D' }).click();
   assert.match(await p.locator('.dialog').textContent(), /needs every touch, which is in the \.dvw/);
@@ -475,7 +475,7 @@ async function fromFiles() {
   // The .dvw on its own, so not after the .xml: that would keep the exact times.
   await p.evaluate(() => VB.store.deleteMatch([...VB.store.data.matches.values()].find((x) => x.source).id));
   await bring([file('dvw')]);
-  await p.locator('button', { hasText: 'Watch in 3D' }).click();
+  await p.getByRole('button', { name: 'Watch in 3D' }).first().click();
   const f = await viewer(p);
   await f.evaluate(() => document.querySelector('#play.on')?.click());
   const first = await f.evaluate(() => { const s = APP.D.sets[0]; if (s) APP.draw((s.t0 + s.t1) / 2, 'tv'); return s ? document.querySelector('#speed').textContent : null; });

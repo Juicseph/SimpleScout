@@ -55,8 +55,8 @@
     let undo = null;
     const size = () => (look.size === 'own' ? { w: look.w, h: look.h } : C.SIZES.find((x) => x.id === look.size) || C.SIZES[1]);
     const write = () => store.setKV(KEEP, { ...(store.kv[KEEP] || {}), pairs: { ...((store.kv[KEEP] || {}).pairs || {}), [key]: deck }, look });
-    const change = (calls, said) => { const was = deck.calls; undo = () => { deck = { ...deck, calls: was }; write(); paint(); }; deck = { ...deck, calls }; write(); paint(); if (said) ui.toast(said, { label: 'Undo', run: () => undo && undo() }); };
-    const restyle = (patch) => { look = { ...look, ...patch }; write(); paint(); };
+    const change = (calls, said) => { const was = deck.calls; undo = () => { deck = { ...deck, calls: was }; write(); VB.stay.during(paint); }; deck = { ...deck, calls }; write(); VB.stay.during(paint); if (said) ui.toast(said, { label: 'Undo', run: () => undo && undo() }); };
+    const restyle = (patch) => { look = { ...look, ...patch }; write(); VB.stay.during(paint); };
     const title = them ? `${us.name} v ${them.name}` : us.name;
     const same = (c, x) => c.src === x.src;
     const toggle = (x) => { const on = deck.calls.find((c) => same(c, x)); if (!on && deck.calls.length >= C.MOST) return ui.toast(`A card takes ${C.MOST} calls at most.`); change(on ? deck.calls.filter((c) => c !== on) : C.add(deck.calls, { ...x, id: store.uid() })); };

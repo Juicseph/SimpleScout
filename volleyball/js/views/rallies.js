@@ -24,7 +24,7 @@
   VB.views.canFind = (r) => !!store.ralliesOf(r.m.id) && !!r.a.rally;
   /* Opens the page on rallies like this clip's, from the side of the team it belongs to. */
   VB.views.findLike = function findLike(r) {
-    VB.app.setScope({ wsId: r.m.wsId, teamId: r.teamId, matchIds: null });
+    VB.app.visit({ wsId: r.m.wsId, teamId: r.teamId, matchIds: null });
     const ms = VB.app.scopeMatches();
     const points = pointsOf(ms, r.teamId);
     const ctx = context(ms);

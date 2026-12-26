@@ -49,6 +49,9 @@ const ok = (m) => console.log('ok  ' + m);
   await p.keyboard.press('Escape');
   assert.equal(await p.locator('.watch').count(), 0);
 
+  // It opens on the coach's own team. The rest is about the other one.
+  assert.equal(await p.evaluate(() => VB.app.team().name), 'Ridgeline');
+  await p.evaluate(() => VB.app.setScope({ teamId: 'sample-copper', matchIds: null }));
   await go('#/attackers/7');
   await p.locator('.maps .route').nth(5).focus();
   await p.keyboard.press('Enter');
@@ -341,7 +344,7 @@ const ok = (m) => console.log('ok  ' + m);
   await p.locator('.dialog input').nth(1).fill('Cedar Falls');
   await p.locator('.dialog-foot .primary').click();
   await p.waitForSelector('.dialog', { state: 'detached' });
-  assert.deepEqual((await p.locator('.match h2').allTextContents()).sort(), ['Foothill vs Cedar Falls', 'Ridgeline vs Copper Valley']);
+  assert.deepEqual((await p.locator('.match h3').allTextContents()).sort(), ['Foothill vs Cedar Falls', 'Ridgeline vs Copper Valley']);
   assert.equal(await p.evaluate(() => VB.store.data.teams.get('sample-copper').name), 'Copper Valley');
   ok('changing an opponent touches only that match');
 

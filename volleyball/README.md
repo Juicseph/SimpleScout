@@ -123,9 +123,24 @@ Every report starts with a row of your teams. Click one to switch to it. The hea
 
 A logo needs no background of its own: the app cuts a white outline around its shape and puts it on the team's color, with the same logo large and faint behind the heading. A PNG with a clear background works best. The team's two colors also run the menu line, tabs and main buttons. **Use the logo's colors** in a team's menu takes them from the logo again.
 
+## The matches page
+
+One slim line per match, like a scoreboard: the winner in bold, the score, every set, and each team's hitting and pass average, with the better one in bold. Your own team's matches come first, with the opponent, won or lost, and your numbers on the left. Everyone else is below, by week.
+
+- Click a line to open the film room, or the 3D view when there is no film. Click a set score, a hitting number or a pass average to play what it is made of.
+- **3D** plays the rallies in 3D, **+ Video** adds film, and **⋯** has the rest: details, files, export, delete. A red dot on it means there are touches in the stats file worth a check.
+- With many matches there are lists above for one conference, one team, or the matches that miss a file.
+
+## My team
+
+Set your team once: **Choose my team** on the matches page, or **Change my team** in the top right menu. Every report then opens on it, and it is always the first one in the row of teams.
+
+- Pick another team in the row and the reports stay on that one until you pick again or open the app anew.
+- A link to another team, such as one under Teams like them, is only a visit. The menu at the top goes back to the team you had, and a line under the heading says so. **Stay with** keeps the other one.
+
 ## Many teams: conferences
 
-With more than 12 teams, the row above each report shows one conference at a time. Pick a conference from the list, or type a few letters in **Find a team** to get to any team in any conference. The app opens on your own team and conference: the school your team is named after in the top right menu. The Matches page has the same two controls, and so does **Edit teams**. The team menus on the Matchup, Serve receive, Wristbands and Playbook pages are grouped by conference too.
+With more than 12 teams, the row above each report shows one conference at a time. Pick a conference from the list, or type a few letters in **Find a team** to get to any team in any conference. The app opens on your own team and its conference. The Matches page has the same two controls, and so does **Edit teams**. The team menus on the Matchup, Serve receive, Wristbands and Playbook pages are grouped by conference too.
 
 You do not have to sort anything. The app has a list of the 32 NCAA Division 1 women's volleyball conferences and their 348 teams for the 2026 season, and matches it with the school name in each stats file:
 

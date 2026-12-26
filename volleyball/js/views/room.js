@@ -159,7 +159,13 @@
           h('button', { type: 'button', class: 'btn dark icon-only flip', 'aria-label': 'Next file (Page Down)', disabled: videoIx === match.videos.length - 1, onclick: () => openVideo(videoIx + 1) }, ui.icon('left', 16))) : null,
         h('span', { class: 'grow' }),
         h('button', { type: 'button', class: 'btn dark quiet', onclick: () => shortcuts() }, 'Shortcuts'),
-        h('button', { type: 'button', class: 'btn dark quiet', onclick: () => { VB.app.setScope({ matchIds: [match.id], teamId: match.focus === 'A' ? match.teamA : match.teamB }); VB.app.go('#/attackers'); } }, 'Reports'),
+        h('button', { type: 'button', class: 'btn dark quiet', onclick: () => {
+          // My team when it was tagged here, else the team this match was tagged for.
+          const mine = VB.app.home();
+          const told = match.focus === 'both' ? [match.teamB, match.teamA] : [match['team' + match.focus]];
+          if (mine && told.includes(mine.id)) VB.app.setScope({ matchIds: [match.id], teamId: mine.id }); else VB.app.visit({ matchIds: [match.id], teamId: told[0] });
+          VB.app.go('#/attackers');
+        } }, 'Reports'),
         h('button', { type: 'button', class: 'btn dark', onclick: async () => addVideos(await VB.media.pick()) }, 'Add video'),
         h('button', { type: 'button', class: 'btn dark icon-only', 'aria-label': 'More', onclick: (e) => ui.menu(e.currentTarget, [
           { label: 'Match details', run: () => VB.views.matchDialog(match, () => VB.app.render()) },

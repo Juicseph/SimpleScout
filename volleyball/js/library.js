@@ -89,5 +89,5 @@
     });
   }
 
-  VB.library = { league, when, page, fill, matches, team, confOf, who, POS_SAY };
+  VB.library = { read: (m) => { sift(); return read(m); }, league, when, page, fill, matches, team, confOf, who, POS_SAY };
 })();

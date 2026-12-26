@@ -206,7 +206,7 @@ async function quick(b) {
   // the pages
   const page = async (hash, sel) => { await p.evaluate((x) => { const m = VB.store.data.matches.get('q'); VB.app.setScope({ teamId: m.teamA, matchIds: ['q'] }); location.hash = x; VB.app.render(); }, hash); await p.waitForSelector(sel); await p.waitForTimeout(120); return p.locator('main').innerText(); };
   const film = await page('#/film', '.match');
-  assert.match(film, /Tagged quickly[\s\S]*1 .*attack/);
+  assert.match(film, /Tagged quickly[\s\S]*4–4\s+−1\.000\s+–/); // the set as it stands, and its one swing, an error
   const rot = await page('#/rotations', '.rots');
   assert.match(rot, /8 rallies, 4 won and 4 lost/);
   assert.match(rot, /How they ended is not tagged|Not tagged how/);

@@ -53,7 +53,7 @@
 
   /* ---------- small parts ---------- */
   const btn = (label, fn, cls = 'dark', o = {}) => h('button', { type: 'button', class: 'btn ' + cls, onclick: fn, ...o }, label);
-  const roster = (test = () => true) => { const t = VB.app.own(); return ((t && t.roster) || []).filter(test).sort((a, b) => a.num - b.num); };
+  const roster = (test = () => true) => { const t = VB.app.home(); return ((t && t.roster) || []).filter(test).sort((a, b) => a.num - b.num); };
   const person = (p) => ({ value: p.num, label: `#${p.num}${p.name ? ' ' + p.name : ''}${p.pos ? `, ${p.pos}` : ''}` });
   // Everybody, the likely ones first, and whoever is picked already even if they left the roster.
   function people(likely, picked = []) {

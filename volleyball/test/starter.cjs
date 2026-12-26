@@ -52,14 +52,14 @@ const open = async (name) => {
   return { ctx, p };
 };
 const see = async (p, dir) => { await p.goto('about:blank'); await p.goto(url(dir)); await p.waitForSelector('.matches, .blank-state'); };
-const titles = (p) => p.locator('.match h2').allTextContents();
+const titles = (p) => p.locator('.match h3').allTextContents();
 
 async function fresh() {
   const { ctx, p } = await open('new');
   await see(p, copy);
   assert.deepEqual(await titles(p), ['Harbor vs Mesa']);
-  assert.equal(await p.locator('.match-act .btn.primary').textContent(), 'Add video');
-  assert.equal(await p.locator('.match-act button', { hasText: 'Watch in 3D' }).count(), 1);
+  assert.equal(await p.locator('.match').getByRole('button', { name: 'Add video' }).count(), 1);
+  assert.equal(await p.locator('.match').getByRole('button', { name: 'Watch in 3D' }).count(), 1);
   assert.deepEqual(await p.evaluate(() => { const m = [...VB.store.data.matches.values()].find((x) => x.source); return VB.replay.pack(m).teams.A.colors; }), { main: '#112233', second: '#445566' });
   assert.equal(await p.evaluate(() => VB.app.ws().name + '/' + VB.app.team().name), 'Harbor/Harbor');
   ok('a new browser opens on the starter match, home team first');

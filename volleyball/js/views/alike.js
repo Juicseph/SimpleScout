@@ -49,7 +49,7 @@
     return n.size < 2 ? null : ui.select([{ value: '', label: 'All conferences' }, ...[...n].map(([id, k]) => ({ value: id, label: `${VB.conf.label(id)} (${k})` })).sort((a, b) => a.label.localeCompare(b.label))], value, on, { 'aria-label': 'Conference' });
   };
   const narrow = (got, conf) => (conf ? { ...got, list: got.list.filter((x) => library.confOf(x.u.teamId) === conf) } : got);
-  const goTo = (teamId, page) => { VB.app.setScope({ teamId, matchIds: null }); VB.app.go('#/' + page); };
+  const goTo = (teamId, page) => { VB.app.visit({ teamId, matchIds: null }); VB.app.go('#/' + page); };
 
   /* ---------- teams ---------- */
   VB.views.teamslike = function teamslike(root) {
@@ -66,7 +66,7 @@
       const feats = kindsOf(L.TEAM, see.teams);
       const all = g.once(`teams:${team.id}:${see.teams}`, () => L.nearest(me, units, feats));
       const check = g.once(`teamcheck:${see.teams}`, () => L.check(units, feats));
-      const again = () => draw(g);
+      const again = () => VB.stay.during(() => draw(g));
       ui.swap(box, h('p', { class: 'lede' }, `Which of the ${units.length} teams with enough film play most like ${team.name}: who they set, how they swing, how they serve, and what comes of it. A team like your next opponent is one to learn from: see how others beat it.`),
         h('div', { class: 'picks' }, ui.segmented(PARTS, see.teams, (v) => { see.teams = v; see.open = null; again(); }, 'Compare by'), confPick(units, see.conf, (v) => { see.conf = v; again(); })),
         head('Team'), table({
@@ -99,7 +99,7 @@
       const enough = (p) => count(p) >= NEED[p.pos][1];
       const now = (player.team === team.id && mine.find((p) => p.num === player.num)) || mine.filter(enough).sort((a, b) => count(b) - count(a))[0] || mine[0];
       player = { team: team.id, num: now.num };
-      const again = () => draw(g);
+      const again = () => VB.stay.during(() => draw(g));
       ui.swap(pick, ui.select(L.POS.map((pos) => ({ label: VB.byId(VB.POSITIONS, pos).plural, options: mine.filter((p) => p.pos === pos).map((p) => ({ value: p.num, label: `${library.who(team.id, p.num)} (${count(p)} ${SAY[NEED[pos][0]]})` })) })).filter((x) => x.options.length), now.num, (v) => { player.num = v; see.open = null; again(); }, { 'aria-label': 'Player' }));
       const [name, pos] = [library.who(team.id, now.num), now.pos];
       const units = g.people.filter((p) => p.pos === pos && enough(p));

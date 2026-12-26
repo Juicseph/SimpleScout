@@ -77,7 +77,7 @@
     await paintTeams(match, s.colors);
     await listTeams(match.wsId, s);
     await store.setKV('starter', s.match.key);
-    VB.app.setScope({ wsId: match.wsId, teamId: match.teamA, matchIds: null });
+    VB.app.setScope({ wsId: match.wsId, teamId: null, matchIds: null });
   };
 
   // Kit colors for the 3D view, unless the coach has picked some.

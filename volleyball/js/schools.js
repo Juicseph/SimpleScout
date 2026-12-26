@@ -45,6 +45,7 @@
     for (const m of ms) for (const k of ['teamA', 'teamB']) if (m[k] === gone.id) m[k] = keep.id;
     if (ms.length) await store.put('matches', ...ms);
     await store.put('teams', keep);
+    for (const w of store.data.workspaces.values()) if (w.home === gone.id) await store.put('workspaces', Object.assign(w, { home: keep.id }));
     await store.del('teams', gone.id);
   }
 

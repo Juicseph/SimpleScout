@@ -2,7 +2,7 @@
  * Drives the newer pages in Chromium on the sample: finding and saving rallies, the team reports, player reels and recruiting videos,
  * a second camera, marking run-ups, and the serve receive planner.
  *   node volleyball/test/pages.cjs           everything
- *   node volleyball/test/pages.cjs reels     one part: matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
+ *   node volleyball/test/pages.cjs reels     one part: matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops or radio
  * Needs Playwright.
  */
 const { chromium } = require('playwright');
@@ -294,8 +294,8 @@ async function receive3d(b) {
 async function matches(b) {
   const p = await open(b, '#/film');
   const row = p.locator('.match', { hasText: 'Foothill' });
-  eq([await row.locator('.match-sets strong').textContent(), await row.locator('.match-sets li').allTextContents()], ['1–1', ['19–25', '25–18']], 'a match shows its sets');
-  eq(await p.locator('.match-act > .btn').allTextContents(), ['Watch in 3D', 'Open film', '6', 'Watch in 3D', 'Open film', ''], 'two buttons and a menu, with what there is to check on it');
+  eq([await row.locator('strong.match-score').textContent(), await row.locator('.match-sets li').allTextContents()], ['1–1', ['19–25', '25–18']], 'a match shows its sets');
+  eq(await p.locator('.match-act .btn').evaluateAll((o) => o.map((x) => x.getAttribute('aria-label'))), ['Watch in 3D', 'Open film', 'More for Ridgeline vs Copper Valley', 'Watch in 3D', 'Open film', 'More for Foothill vs Copper Valley, 6 touches to check'], 'two buttons and a menu on each line, which says when there is something to check');
   await p.locator('.page-head .btn', { hasText: 'Add match' }).click();
   await p.waitForSelector('.menu');
   eq(await p.locator('.menu button').allTextContents(), ['Import stats files (.dvw, .xml)', 'Tag film yourself', 'Use a folder for all matches'], 'one button brings matches in, three ways');
@@ -315,7 +315,7 @@ async function matches(b) {
 async function teams(b) {
   const p = await open(b, '#/attackers');
   const row = () => p.locator('.team-pick').evaluateAll((o) => o.map((x) => x.title));
-  eq(await row(), ['Copper Valley', 'Ridgeline'], 'the row has the teams with film');
+  eq(await row(), ['Ridgeline', 'Copper Valley'], 'the row has the teams with film, my own first');
   await p.locator('.team-pick[title="Copper Valley"]').click();
   eq(await p.evaluate(() => [VB.app.team().name, document.activeElement.title]), ['Copper Valley', 'Copper Valley'], 'a click changes the team, and the highlight stays on it');
   ok(/^copper valley/i.test(await p.locator('.page-head h1').textContent()) && /^(2 matches on film, \d won and \d lost|2 matches on film)$/.test(await p.locator('.page-head p').textContent()), 'the heading says who and how it went', await p.locator('.page-head p').textContent());
@@ -405,7 +405,7 @@ async function confs(b) {
     const teams = long.map((n, i) => ({ id: 'ct' + i, wsId: 'cw', name: early(n), roster: [{ num: '1', name: '', pos: 'S' }], fileNames: [n] }));
     teams.push({ id: 'ct-b', wsId: 'cw', name: 'Boise St.', roster: [{ num: '7', name: '', pos: 'OH' }], fileNames: ['Boise St.'], note: '3rd' }); // the same school again, under the name of another file
     teams[4].name = 'Bruins'; // typed by the coach
-    const played = [...long.slice(1).map((n, i) => [0, i + 1]), ...long.slice(2).map((n, i) => [1, i + 2]), ['-b', 5], ...Array.from({ length: 20 }, (_, i) => [i % 4 + 2, i % 5 + 6])];
+    const played = [...long.slice(1).map((n, i) => [0, i + 1]), ...long.slice(2).map((n, i) => [1, i + 2]), ['-b', 5], ...Array.from({ length: 32 }, (_, i) => [i % 4 + 2, i % 5 + 6])];
     await VB.store.put('workspaces', { id: 'cw', name: 'Utah State' });
     await VB.store.put('teams', ...teams);
     await VB.store.put('matches', ...played.map(([x, y], i) => { const [A, B] = ['ct' + x, 'ct' + y].map((id) => teams.find((t) => t.id === id)); return { id: 'cm' + i, wsId: 'cw', teamA: A.id, teamB: B.id, title: `${A.name} vs ${B.name}`, date: `2026-09-${String(1 + i % 28).padStart(2, '0')}`, bestOf: src.bestOf, videos: [] }; }));
@@ -428,9 +428,12 @@ async function confs(b) {
   }), [0, 'Miami', ['Miami (OH)'], ['University of Miami'], null], 'two schools an earlier version took for one are marked, and kept apart from here on');
   // The list of matches.
   const n = await p.evaluate(() => VB.store.matchesOf('cw').length);
-  const shown = () => p.locator('.match h2').allInnerTexts();
-  eq([(await shown()).length, await p.locator('.matches-sift [role=status]').innerText()], [40, `${n} matches`], 'forty matches at a time');
-  await button(p, 'Show 4 more').click();
+  const shown = () => p.locator('.match h3').allInnerTexts();
+  const own = await p.evaluate(() => VB.store.matchesOf('cw').filter((m) => [m.teamA, m.teamB].includes('ct0')).length);
+  eq([await p.locator('.my-matches .match').count(), (await shown()).length, await p.locator('.matches-sift [role=status]').innerText()], [5, 45, `${n} matches`], 'five of my own team, then forty matches at a time');
+  await button(p, `Show all ${own}`).click();
+  eq(await p.locator('.my-matches .match').count(), own, 'and all of my own on a click');
+  await button(p, `Show ${n - own - 40} more`).click();
   eq([(await shown()).length, await p.locator('.matches-more button').count()], [n, 0], 'and then the rest');
   await p.locator('.matches-sift select').first().selectOption({ label: 'ACC (' + await p.evaluate(() => VB.teams.matchesIn([...VB.store.data.teams.values()].filter((t) => VB.conf.of(t) === 'acc' && t.wsId === 'cw')).length) + ')' });
   ok((await shown()).length > 3 && (await shown()).every((x) => /Stanford|Miami(?! \()/.test(x)), 'a conference leaves the matches of its teams', await shown());
@@ -441,9 +444,9 @@ async function confs(b) {
   // The row of teams.
   await p.evaluate(() => { location.hash = '#/attackers'; });
   await p.waitForSelector('.team-pick');
-  const row = () => p.locator('.team-pick').evaluateAll((o) => o.map((x) => x.title.replace(', no film yet', '')));
+  const row = () => p.locator('.team-pick:not(.mine)').evaluateAll((o) => o.map((x) => x.title.replace(', no film yet', '')));
   const view = async () => [await p.locator('.conf-pick option:checked').innerText(), await row(), await p.evaluate(() => VB.app.team().name)];
-  eq(await view(), ['Pac-12 (4)', ['Boise State', 'Gonzaga', 'Oregon State', 'Utah State'], 'Utah State'], 'the row opens on the coach’s own conference');
+  eq([await view(), await p.locator('.team-pick').first().getAttribute('aria-label')], [['Pac-12 (4)', ['Boise State', 'Gonzaga', 'Oregon State'], 'Utah State'], 'My team: Utah State'], 'the row opens on the coach’s own conference, their team in front');
   await p.locator('.conf-pick select').selectOption('b1g');
   eq(await view(), ['Big Ten (3)', ['Bruins', 'Nebraska', 'Ohio State'], 'Utah State'], 'another conference shows its teams, and the reports wait for a team');
   await p.locator('.team-pick[title="Nebraska"]').click();
@@ -482,7 +485,7 @@ async function confs(b) {
   p = await start();
   await p.evaluate(() => { location.hash = '#/attackers'; });
   await p.waitForSelector('.team-pick');
-  eq(await view(), ['Pac-12 (4)', ['Boise State', 'Gonzaga', 'Oregon State', 'Utah State'], 'Utah State'], 'the next opening starts with the coach’s own team');
+  eq(await view(), ['Pac-12 (4)', ['Boise State', 'Gonzaga', 'Oregon State'], 'Utah State'], 'the next opening starts with the coach’s own team');
   await p.setViewportSize({ width: 390, height: 844 });
   for (const page of ['attackers', 'film']) {
     await p.evaluate((x) => { location.hash = '#/' + x; }, page);
@@ -1552,6 +1555,107 @@ async function stops(b) {
   await p.close();
 }
 
+/* ---------- the matches as a scoreboard, and my team ---------- */
+async function board(b) {
+  const { make } = require('./library.cjs');
+  const p = await open(b, '#/film');
+  await p.setViewportSize({ width: 1440, height: 900 });
+  const NAMES = await p.evaluate(() => VB.conf.CONFERENCES.slice(0, 2).flatMap((c) => c.teams.slice(0, 8)));
+  const { backup } = make({ teams: NAMES, matches: 48, seed: 6, bestOf: 5 });
+  await p.addScriptTag({ content: `window.LIB = ${JSON.stringify(backup)}` });
+  const ready = () => p.waitForFunction(() => window.VB && VB.app && document.querySelector('main h1'));
+  await p.evaluate(async () => { await VB.store.restore(window.LIB); VB.app.setScope({ wsId: 'lib', teamId: null, matchIds: null }); VB.app.go('#/film'); VB.app.render(); });
+  // The workspace is not named after any of them, so there is no team to put first yet.
+  await p.evaluate(async () => { const w = VB.app.ws(); w.name = 'Film library'; await VB.store.put('workspaces', w); VB.app.render(); });
+  eq(await p.locator('.my-matches').count(), 0, 'nobody is put first until the app knows whose it is');
+  await button(p, 'Choose my team').click();
+  await p.getByRole('combobox', { name: 'My team' }).selectOption({ label: NAMES[3] });
+  await p.locator('.dialog-foot .primary').click();
+  await p.waitForSelector('.my-matches');
+  eq([await p.locator('.mine-band h2').innerText(), await p.evaluate(() => VB.app.team().name)].map((x) => x.toLowerCase()), [NAMES[3], NAMES[3]].map((x) => x.toLowerCase()), 'my team is chosen from a list');
+
+  // Every line against a count of the same match made here.
+  const want = (m, side) => {
+    const other = side === 'A' ? 'B' : 'A';
+    const worth = { kill: 1, error: -1, blocked: -1, dug: 0 };
+    const last = new Map();
+    for (const r of backup.rallies[m.id].rallies) last.set(r.set, { A: r.a + (r.won === 'A' ? 1 : 0), B: r.b + (r.won === 'B' ? 1 : 0) });
+    const sets = [...last.values()];
+    const won = (t, o) => sets.filter((x) => x[t] > x[o]).length;
+    const eff = (t) => { const l = backup.attacks.filter((a) => a.matchId === m.id && a.team === t); const v = l.reduce((n, a) => n + worth[a.result], 0) / l.length; return (v.toFixed(3) < 0 ? '−' : '') + Math.abs(v).toFixed(3).replace(/^0/, ''); };
+    const pass = (t) => { const l = backup.rallies[m.id].rallies.flatMap((r) => r.hits.filter((x) => x.skill === 'R' && x.team === t)).map((x) => ({ '#': 3, '+': 2, '!': 2, '-': 1 }[x.grade] || 0)); return (l.reduce((n, x) => n + x, 0) / l.length).toFixed(2); };
+    return { score: `${won(side, other)}–${won(other, side)}`, sets: sets.map((x) => `${x[side]}–${x[other]}`), hit: [eff(side), eff(other)], pass: [pass(side), pass(other)] };
+  };
+  const got = (l) => l.evaluateAll((o) => o.map((x) => ({ title: x.querySelector('h3').textContent, score: x.querySelector('strong').textContent, sets: [...x.querySelectorAll('.match-sets li')].map((y) => y.textContent), hit: [...x.querySelectorAll('.match-pair')].map((y) => [...y.children].map((z) => z.textContent))[0], pass: [...x.querySelectorAll('.match-pair')].map((y) => [...y.children].map((z) => z.textContent))[1], res: (x.querySelector('.res') || {}).textContent, names: [...x.querySelectorAll('.match-team')].map((y) => [y.textContent, y.classList.contains('won')]) })));
+  const byTitle = (t, list) => list.filter((m) => m.title === t);
+  const mineId = backup.teams.find((t) => t.name === NAMES[3]).id;
+  const all = await got(p.locator('.match:not(.of-mine)'));
+  const fits = (x, side) => byTitle(x.title, backup.matches).some((m) => { const w = want(m, side(m)); return ['score', 'sets', 'hit', 'pass'].every((k) => JSON.stringify(w[k]) === JSON.stringify(x[k])); });
+  eq([all.length > 30, all.filter((x) => !fits(x, () => 'A')).length], [true, 0], 'scores, sets, hitting and passing are right on every line');
+  ok(all.every((x) => { const [i, j] = x.score.split('–').map(Number); return x.names[0][1] === i > j && x.names[1][1] === j > i; }), 'the winner stands out');
+  const mine = await got(p.locator('.of-mine'));
+  const at = (m) => (m.teamA === mineId ? 'A' : 'B');
+  ok(mine.length && mine.every((x) => fits(x, at) && x.names.length === 1 && x.names[0][0] !== NAMES[3] && x.res === (+x.score[0] > +x.score[2] ? 'Won' : 'Lost')), 'my own matches name the opponent and put my numbers first', mine);
+  ok(mine.some((x) => byTitle(x.title, backup.matches).some((m) => at(m) === 'B')), 'also where my team was the second one');
+  // The last few come on a click, and with them the oldest week.
+  await p.locator('.matches-more button').click();
+  const weeks = await p.locator('.week').allInnerTexts();
+  ok(weeks.length > 2 && weeks.every((x) => /^[A-Z][a-z]{2} \d+ – .*\d{4}\s+\d+ match/.test(x)), 'the rest is under its weeks', weeks);
+  eq(weeks.reduce((n, x) => n + +x.match(/(\d+) match/)[1], 0), backup.matches.filter((m) => ![m.teamA, m.teamB].includes(mineId)).length, 'and each week says how many it has');
+  const tall = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.match')].map((r) => r.getBoundingClientRect().height)));
+  ok(tall <= 40, 'each match is one slim line', tall);
+
+  // Every number plays what it is made of.
+  await p.evaluate(() => { VB.watch = (rows, title) => { window.SEEN = { n: rows.length, title, sets: [...new Set(rows.map((r) => r.set))] }; }; });
+  const first = p.locator('.match:not(.of-mine)').first();
+  const m0 = byTitle(all[0].title, backup.matches).find((m) => want(m, 'A').sets.join() === all[0].sets.join());
+  await first.locator('.match-pair button').nth(1).click();
+  eq((await p.evaluate(() => SEEN)).n, backup.attacks.filter((a) => a.matchId === m0.id && a.team === 'B').length, 'hitting plays the swings of that team');
+  await first.locator('.match-pair').nth(1).locator('button').first().click();
+  eq((await p.evaluate(() => SEEN)).n, backup.rallies[m0.id].rallies.flatMap((r) => r.hits.filter((x) => x.skill === 'R' && x.team === 'A')).length, 'passing its passes');
+  await first.locator('.match-sets button').nth(1).click();
+  eq(await p.evaluate(() => [SEEN.sets, SEEN.n]), [[2], backup.rallies[m0.id].rallies.filter((r) => r.set === 2).length], 'and a set its rallies');
+
+  // Every report is about my team until another is picked.
+  const on = () => p.evaluate(() => VB.app.team().name);
+  const menu = async (group, page) => { await p.locator('.topbar nav a', { hasText: group }).click(); if (page) await p.locator('.subbar a', { hasText: page }).click(); };
+  await menu('Offense', 'Attackers');
+  eq(await on(), NAMES[3], 'a report opens on my team');
+  await p.locator(`.team-pick[title="${NAMES[5]}"]`).click();
+  await menu('Serve and defense', 'Serve and pass');
+  eq([await on(), await p.locator('.visiting').count()], [NAMES[5], 0], 'another one, picked from the row, stays from page to page');
+  await p.locator('.team-pick.mine').click();
+  eq(await on(), NAMES[3], 'my team is always first in the row, one click away');
+  // A link to another team is only a visit.
+  await menu('League', 'Teams like them');
+  await p.locator('.alikes, .alike, main table').first().waitFor();
+  await p.evaluate((id) => { VB.app.visit({ teamId: id, matchIds: null }); VB.app.go('#/beaten'); }, backup.teams.find((t) => t.name === NAMES[9]).id);
+  await p.waitForSelector('.visiting');
+  eq([await on(), (await p.locator('.visiting').innerText()).trim()], [NAMES[9], `The menu goes back to ${NAMES[3]}. Stay with ${NAMES[9]}`], 'a link to another team says where the menu leads');
+  await menu('Team', 'Rotations');
+  eq([await on(), await p.locator('.visiting').count()], [NAMES[3], 0], 'and it does');
+  await p.evaluate((id) => { VB.app.visit({ teamId: id, matchIds: null }); VB.app.go('#/beaten'); }, backup.teams.find((t) => t.name === NAMES[9]).id);
+  await button(p, `Stay with ${NAMES[9]}`).click();
+  await menu('Team', 'Rotations');
+  eq(await on(), NAMES[9], 'unless the coach stays');
+  // Loaded afresh it stays; opened anew it is back to my team.
+  await p.reload();
+  await ready();
+  eq(await on(), NAMES[9], 'a reload changes nothing');
+  await p.evaluate(() => sessionStorage.clear());
+  await p.reload();
+  await ready();
+  eq(await on(), NAMES[3], 'the next opening is about my team again');
+  ok((await p.evaluate(() => VB.store.backup().workspaces.find((w) => w.id === 'lib').home)) === mineId, 'and the choice is in the backup');
+  for (const width of [1240, 1100, 900, 390]) {
+    await p.setViewportSize({ width, height: 844 });
+    await p.evaluate(() => { VB.app.go('#/film'); });
+    await p.waitForSelector('.match');
+    ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.match-act .btn, .match-score, .match-sets')].every((x) => { const r = x.getBoundingClientRect(); return r.right <= innerWidth && r.left >= 0; })), `the list fits ${width} pixels`);
+  }
+  await p.close();
+}
+
 /* ---------- the radio call on film ---------- */
 async function radio(b) {
   const start = async (kind) => {
@@ -1802,7 +1906,7 @@ async function helper(b) {
 
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, league, helper };
+  const parts = { matches, board, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, league, helper };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

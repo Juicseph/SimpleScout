@@ -123,7 +123,7 @@
         h('div', { class: 'rcv-pass', role: 'group', 'aria-label': 'Who passes' }, h('b', {}, 'Who passes'), h('div', { class: 'chips' }, [5, 6, 1, 4, 3, 2].map((z) => h('button', { type: 'button', class: 'chip' + (form.pass.includes(z) ? ' on' : ''), 'aria-pressed': String(form.pass.includes(z)), title: R.NAMES[z], onclick: () => {
           if (form.pass.includes(z) && form.pass.length <= 2) return ui.toast('At least two have to pass.');
           form.pass = form.pass.includes(z) ? form.pass.filter((q) => q !== z) : [...form.pass, z];
-          keep(); paint();
+          keep(); VB.stay.during(paint);
         } }, six ? six[z - 1] : String(z))))),
         !got.n ? h('p', { class: 'muted' }, balls.length ? 'No serves match this filter.' : them ? `There are no serves by ${them.name} with a landing spot in your film yet. You can still set up and check your rotations.` : 'Add a match with another team to run serves at this.')
           : [h('div', { class: 'rcv-bar', 'aria-hidden': 'true' }, R.BANDS.filter((k) => got[k].length).map((k) => h('i', { class: 'b-' + k, style: { 'flex-grow': got[k].length } }))),

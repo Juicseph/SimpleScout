@@ -44,7 +44,7 @@
       })), () => {}, 1, 'league-avg');
       ui.swap(box, h('p', { class: 'lede' }, `Worked out from ${ui.count(g.matches.length, 'match', 'matches')} here: ${ui.count(g.teams.filter((t) => !conf || library.confOf(t.id) === conf).length, 'team')} and ${ui.count(avg.all.players, 'player')}${conf ? ` in the ${VB.conf.label(conf)}` : ''}. The averages move as you add matches.`),
         VB.views.numbers([one('pass', at(['OH', 'DS'])), one('hit', at(['OH', 'MB', 'OPP'])), one('ace', (m) => `${L.metric('fault').fmt(avg.all.fault.v)} of serves missed`), one('dig', (m) => at(['OH', 'DS'])(m))], () => {}, 1, 'n4'),
-        h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Average at each position'), pickConf(g, conf, (v) => { of.averages = v; draw(g); }, () => 1)), table,
+        h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'Average at each position'), pickConf(g, conf, (v) => { of.averages = v; VB.stay.during(() => draw(g)); }, () => 1)), table,
           h('p', { class: 'muted small' }, `Every swing, pass and serve counts once. A faded number rests on fewer than 100. Hold the pointer over a number to see where the middle half of the players are.${avg.all.pass.n ? '' : ' Passing, serving and digging need a .dvw.'}`)),
         against(g, avg, conf));
     }
@@ -68,7 +68,7 @@
       const whole = g.team.get(team.id);
       if (whole && whole.x[about]) lines.push({ ...line(whole, 'Whole team', null, rows), plain: true });
       for (const p of mine) lines.push(line(p, library.who(team.id, p.num), p.pos, rows.filter((r) => (about === 'off' ? r.setNo : r.num) === p.num)));
-      return h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, `${team.name} against the average`), ui.segmented(ABOUT, about, (v) => { about = v; draw(g); }, 'Number')),
+      return h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, `${team.name} against the average`), ui.segmented(ABOUT, about, (v) => { about = v; VB.stay.during(() => draw(g)); }, 'Number')),
         !lines.length ? h('p', { class: 'blank-line' }, `No ${ABOUT.find((x) => x.value === about).label.toLowerCase()} by ${team.name} in this film.`) : [
           VB.views.sheet('Player', [m.of === 'set' ? 'Balls set' : { swing: 'Swings', pass: 'Passes', 'serve in': 'Serves in', 'dig try': 'Dig tries' }[m.of], 'Number', 'Average there', 'Who they faced', 'Adjusted', 'Against average'], lines, (rs, t) => VB.watch(rs, `${team.name}: ${t}`), minN, 'league-vs'),
           h('p', { class: 'muted small' }, `The number is ${WHAT[about]}. The average is for their position${conf ? ` in the ${VB.conf.label(conf)}` : ''}, or for everyone while the position has fewer than 100. Adjusted is what the number would be against average opponents: an opponent is judged only by its matches against other teams, so one with no other film here changes nothing. Faded rows have fewer than ${minN}. Click a player to watch, or who they faced to see each opponent.`),
@@ -148,7 +148,7 @@
       };
       const few = sets.length < 40;
       ui.swap(box, h('p', { class: 'lede' }, `${ui.count(sets.length, 'finished set')}${conf ? ` with a ${VB.conf.label(conf)} team in them` : ''}. For each number: how often the side that was better at it won the set. Half of the time would mean it says nothing.`),
-        h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, conf ? `What goes with winning in the ${VB.conf.label(conf)}` : 'What goes with winning'), pickConf(g, conf, (v) => { of.wins = v; draw(g); }, (y) => (y.full ? y.sets.filter((s) => s.won).length : 0))),
+        h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, conf ? `What goes with winning in the ${VB.conf.label(conf)}` : 'What goes with winning'), pickConf(g, conf, (v) => { of.wins = v; VB.stay.during(() => draw(g)); }, (y) => (y.full ? y.sets.filter((s) => s.won).length : 0))),
           h('div', { class: 'tablewrap' }, h('table', { class: 'plain wins' }, h('thead', {}, h('tr', {}, ['The side that', 'Won the set', 'Sets', conf ? 'All conferences' : null, `${team.name} when they did`, 'When they did not'].filter(Boolean).map((x) => h('th', { scope: 'col' }, x)))),
             h('tbody', {}, list.map((w) => {
               const tone = all ? VB.tone.versus(w.k, w.n, all.get(w.key).k - w.k, all.get(w.key).n - w.n) : '';
@@ -164,7 +164,7 @@
       const own = sets.filter((s) => s.m.teamA === team.id || s.m.teamB === team.id).map((s) => L.value(s, s.m.teamA === team.id ? 'A' : 'B', w)).filter((v) => v != null);
       const mean = own.length ? own.reduce((a, b) => a + b, 0) / own.length : null;
       const mark = mean == null ? -1 : bands.reduce((at, b, i) => (mean >= b.lo ? i : at), 0);
-      return h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'How high is high enough'), ui.select(L.WINS.map((x) => ({ value: x.key, label: NOUN[x.key] })), rung, (v) => { rung = v; draw(g); }, { 'aria-label': 'Number' })),
+      return h('section', {}, h('div', { class: 'sec-head' }, h('h2', {}, 'How high is high enough'), ui.select(L.WINS.map((x) => ({ value: x.key, label: NOUN[x.key] })), rung, (v) => { rung = v; VB.stay.during(() => draw(g)); }, { 'aria-label': 'Number' })),
         bands.length < 3 ? h('p', { class: 'blank-line' }, `Too few sets for this one: ${n / 2 | 0} here.`) : [
           h('div', { class: 'ladder' }, bands.map((b, i) => h('div', { class: 'rung' + (i === mark ? ' here' : '') }, h('span', { class: 'rung-of' }, span(b, i, bands, w)), h('span', { class: 'rung-bar' }, h('i', { style: { width: `${b.share * 100}%` } }), h('b', {}, S.pct(b.share))), h('span', { class: 'rung-n' }, `${b.k} of ${b.n}`, i === mark ? h('em', {}, `${team.name} average, ${w.fmt(mean)}`) : null)))),
           h('p', { class: 'muted small' }, `${NOUN[w.key]} by one side in one set, in groups of about the same size, and how often that side won. Each set counts once for both sides, so the middle is 50%.`)]);

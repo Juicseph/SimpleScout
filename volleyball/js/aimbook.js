@@ -44,7 +44,7 @@
   const kinds = (clip) => (clip.type === MIX ? kindsOf(clip).map((t) => t.id) : [clip.type]);
   // Every target the clip's sets may be aimed at, to tell a set from any other ball.
   const allGoals = (clip) => kinds(clip).flatMap((k) => { const l = line(clip, k).filter((n) => ownTarget(k, n)); return [...(l.length && l.length === line(clip, k).length ? [] : [targetOf(k)]), ...l.map((n) => targetOf(k, n))]; });
-  const player = (num) => { const t = VB.app.own(); return (num && t && t.roster.find((x) => x.num === num)) || null; };
+  const player = (num) => { const t = VB.app.home(); return (num && t && t.roster.find((x) => x.num === num)) || null; };
   const nameOf = (num) => { const p = player(num); return num ? `#${num}${p && p.name ? ' ' + p.name : ''}` : ''; };
 
   /*

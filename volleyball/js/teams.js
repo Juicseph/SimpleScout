@@ -52,27 +52,41 @@
 
   /*
    * The row: always in the same order, so a team stays where the eye expects it. With many teams it holds one conference at a time.
-   * open: { conf, show(id) }: the conference on view, and how to change it.
+   * The coach's own team always comes first. open: { mine, conf, show(id) }: that team, the conference on view, and how to change it.
    */
   function row(list, on, pick, open = {}) {
     const film = new Set(matchesIn(list).flatMap((m) => [m.teamA, m.teamB]));
     const edit = h('button', { type: 'button', class: 'btn quiet teams-edit', onclick: () => dialog(many ? seen.id : null) }, ui.icon('pen', 14), 'Edit teams');
-    const tiles = (teams) => teams.slice().sort(byName).map((t) => {
+    const mine = open.mine && list.includes(open.mine) ? open.mine : null;
+    const tiles = (teams) => teams.filter((t) => t !== mine).sort(byName).map((t) => {
       const name = t.name + (film.has(t.id) ? '' : ', no film yet');
       return h('button', { type: 'button', class: 'team-pick' + (t.id === on ? ' on' : ''), 'aria-current': t.id === on ? 'true' : null, 'aria-label': name, title: name, onclick: () => pick(t.id) }, badge(t), t.logo ? null : h('span', {}, t.name));
     });
+    const first = mine ? [h('button', { type: 'button', class: 'team-pick mine' + (mine.id === on ? ' on' : ''), 'aria-current': mine.id === on ? 'true' : null, 'aria-label': `My team: ${mine.name}`, title: mine.name, onclick: () => pick(mine.id) }, badge(mine), h('span', {}, 'My team'))]
+      : list.length > 2 ? [h('button', { type: 'button', class: 'team-pick mine', onclick: () => chooseMine() }, 'Choose my team')] : [];
     const many = list.length > FEW;
-    if (!many) return h('nav', { class: 'teams', 'aria-label': 'Teams' }, h('div', { class: 'teams-row' }, tiles(list), edit));
-    const groups = conf.group(list, open.home);
+    if (!many) return h('nav', { class: 'teams', 'aria-label': 'Teams' }, h('div', { class: 'teams-row' }, first, tiles(list), edit));
+    const home = mine && conf.of(mine);
+    const groups = conf.group(list, home);
     const here = list.find((t) => t.id === on);
-    const want = open.conf != null ? open.conf : here ? conf.of(here) : open.home;
+    const want = open.conf != null ? open.conf : here ? conf.of(here) : home;
     const seen = groups.find((g) => g.id === want) || groups[0];
     return h('nav', { class: 'teams', 'aria-label': 'Teams' },
       h('div', { class: 'teams-bar' },
         groups.length > 1 ? h('div', { class: 'conf-pick' }, crest(seen.id), ui.select(groups.map((g) => ({ value: g.id, label: `${g.name} (${g.teams.length})` })), seen.id, open.show, { 'aria-label': 'Conference' })) : null,
         finder(list, pick),
         h('span', { class: 'teams-count' }, `${ui.count(seen.teams.length, 'team')}, ${ui.count(matchesIn(seen.teams).length, 'match', 'matches')}`), edit),
-      h('div', { class: 'teams-row' }, tiles(seen.teams)));
+      h('div', { class: 'teams-row' }, first, tiles(seen.teams)));
+  }
+
+  /* Which team is mine: chosen once, kept with the workspace. */
+  function chooseMine() {
+    const list = store.teamsOf(VB.app.ws().id).slice().sort(byName);
+    let id = (VB.app.home() || list[0]).id;
+    ui.modal('My team', h('div', { class: 'form' },
+      h('p', {}, 'Every stats page is about this team until you pick another one in the row of teams. The next time you open the app it is back to yours.'),
+      choose(list, id, (v) => { id = v; }, { 'aria-label': 'My team' })),
+    [{ label: 'Cancel', run() {} }, { label: 'Save', kind: 'primary', run: () => VB.app.setHome(id) }]);
   }
 
   /* Type a few letters, pick a team from any conference. */
@@ -248,5 +262,5 @@
   }
   const titleOf = (m) => [m.teamA, m.teamB].map((id) => (store.data.teams.get(id) || {}).name).join(' vs ');
 
-  VB.teams = { FEW, badge, tile, watermark, row, settle, heading, dialog, read, story, initials, choose, titleOf, matchesIn };
+  VB.teams = { FEW, mine: chooseMine, badge, tile, watermark, row, settle, heading, dialog, read, story, initials, choose, titleOf, matchesIn };
 })();

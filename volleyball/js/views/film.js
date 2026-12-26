@@ -1,4 +1,4 @@
-/* Film list, match details, rosters and settings. */
+/* The matches page, match details, rosters and settings. The list itself is in views/matches.js. */
 (function () {
   const VB = window.VB;
   const { h, ui, store, rally } = VB;
@@ -15,13 +15,14 @@
       ui.menu(at, [{ label: 'Import stats files (.dvw, .xml)', run: () => VB.views.pickStats() }, { label: 'Tag film yourself', run: () => add() }, '-', ...folder]);
     } }, ui.icon('plus', 16), 'Add match');
     const short = VB.files.wanting(ws.id).length;
-    root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Matches'), h('span', { class: 'grow' }), short ? h('button', { type: 'button', class: 'btn', onclick: () => VB.files.hunt(ws.id) }, 'Find all missing', h('b', { class: 'badge', 'aria-label': `${ui.count(short, 'match', 'matches')} without a .dvw or .xml` }, String(short))) : null, matches.length ? addButton() : null), VB.folder.banner());
+    const { tools, list } = matches.length ? VB.views.matchList(ws, matches) : {};
+    root.append(h('div', { class: 'page-head' }, h('h1', {}, 'Matches'), tools, h('span', { class: 'grow' }), short ? h('button', { type: 'button', class: 'btn', onclick: () => VB.files.hunt(ws.id) }, 'Find all missing', h('b', { class: 'badge', 'aria-label': `${ui.count(short, 'match', 'matches')} without a .dvw or .xml` }, String(short))) : null, matches.length ? addButton() : null), VB.folder.banner());
 
     if (!matches.length) {
       root.append(h('div', { class: 'blank-state' }, h('h2', {}, `No matches for ${ws.name} yet`),
         h('p', {}, 'Import .dvw and .xml stats files, one match or many at once, or add film and tag it yourself. You can also drop files anywhere on this page, or keep every match in one folder.'),
         h('div', { class: 'row' }, addButton())));
-    } else root.append(...library(ws, matches));
+    } else root.append(...list);
     root.append(VB.backups.line());
     root.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); root.classList.add('dropping'); } });
     root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('dropping'); });
@@ -35,85 +36,6 @@
       else if (film.length) add(film);
     });
   };
-
-  const PAGE = 40; // rows put up at once
-  const see = {}; // what is being looked for, for each workspace, while the app is open
-  /* The matches, newest first. With many of them: one conference at a time, or the ones of a team. */
-  function library(ws, matches) {
-    const list = h('div', { class: 'matches' });
-    const teams = [...new Set(matches.flatMap((m) => [m.teamA, m.teamB]))].map((id) => store.data.teams.get(id)).filter(Boolean);
-    const now = (see[ws.id] = see[ws.id] || { conf: 'all', typed: '', n: PAGE, lacks: '' });
-    const more = h('div', { class: 'row matches-more' });
-    const count = h('span', { class: 'muted', role: 'status' });
-    const home = VB.app.home();
-    const groups = VB.conf.group(teams, home && VB.conf.of(home));
-    if (now.conf !== 'all' && !groups.some((g) => g.id === now.conf)) now.conf = 'all';
-    const inConf = () => (now.conf === 'all' ? teams : groups.find((g) => g.id === now.conf).teams);
-    // What each match is missing, looked up once for this page.
-    const holes = new Map(ws.id === VB.SAMPLE.workspace.id ? [] : matches.map((m) => [m, VB.files.lacks(m)]));
-    const lacking = (k) => [...holes].filter(([, l]) => l.includes(k)).map(([m]) => m);
-    if (now.lacks && !lacking(now.lacks).length) now.lacks = '';
-    const get = h('span', { class: 'matches-get' });
-    function paint() {
-      const ids = new Set((now.typed.trim() ? VB.conf.find(inConf(), now.typed) : inConf()).map((t) => t.id));
-      const hits = matches.filter((m) => (ids.has(m.teamA) || ids.has(m.teamB)) && (!now.lacks || holes.get(m).includes(now.lacks)));
-      ui.swap(list, ...(hits.length ? hits.slice(0, now.n).map(row) : [h('p', { class: 'muted matches-none' }, now.lacks ? 'None of these matches is missing that.' : `No matches of “${now.typed.trim()}”${now.conf === 'all' ? '' : ` in the ${VB.conf.label(now.conf)}. Choose all conferences to look further`}.`)]));
-      ui.swap(more, ...(hits.length > now.n ? [h('button', { type: 'button', class: 'btn', onclick: () => { const at = now.n; now.n += PAGE; paint(); const next = list.children[at]; if (next) next.querySelector('a').focus({ preventScroll: true }); } }, `Show ${Math.min(PAGE, hits.length - now.n)} more`), h('span', { class: 'muted small' }, `${now.n} of ${hits.length}`)] : []));
-      count.textContent = `${ui.count(hits.length, 'match', 'matches')}${hits.length < matches.length ? ` of ${matches.length}` : ''}`;
-      ui.swap(get, ...(now.lacks && hits.length ? [
-        h('button', { type: 'button', class: 'linkbtn', title: 'Date, teams, match number and what is missing, as a spreadsheet', onclick: () => ui.download(`Missing files, ${ws.name}.csv`, '\ufeff' + VB.files.sheet(hits), 'text/csv') }, 'Save as a list')] : []).filter(Boolean));
-    }
-    paint();
-    if (matches.length <= VB.teams.FEW) return [list];
-    const again = () => { now.n = PAGE; paint(); };
-    return [h('div', { class: 'matches-sift' },
-      groups.length > 1 ? ui.select([{ value: 'all', label: `All conferences (${matches.length})` }, ...groups.map((g) => ({ value: g.id, label: `${g.name} (${VB.teams.matchesIn(g.teams).length})` }))], now.conf, (v) => { now.conf = v; again(); }, { 'aria-label': 'Conference' }) : null,
-      h('input', { type: 'search', value: now.typed, placeholder: 'Find a team', 'aria-label': 'Find the matches of a team', oninput: (e) => { now.typed = e.target.value; again(); } }),
-      [...holes.values()].some((l) => l.length) ? ui.select([{ value: '', label: 'With or without files' }, ...['xml', 'dvw', 'both', 'film'].map((k) => ({ value: k, label: `${VB.files.LACKS[k]} (${lacking(k).length})` })).filter((o) => !o.label.endsWith('(0)'))], now.lacks, (v) => { now.lacks = v; again(); }, { 'aria-label': 'Matches that are missing a file' }) : null, count, get), list, more];
-  }
-
-  /* One match: who, when and how it went, then the two things to do with it. Everything else is in its menu. */
-  function row(m) {
-    const atts = store.attacksOf(m.id);
-    const [A, B] = [store.data.teams.get(m.teamA), store.data.teams.get(m.teamB)];
-    const tagged = [A, B].filter((t, i) => atts.some((a) => a.team === 'AB'[i]));
-    const sets = VB.points.sets(store.ralliesOf(m.id), m.bestOf);
-    const done = sets.filter((x) => x.over);
-    const odd = VB.views.toCheck(m).length;
-    const pack = store.ralliesOf(m.id);
-    const some = atts.length || (pack && pack.rallies.length); // anything tagged at all
-    const bare = !m.videos.length || m.videos.every((v) => v.pending);
-    const film = `#/room/${m.id}`;
-    const addVideo = async () => {
-      const got = await VB.media.pick();
-      if (got.length) { await VB.media.addTo(m, got); VB.app.go(film); }
-    };
-    const kit = (t, team) => { const colors = VB.replay.has(m) ? VB.replay.colorsOf(m, t) : team.colors; return h('i', { style: { background: VB.tone.team(colors).band } }, VB.teams.badge({ ...team, colors })); };
-    return h('article', { class: 'match' },
-      h('span', { class: 'match-logos', 'aria-hidden': 'true' }, kit('A', A), kit('B', B)),
-      h('a', { class: 'match-main', href: film }, h('h2', {}, m.title),
-        h('p', {}, [new Date(m.date + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
-          !some ? 'Nothing tagged yet' : !atts.length ? ui.count(pack.rallies.length, 'rally', 'rallies') : tagged.length === 1 ? `${ui.count(atts.length, `${tagged[0].name} attack`)}` : ui.count(atts.length, 'attack')].join(' · '))),
-      sets.length ? h('div', { class: 'match-sets', 'aria-label': `Sets, ${A.name} first` },
-        done.length ? h('strong', {}, `${done.filter((x) => x.a > x.b).length}–${done.filter((x) => x.b > x.a).length}`) : null,
-        h('ol', {}, sets.map((x) => h('li', { class: x.over ? '' : 'open', title: x.over ? null : 'Not finished in this film' }, `${x.a}–${x.b}`)))) : null,
-      VB.files.label(m),
-      h('div', { class: 'match-act' },
-        VB.replay.has(m) ? VB.replay.button(() => VB.replay.open(m)) : null,
-        bare && some ? h('button', { type: 'button', class: 'btn primary', onclick: addVideo }, 'Add video') : h('a', { class: 'btn primary', href: film }, some ? 'Open film' : 'Start tagging'),
-        h('button', { type: 'button', class: 'btn icon-only', 'aria-haspopup': 'menu', 'aria-label': `More for ${m.title}${odd ? `, ${ui.count(odd, 'touch', 'touches')} to check` : ''}`, title: odd ? `${ui.count(odd, 'touch', 'touches')} in the stats file to check` : null, onclick: (e) => ui.menu(e.currentTarget, [
-          store.ralliesOf(m.id) ? { label: 'Rallies only', run: () => VB.views.ralliesOnly(m) } : null,
-          VB.views.canCheck(m) ? { label: odd ? ['Check stats', h('b', { class: 'badge' }, String(odd))] : 'Check stats', run: () => VB.app.go(`#/statcheck/${m.id}`) } : null,
-          VB.scan.can(m) ? { label: 'Read the scoreboard', run: () => VB.scan.open(m) } : null,
-          bare && some ? { label: 'Open without film', run: () => VB.app.go(film) } : null,
-          m.source && !VB.replay.has(m) ? { label: 'Watch in 3D', run: () => ui.modal('No rallies here yet', h('p', {}, 'The 3D view needs every touch, which is in the .dvw file. Runs you traced and attacks you tagged yourself are kept when you add it.'), [{ label: 'Files for this match', kind: 'primary', run: () => { setTimeout(() => VB.files.open(m)); } }]) } : null,
-          VB.files.sample(m) ? null : { label: 'Files for this match', run: () => VB.files.open(m) },
-          { label: 'Match details', run: () => matchDialog(m, () => VB.app.render()) },
-          { label: 'Export this match', run: () => ui.download(`${m.title}.sideout.json`, JSON.stringify(store.backup(m.id))) },
-          '-',
-          { label: 'Delete match', run: () => ui.confirm(`Delete ${m.title}?`, `This removes ${atts.length || !pack ? `${atts.length} tagged attacks` : ui.count(pack.rallies.length, 'tagged rally', 'tagged rallies')} from the app. The video file on your computer is not touched. This cannot be undone.`, 'Delete match', async () => { await store.deleteMatch(m.id); VB.app.render(); }) },
-        ]) }, ui.icon('more'), odd ? h('b', { class: 'badge', 'aria-hidden': 'true' }, String(odd)) : null)));
-  }
 
   function field(label, control, hint) {
     return h('label', { class: 'form-row' }, h('span', {}, label), control, hint ? h('small', {}, hint) : null);
