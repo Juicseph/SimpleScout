@@ -28,11 +28,11 @@
     const [first, trans] = ['first', 'trans'].map((p) => rows.filter((r) => r.phase === p));
     const [qi, qo, qf, qt] = [inSys, outSys, first, trans].map(S.summary);
     const items = [
-      ['Kill %', S.pct(q.killPct), `${q.k} of ${q.ta}`, rows.filter(isKill), q.ta, tone.kill(rows, base)],
-      ['Hitting efficiency', S.eff(q.eff), `${q.k} K, ${q.errs} E, ${q.ta} att`, rows, q.ta, tone.eff(rows, base)],
-      ['Errors', S.pct(q.errPct), `${q.e} hit, ${q.b} blocked`, rows.filter(isMiss), q.ta, tone.miss(rows, base)],
-      ['First ball kill %', S.pct(qf.killPct), `${qf.k} of ${qf.ta}, eff ${S.eff(qf.eff)}`, first, qf.ta, tone.kill(first, base.filter((r) => r.phase === 'first'))],
-      ['Transition kill %', S.pct(qt.killPct), `${qt.k} of ${qt.ta}, eff ${S.eff(qt.eff)}`, trans, qt.ta, tone.kill(trans, base.filter((r) => r.phase === 'trans'))],
+      ['Kill %', S.pct(q.killPct), `${q.k} of ${q.ta}`, rows.filter(isKill), q.ta, tone.kill(rows, base), 'kill'],
+      ['Hitting efficiency', S.eff(q.eff), `${q.k} K, ${q.errs} E, ${q.ta} att`, rows, q.ta, tone.eff(rows, base), 'hit'],
+      ['Errors', S.pct(q.errPct), `${q.e} hit, ${q.b} blocked`, rows.filter(isMiss), q.ta, tone.miss(rows, base), 'miss'],
+      ['First ball kill %', S.pct(qf.killPct), `${qf.k} of ${qf.ta}, eff ${S.eff(qf.eff)}`, first, qf.ta, tone.kill(first, base.filter((r) => r.phase === 'first')), 'first'],
+      ['Transition kill %', S.pct(qt.killPct), `${qt.k} of ${qt.ta}, eff ${S.eff(qt.eff)}`, trans, qt.ta, tone.kill(trans, base.filter((r) => r.phase === 'trans')), 'trans'],
       ['2–3 pass kill %', S.pct(qi.killPct), `${qi.k} of ${qi.ta}`, inSys, qi.ta, tone.kill(inSys, base.filter((r) => r.pass >= 2))],
       ['0–1 pass kill %', S.pct(qo.killPct), `${qo.k} of ${qo.ta}`, outSys, qo.ta, tone.kill(outSys, base.filter((r) => r.pass != null && r.pass < 2))],
       ['Tips and rolls', S.pct(shots.length ? off.length / shots.length : null), `${off.length} of ${shots.length}`, off, shots.length],
@@ -150,7 +150,7 @@
           h('button', { type: 'button', class: 'btn has-caret', 'aria-haspopup': 'menu', onclick: (e) => ui.menu(e.currentTarget, [{ label: 'Player reel', run: () => VB.views.playerReel(num) }, { label: 'Recruiting video', run: () => VB.views.recruiting(num) }]) }, 'Make a reel', ui.icon('down', 14))),
         h('div', { class: 'filters' }, defs.map(([k, label, opts]) => ui.select([{ value: '', label }, ...opts], ui_.f[k], (v) => { ui_.f[k] = v; paint(); }, { class: ui_.f[k] ? 'set' : '', 'aria-label': label })),
           active ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { ui_.f = {}; paint(); } }, 'Clear') : null),
-        VB.views.kpis(rows, title, cfg.minN, all.filter((r) => r.num !== num)), VB.views.toneKey('the rest of the team'),
+        VB.views.kpis(rows, title, cfg.minN, all.filter((r) => r.num !== num)), h('div', { class: 'under-kpis' }, VB.views.toneKey('the rest of the team'), h('a', { class: 'linkbtn', href: `#/playerslike/${num}` }, 'Players like this one')),
         rows.length ? [
           h('div', { class: 'maps' },
             h('section', {}, h('div', { class: 'sec-head' }, h('h3', {}, 'Route map'), traced.length < 2 ? null : ui.segmented([{ value: 'all', label: 'Every run' }, { value: 'avg', label: 'Average by set' }], ui_.routes, (v) => { ui_.routes = v; paint(); }, 'Route map detail')),
@@ -170,6 +170,7 @@
           tells.length ? h('section', {}, h('h3', {}, 'Strongest tells'), VB.views.tellList(tells, cfg.minN, (t) => play(t.rows, `${t.cond}, ${t.outcome}`))) : null,
           h('section', {}, h('h3', {}, 'By set type'), h('div', { class: 'rcards' }, types.map((m) => card(m.rows, VB.setName(m.id), `${ui.count(m.n, 'attack')}, ${S.pct(m.share)}`, () => play(m.rows, VB.setName(m.id)), VB.laneColor(VB.views.laneOf(m.rows)))))), VB.views.toneKey(`${team.name}’s average`)]
           : h('p', { class: 'blank-line' }, 'No attacks match these filters.'));
+      if (!active) VB.library.fill(body, posOf(num));
     }
     paint();
   };

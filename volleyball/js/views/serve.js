@@ -44,6 +44,7 @@
     if (tab === 'risk') return VB.views.serveRisk(root, { rows, all: T.serves(got.all), team, play, minN: cfg.minN });
     if (isServe) serving(); else passing();
     root.append(small);
+    VB.library.fill(root, who ? (g) => g.posOf(team.id, who) : null);
 
     function serving() {
       const live = rows.filter((r) => r.pass != null);
@@ -53,9 +54,9 @@
       const won = rows.filter((r) => r.won);
       root.append(h('p', { class: 'lede' }, `${ui.count(rows.length, 'serve')} by ${subject}.${VB.views.leftOut(got.without)} Click anything to watch it.`),
         VB.views.numbers([
-          ['Aces', String(aces.length), `${S.pct(aces.length / rows.length)} of serves`, aces, rows.length, vs((r) => r.ace)],
-          ['Errors', String(errs.length), `${S.pct(errs.length / rows.length)} of serves`, errs, rows.length, vs((r) => r.err, true)],
-          ['Pass allowed', VB.views.avg(T.passAvg(live)), `on ${live.length} in play`, live, live.length, VB.tone.mean(marks(rows), marks(base), true)],
+          ['Aces', String(aces.length), `${S.pct(aces.length / rows.length)} of serves`, aces, rows.length, vs((r) => r.ace), 'ace'],
+          ['Errors', String(errs.length), `${S.pct(errs.length / rows.length)} of serves`, errs, rows.length, vs((r) => r.err, true), 'fault'],
+          ['Pass allowed', VB.views.avg(T.passAvg(live)), `on ${live.length} in play`, live, live.length, VB.tone.mean(marks(rows), marks(base), true), 'allow'],
           ['Poor passes forced', S.pct(ratio(live, (r) => r.pass <= 1)), `${bad.length} of ${live.length}, aces included`, bad, live.length, vs((r) => r.pass <= 1, false, live, graded(base))],
           ['Points won serving', S.pct(won.length / rows.length), `${won.length} of ${rows.length}`, won, rows.length, vs((r) => r.won)],
         ], play, cfg.minN), than);
@@ -91,10 +92,10 @@
       const perfect = rows.filter((r) => r.pass === 3);
       root.append(h('p', { class: 'lede' }, `${ui.count(rows.length, 'pass')} by ${subject}.`.replace('passs', 'passes') + `${VB.views.leftOut(got.without)} Click anything to watch it.`),
         VB.views.numbers([
-          ['Pass average', VB.views.avg(T.passAvg(rows)), `on ${rows.length}`, rows, rows.length, VB.tone.mean(marks(rows), marks(base))],
+          ['Pass average', VB.views.avg(T.passAvg(rows)), `on ${rows.length}`, rows, rows.length, VB.tone.mean(marks(rows), marks(base)), 'pass'],
           ['3 passes', S.pct(perfect.length / rows.length), `${perfect.length} of ${rows.length}`, perfect, rows.length, vs((r) => r.pass === 3)],
-          ['Good passes', S.pct(good.length / rows.length), `${good.length} graded 2 or 3`, good, rows.length, vs((r) => r.pass >= 2)],
-          ['Aced', String(aced.length), `${poor.length} graded 0 or 1`, aced, rows.length, vs((r) => r.ace, true)],
+          ['Good passes', S.pct(good.length / rows.length), `${good.length} graded 2 or 3`, good, rows.length, vs((r) => r.pass >= 2), 'good'],
+          ['Aced', String(aced.length), `${poor.length} graded 0 or 1`, aced, rows.length, vs((r) => r.ace, true), 'aced'],
           ['Side-out', S.pct(won.length / rows.length), `${won.length} of ${rows.length} rallies won`, won, rows.length, vs((r) => r.won)],
         ], play, cfg.minN), than);
       const placed = rows.filter((r) => r.zone);

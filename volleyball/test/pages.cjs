@@ -1615,9 +1615,187 @@ async function radio(b) {
   await q.close();
 }
 
+/*
+ * The pages that read every match: averages by position, adjusted for opponent, what wins sets, how they got beat, and who is alike.
+ * On a made-up library where one team plays just like another.
+ */
+async function league(b) {
+  const { make } = require('./library.cjs');
+  const p = await open(b, '#/film');
+  const NAMES = await p.evaluate(() => VB.conf.CONFERENCES.slice(0, 2).flatMap((c) => c.teams.slice(0, 8)));
+  const { backup } = make({ teams: NAMES, matches: 34, seed: 4, twin: true, bestOf: 3 });
+  await p.addScriptTag({ content: `window.LIB = ${JSON.stringify(backup)}` });
+  await p.evaluate(async () => { await VB.store.restore(window.LIB); VB.app.setScope({ wsId: 'lib', teamId: 'lib-t0', matchIds: null }); });
+  const go = async (hash) => { await p.evaluate((x) => { location.hash = x; }, hash); await p.waitForFunction((x) => location.hash === x && document.querySelector('main section, main .alikes, main .blank-state'), hash); };
+  await p.evaluate(() => { const w = VB.watch; VB.watch = (rows, title) => { window.SEEN = rows; return w(rows, title); }; });
+  const seen = (f) => p.evaluate(`(${f})(window.SEEN)`);
+  const heads = (l) => l.evaluateAll((x) => x.map((e) => e.textContent.trim()));
+
+  await go('#/averages');
+  const worth = { kill: 1, error: -1, blocked: -1, dug: 0 };
+  const eff = (l) => { const v = l.reduce((n, a) => n + worth[a.result], 0) / l.length; return (v < 0 ? '−' : '') + Math.abs(v).toFixed(3).replace(/^0/, ''); };
+  const row = async (n) => heads(p.locator('.league-avg tbody tr').nth(n).locator('th, td'));
+  eq([(await row(1)).slice(0, 3), (await row(2)).slice(0, 3)], [['Outsides', String(NAMES.length * 2), eff(backup.attacks.filter((a) => a.pos === 'OH'))], ['Middles', String(NAMES.length * 2), eff(backup.attacks.filter((a) => a.pos === 'MB'))]], 'the average at each position is worked out from every match');
+  const pass = Object.values(backup.rallies).flatMap((x) => x.rallies.flatMap((r) => r.hits.filter((y) => y.skill === 'R'))).map((x) => ({ '#': 3, '+': 2, '-': 1 }[x.grade] || 0));
+  eq((await heads(p.locator('main .kpi strong, main .kpi b')))[0], (pass.reduce((a, c) => a + c, 0) / pass.length).toFixed(2), 'with a pass average');
+  await p.getByRole('combobox', { name: 'Conference' }).last().selectOption({ index: 1 });
+  await p.waitForFunction(() => document.querySelector('.league-avg tbody tr:nth-child(2) td').textContent === '16');
+  ok(/in the /.test(await p.locator('.lede').textContent()), 'a conference has averages of its own');
+  await p.getByRole('radio', { name: 'Passing' }).or(p.getByRole('button', { name: 'Passing' })).first().click();
+  await p.waitForFunction(() => /Passes/.test(document.querySelector('.league-vs thead').textContent));
+  eq(await p.locator('.league-vs tbody tr').count(), 4, 'every passer of the team is held against their position');
+  await p.locator('.league-vs tbody tr').nth(1).locator('.linkbtn').click();
+  ok(await p.locator('dialog tbody tr').count() >= 1, 'a click on who they faced lists the opponents');
+  await p.locator('dialog').getByRole('button', { name: 'Close' }).last().click();
+  await p.locator('.league-vs tbody tr').nth(1).locator('th').click();
+  await p.waitForSelector('dialog.watch');
+  const n = +(await p.locator('.league-vs tbody tr').nth(1).locator('td').first().textContent());
+  eq(await seen((l) => [l.length, new Set(l.map((x) => x.num)).size]), [n, 1], 'a click on a player plays every pass behind the number');
+  await p.keyboard.press('Escape');
+
+  // The same average under the numbers on the other pages, by the position of the player on view.
+  await go('#/attackers/7');
+  await p.waitForFunction(() => /^Outside average \./.test((document.querySelectorAll('.kpi-avg')[1] || {}).textContent || ''));
+  eq((await heads(p.locator('.kpi-avg')))[1], `Outside average ${eff(backup.attacks.filter((a) => a.pos === 'OH'))}`, 'a hitter’s page says the average for the position');
+  await p.locator('.filters select').first().selectOption({ index: 1 });
+  await p.waitForFunction(() => ![...document.querySelectorAll('.kpi-avg')].some((x) => x.textContent));
+  console.log('ok  and leaves it out when only some swings are on view');
+  await go('#/serve');
+  await p.waitForFunction(() => /^All teams /.test((document.querySelector('.kpi-avg') || {}).textContent || ''));
+  console.log('ok  serving and passing say the average of all teams');
+
+  await go('#/wins');
+  const first = await heads(p.locator('table.wins tbody tr').first().locator('th, td'));
+  ok(first[0] === 'Hit for a better number' && parseInt(first[1], 10) > 80, 'hitting better goes with winning most of the time', first);
+  const said = /Won (\d+) of (\d+)/.exec(first[first.length - 2]);
+  await p.locator('table.wins tbody tr').first().locator('.linkbtn').first().click();
+  await p.waitForSelector('dialog.watch');
+  eq(await seen((l) => new Set(l.map((x) => `${x.m.id}|${x.set}`)).size), +said[2], 'and the sets behind a count can be watched');
+  await p.keyboard.press('Escape');
+  const bars = (await heads(p.locator('.rung-bar b'))).map((x) => parseInt(x, 10));
+  ok(bars.length >= 3 && bars[bars.length - 1] > bars[0] + 30, 'the higher the hitting, the more sets won', bars);
+  eq(await p.locator('.rung.here').count(), 1, 'with the team on view marked');
+
+  await go('#/teamslike');
+  eq(await p.locator('.alikes .alike-who b').first().textContent(), NAMES[1], 'the team that plays the same way comes first');
+  await p.locator('.alikes .btn').first().click();
+  ok(await p.locator('.alike-all tbody tr').count() >= 8, 'compared trait by trait');
+  await p.getByRole('button', { name: `See how ${NAMES[1]} got beat` }).click();
+  await p.waitForSelector('.lostsets li, .blank-state');
+  eq(await p.evaluate(() => [location.hash, VB.app.team().id]), ['#/beaten', 'lib-t1'], 'and one click leads to how that team got beat');
+
+  await p.evaluate(() => { VB.app.setScope({ teamId: 'lib-t0', matchIds: null }); VB.app.render(); });
+  await p.waitForSelector('.lostsets li');
+  const lost = await p.evaluate(() => { const t = 'lib-t0'; return VB.store.matchesOf('lib').filter((m) => m.teamA === t || m.teamB === t).flatMap((m) => VB.points.sets(VB.store.ralliesOf(m.id), 3).filter((s) => s.over && (m.teamA === t ? s.a < s.b : s.b < s.a)).map((s) => `${m.id}|${s.set}`)); });
+  await p.waitForFunction((n) => new RegExp(`lost ${n} of \\d+ finished sets`).test((document.querySelector('.lede') || {}).textContent || ''), lost.length);
+  console.log('ok  every lost set is counted');
+  const card = p.locator('.lostsets li.lostset').first();
+  const gone = parseInt(await card.locator('.btn').textContent(), 10);
+  await card.locator('.btn').click();
+  await p.waitForSelector('dialog.watch');
+  ok(gone >= 15 && await seen((l) => l.length && l.every((x) => !x.won)) && await seen((l) => l.length) === gone, 'and the points lost in it play', gone);
+  await p.keyboard.press('Escape');
+
+  await go('#/playerslike/3');
+  await p.waitForSelector('.alikes');
+  ok(/^#?3/.test((await p.locator('.main-head h2').textContent()).trim()) && await p.locator('.alikes li').count() >= 3, 'players like the one asked for');
+  await p.getByRole('button', { name: 'Serving' }).or(p.getByRole('radio', { name: 'Serving' })).first().click();
+  await p.locator('.alikes .btn, .blank-line').first().waitFor();
+  console.log('ok  by one part of the game');
+  // A page over the sample, with too few matches, says so.
+  await p.evaluate(() => { const m = VB.store.data.matches.get('sample-m1'); VB.app.setScope({ wsId: m.wsId, teamId: m.teamA, matchIds: null }); });
+  await go('#/teamslike');
+  ok(/at least 6 teams/.test(await p.locator('.blank-state').innerText()), 'with too few teams it says what it needs');
+  await go('#/averages');
+  ok(await p.locator('.league-avg tbody tr').count() === 6, 'the sample has averages too');
+  await p.close();
+}
+
+/*
+ * The download helper: a small window on top that says which match is next, and puts each file in its match as it lands in the
+ * folder. The browser's private folder stands in for the download folder.
+ */
+async function helper(b) {
+  globalThis.VB = globalThis.VB || {};
+  require('../sample/sample-data.js');
+  const fixture = require('./fixture.cjs');
+  const { server, url } = await serve();
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 900 } });
+  await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Saved here', { create: true }); });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(10000);
+  p.on('pageerror', (e) => errors.push('helper: ' + e.message));
+  p.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push('helper: ' + m.text()));
+  await p.goto(url);
+  await p.waitForSelector('.match');
+  const day = (text, n, d = '10/17/2026') => text.split('900001').join(n).replace('10/17/2026', d);
+  // A second match with plays of its own: every player has another number.
+  const turn = (_, a, c, d) => `${a}${c}${(+d + 3) % 10}`;
+  const D = [fixture.dvw(VB, 'sample-m1', {}), fixture.dvw(VB, 'sample-m1', { shift: 40 }).replace(/^([*a])(\d)(\d)(?=[SREABDF])/gm, turn)];
+  const X = [fixture.xml(VB, 'sample-m1', {}), fixture.xml(VB, 'sample-m1', { shift: 40 }).replace(/(Jersey<\/group><text>)(\d)(\d)/g, turn)];
+  await p.evaluate((list) => { VB.views.importStats(list.map(([n, t]) => new File([t], n))); }, [['900012.dvw', day(D[0], '900012', '10/10/2026')], ['900013.dvw', day(D[1], '900013', '10/24/2026')]]);
+  await p.locator('dialog').getByRole('button', { name: 'Add 2 matches' }).click();
+  await p.waitForFunction(() => !document.querySelector('dialog') && document.querySelectorAll('.lacks').length === 2, null, { timeout: 30000 });
+  const save = (name, text) => p.evaluate(async ([n, t]) => { const d = await window.showDirectoryPicker(); const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); }, [name, text]);
+  await save('old notes.txt', 'x');
+  await p.getByRole('button', { name: 'Find all missing' }).click();
+  await p.getByRole('button', { name: 'Open the download helper' }).click();
+  await p.getByRole('button', { name: 'Choose the folder' }).click();
+  await p.waitForFunction(() => /Saved here/.test(document.querySelector('.helper-set').textContent));
+  // The address of one page: its number is found, and one without it is turned down.
+  const link = p.getByRole('textbox', { name: 'The address of one match’s page' });
+  await link.fill('https://example.com/schedule');
+  await p.getByRole('button', { name: 'Use it' }).click();
+  await p.waitForFunction(() => /None of your match numbers/.test(document.querySelector('.helper-set .form-err').textContent));
+  await link.fill('https://example.com/match/900012/files');
+  await p.getByRole('button', { name: 'Use it' }).click();
+  await p.waitForFunction(() => /has a button that opens/.test(document.querySelector('.helper-set').textContent));
+  eq(await p.evaluate(() => VB.store.kv.helperPage), 'https://example.com/match/{match}/files', 'one address shows where every match’s page is');
+  const [w] = await Promise.all([ctx.waitForEvent('page'), p.getByRole('button', { name: 'Open the small window' }).click()]);
+  await w.waitForSelector('.helper-next h1');
+  const text = () => w.locator('.helper-box').innerText();
+  // Looked for by the clock: a window in the background is not always drawn.
+  const says = (re) => w.waitForFunction((r) => new RegExp(r).test(document.body.innerText), re, { polling: 150, timeout: 10000 });
+  ok(/0 of 2 done/.test(await text()) && /Oct 24, 2026, match 900013/.test(await text()) && /save the \.xml/.test(await text()), 'the window says which match is next and which file it needs', await text());
+  await w.getByRole('button', { name: 'Skip' }).click();
+  ok(/match 900012/.test(await text()), 'Skip goes on to the next');
+  await w.evaluate(() => { window.open = (u) => { window.OPENED = u; }; });
+  await w.getByRole('button', { name: 'Open its page' }).click();
+  eq(await w.evaluate(() => window.OPENED), 'https://example.com/match/900012/files', 'and its page opens on a click');
+
+  await w.getByRole('button', { name: 'Skip' }).click();
+  ok(/match 900013/.test(await text()), 'and round again');
+
+  // Saved in the browser: not the match it asked for, and with a name that says nothing. It goes in by itself.
+  await save('download (3).xml', X[0]);
+  await says('1 of 2 done[^]*In: ');
+  eq(await p.evaluate(() => [...VB.store.data.matches.values()].filter((m) => m.source && !VB.files.missing(m).length).map((m) => m.date)), ['2026-10-10'], 'a file that lands in the folder goes into the match its plays are from');
+  await p.waitForFunction(() => /^1/.test((document.querySelector('.hunt-sum strong') || {}).textContent || ''));
+  console.log('ok  and Find all missing counts along');
+  await save('broken.xml', '<file>');
+  await says('Could not read broken\\.xml');
+  // Not there: off the list, and back again.
+  await w.getByRole('button', { name: 'They don’t have it' }).click();
+  await says('That is all they have');
+  await w.getByRole('button', { name: 'Undo' }).click();
+  await says('match 900013');
+  // The last one is dropped on the window. A match that is not here yet waits for the end.
+  const drop = (name, t) => w.evaluate(([n, x]) => { const d = new DataTransfer(); d.items.add(new File([x], n)); document.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); }, [name, t]);
+  await drop('new.dvw', day(fixture.dvw(VB, 'sample-m2', {}), '900020').replace(/\d\d\/\d\d\/2026/g, '11/20/2026'));
+  await says('not in the app yet');
+  await drop('last.xml', X[1]);
+  await says('Every match has its files');
+  console.log('ok  files dropped on the window go in too');
+  await w.evaluate(() => { setTimeout(() => window.close()); });
+  await p.waitForFunction(() => [...document.querySelectorAll('dialog')].some((x) => /^Import match/.test(x.textContent)), null, { timeout: 10000 });
+  console.log('ok  and a match that was not here yet is offered when the window closes');
+  await ctx.close();
+  server.close();
+}
+
 (async () => {
   const b = await chromium.launch({ args: ['--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const parts = { matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio };
+  const parts = { matches, teams, confs, rallies, slow, reports, reels, recruit, angles, approach, receive, receive3d, statcheck, several, files, beat, spot, next, folder, backup, best, pad, pad3d, cards, routes, blocks, goals, older, habits, deflect, stops, radio, league, helper };
   const only = process.argv.slice(2);
   // One part can go wrong without hiding the others.
   const bad = [];

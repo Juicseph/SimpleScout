@@ -90,7 +90,13 @@ The import screen shows how each set code comes in (X5 as Go, V5 as 4, and so on
 
 **Find all missing**, at the top of the **Matches** page, does it for every match at once. Show it a folder or pick files, and it reads each one, works out which match it belongs to and attaches them together. What the files are called does not matter. If you leave the window open and save more files into that folder, it looks again when you come back. For what is left you can save a list (date, teams, match number, what is missing) or have the app write a request for all of them. With many matches, a menu above the list shows only the ones without an `.xml`, a `.dvw` or video. Chrome does not hand over the Downloads folder itself, so make a folder inside it.
 
-The app does not fetch files from VolleyMetrics. Hudl, which runs it, does not let bots or AI tools collect data from its services without written permission.
+**Download helper:** the quick way to save many files from VolleyMetrics yourself. Open it from **Find all missing**. A small window stays on top of the site in Chrome and Edge. It says which match is next and which file it needs. You click download there, and the file goes into its match the moment it is saved. Any order works, because the app goes by the plays in the file and not its name.
+
+- Choose the folder your browser saves files in once. Chrome does not hand over the Downloads folder itself, so make a folder inside it and pick that under **Settings, Downloads, Location**. Or drag each file from the browser's download list onto the small window.
+- Pick which matches come first: all of them, the team on view, or a conference. **Skip** leaves a match for later. **They don't have it** takes it off the list.
+- If the address of a match's page has the match's number in it, paste one address and the window gets a button that opens the next match's page. It opens one page for each click.
+
+The app does not fetch files from VolleyMetrics by itself. Hudl, which runs it, does not let bots or AI tools collect data from its services without written permission. Every download is your own click.
 
 **Line up the film.** The times in the file belong to the video it was coded from. If yours starts earlier or later, the clips will be off. A bar above the film asks you to check the first attack. If the picture is not at contact, move the video to that contact and press **Move all tags here**. Then check an attack late in the match. If the film was cut between sets, use **Move this and later**. The menu at the top right of the film room opens this bar again.
 
@@ -201,6 +207,21 @@ These reports use the serves, passes, sets, blocks and digs from a `.dvw` file o
 ### What the colors mean
 
 Pages wear the team's colors, which you can change under **Edit teams** or **Match details**. Blue is better and red is worse, compared with whoever the key on the page names. The stronger the color, the less likely it is luck, and a number with no color is too close to call. Left, middle, right and back row each keep one color everywhere.
+
+## The league: averages and who plays alike
+
+These pages read every match in the list, whichever team is on view, and are worked out again when you add or change one. Passing, serving and digging need a `.dvw`, or a match with every touch tagged.
+
+- **Averages:** the average at each position for hitting, kill %, errors, pass average (0 to 3), good passes, aces, missed serves, pass allowed, digs and blocks, for all teams or one conference. The same average shows under the numbers on **Attackers** and **Serve and pass**. It needs three matches and 100 swings, passes or serves.
+- **Adjusted for opponent:** on the same page. Each player's hitting, passing, serving, digging or setting next to the average for their position, and what it would be against average opponents. An opponent is judged only by its matches against other teams, and with few of those it is pulled toward average. When opponents with other film make up less than half of a player's swings, there is no adjusted number. Click who they faced to see each opponent.
+- **What wins sets:** for each number, how often the side that was better at it won the set, by conference, and how the team on view did when it was better and when it was not. Below it, how high a number has to be: sets in groups from low to high, with the team's own average marked. These go with winning, which is not the same as causing it. Side-out and points on serve are left out because they are the score itself.
+- **How they got beat:** under **Team**. The sets a team lost next to the sets it won: what the winners did differently (where they attacked, which shots, who they served), what they did better, and what went wrong on the team's own side. Every line plays its clips. Each lost set is listed with what was furthest from usual and a button for the points lost. A team that won no set is held against the average of all teams.
+- **Teams like them:** which teams play most like the one on view, by who they set, how they swing, how they serve and what comes of it. Compare any two trait by trait, or go straight to how the other one got beat.
+- **Players like this one:** the same for a player, among players at their position with enough film. It also opens from a hitter's page.
+
+How alike two teams or players are runs from 0, any two of them, to 100, the same. Only what their film really shows counts, so a few swings are never enough to look alike. The page tests itself on your matches: it matches each one's odd sets against everyone's even sets and says how often their own come out ahead.
+
+A position is what the stats files say most often for that player. If you change it under **Rosters** to something no file says, yours counts.
 
 ## Find and save rallies
 
@@ -351,6 +372,7 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 - **First ball kill %** and **transition kill %** use only attacks where the app knows who served.
 - **Landing zones** use the defense's numbering, drawn as the attacker sees them. Zone 1 is the defense's right back.
 - **Late** means either team has 20 or more (10 in a deciding set to 15).
+- **Pass average** counts a perfect pass as 3, a good one as 2, a poor one as 1, and an overpass or an ace as 0.
 - **Small sample** marks anything under 10 attempts. Change the limit in Settings.
 - **Strongest tells** compares how often something happens in one situation with how often it happens the rest of the time, and lists the biggest gaps. With many situations compared, some gaps are luck. Watch the clips before you build a game plan on one.
 
@@ -456,7 +478,9 @@ node --test volleyball/test/*.test.mjs
 
 `test/film.cjs` checks tagging every touch, quick tagging, court lines, comparing swings, the matchup page and the playbook. It also checks drawings on the floor and flying into 3D. It also checks the block shadow from both cameras, and reads the sample film's scoreboard and compares every point with the sample's own rallies. Run one part with its name: `chart`, `quick`, `lines`, `floor`, `shade`, `scan`, `fly`, `compare`, `matchup`, `playbook` or `playbook3d`.
 
-`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, the files each match has and is missing, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
+`test/pages.cjs` checks the match list, team logos, sorting many teams into conferences, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, the files each match has and is missing, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`. The parts `league` and `helper` check the pages about every match and the download helper.
+
+`test/library.cjs` makes up a library of many matches between teams with known strengths and habits, so the league pages can be checked against the truth. Teams and players are invented.
 
 `test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
 

@@ -3,13 +3,14 @@
   const VB = window.VB;
   const { h, ui } = VB;
 
-  // items: [label, value, note, rows to play, sample size, tone]. A tone is what VB.tone says: good1, good2, bad1, bad2 or nothing; or 'lane:left' and so on.
+  // items: [label, value, note, rows to play, sample size, tone, measure]. measure: whose average VB.library.fill writes under it.
+  // A tone is what VB.tone says: good1, good2, bad1, bad2 or nothing; or 'lane:left' and so on.
   VB.views.numbers = function numbers(items, play, minN, cls = 'n5') {
-    return h('div', { class: 'kpis ' + cls }, items.map(([label, value, sub, rows, n, tone]) => {
+    return h('div', { class: 'kpis ' + cls }, items.map(([label, value, sub, rows, n, tone, avg]) => {
       const few = n != null && n < minN;
       const lane = /^lane:/.test(tone || '') && VB.laneColor(tone.slice(5));
       const el = h('div', { class: 'kpi' + (lane ? ' laned' : tone && !few ? ' ' + tone : ''), style: lane ? { '--lane': lane } : null }, h('span', { class: 'kpi-label' }, label), h('strong', {}, value),
-        h('span', { class: 'kpi-sub' }, sub, few ? h('em', { class: 'flag' }, 'small sample') : null));
+        h('span', { class: 'kpi-sub' }, sub, few ? h('em', { class: 'flag' }, 'small sample') : null), avg ? h('span', { class: 'kpi-avg', 'data-avg': avg }) : null);
       return rows && rows.length ? ui.clickable(el, `${label} ${value}. Watch.`, () => play(rows, label.toLowerCase())) : el;
     }));
   };

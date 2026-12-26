@@ -34,7 +34,10 @@
   const otherWay = (m, x) => isTeam(m.teams.A.name, x.teamB) && isTeam(m.teams.B.name, x.teamA);
   const sameDay = (m, x) => !m.date || !x.date || Math.abs(Date.parse(m.date) - Date.parse(x.date)) <= 864e5;
   const samePlays = (m, x) => SF.alike(store.attacksOf(x.id), m.attacks) >= 0.5;
-  const known = (key, x) => !!x.source && (x.source.key === key || (x.source.also || []).includes(key));
+  // A match number, or a date with the two teams, says which match a file is. An undated .xml only says who played, and the same two
+  // teams meet more than once in a season, so for those the plays decide.
+  const sure = (key) => /^(no:|\d)/.test(key || '');
+  const known = (key, x) => sure(key) && !!x.source && (x.source.key === key || (x.source.also || []).includes(key));
 
   // Matches that came from a file and could be this one, by teams and date. The plays have the last word.
   const near = (m) => [...store.data.matches.values()].filter((x) => x.source && sameDay(m, x) && sameTeams(m, x));
@@ -274,6 +277,9 @@
         !left.length ? null : h('section', {}, h('h3', {}, 'Look for them'),
           h('p', { class: 'muted' }, 'The app reads the plays in every .dvw and .xml it finds and works out which match each one belongs to, so what the files are called does not matter.'),
           h('div', { class: 'row' }, folder ? btn(`Look in ${folder.name}`, () => look('kept'), 'primary') : null, btn(folder ? 'Look in another folder' : 'Look in a folder', () => look('folder'), folder ? '' : 'primary'), btn('Choose files', () => look('files')))),
+        !left.length || adds.length ? null : h('section', { class: 'hunt-help' }, h('h3', {}, 'Download them from VolleyMetrics, faster'),
+          h('p', { class: 'muted' }, 'A small window stays on top of the site and says which match is next. You click download. Each file goes into its match by itself.'),
+          h('div', { class: 'row' }, btn('Open the download helper', () => VB.helper.open(wsId, () => { changed = true; if (!body.isConnected) VB.app.render(); else if (!busy) paint(); })))),
         say,
         adds.length || links.length ? h('section', { class: 'hunt-found' }, adds.length ? VB.folder.filler(adds, null, `Found files for ${ui.count(adds.length, 'match', 'matches')}`) : null, links.length ? h('p', {}, `Film for ${ui.count(links.length, 'match', 'matches')} is there too.`) : null,
           h('div', { class: 'row' }, btn(`Attach ${adds.length ? `files to ${ui.count(adds.length, 'match', 'matches')}` : 'the film'}`, attach, 'primary'))) : null,
@@ -282,7 +288,7 @@
           h('div', { class: 'row' }, rest.length > 8 ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { all = !all; paint(); } }, all ? 'Show fewer' : `Show all ${rest.length}`) : null,
             h('button', { type: 'button', class: 'linkbtn', onclick: () => ui.download(`Missing files, ${(store.data.workspaces.get(wsId) || {}).name || 'matches'}.csv`, '\ufeff' + sheet(rest), 'text/csv') }, 'Save as a list'),
             h('button', { type: 'button', class: 'linkbtn', onclick: () => write(rest) }, 'Write a request for all of them')),
-          h('p', { class: 'muted small' }, 'Files from VolleyMetrics: ask for all of them at once, or save them yourself into one folder and look in it here. Hudl, which runs it, does not let bots or AI tools collect files without its written permission.')));
+          h('p', { class: 'muted small' }, 'Or ask VolleyMetrics to send all of them at once. Hudl, which runs it, does not let bots or AI tools collect files without its written permission, so the downloads themselves are yours to click.')));
     }
     paint();
     const back = () => { if (from && !busy && !ours().length && !films().length) look(from); };
@@ -290,5 +296,5 @@
     ui.modal('Find all missing', body, [{ label: 'Done', run() {} }], { class: 'wide', onclose: () => { window.removeEventListener('focus', back); if (changed) VB.app.render(); } });
   }
 
-  VB.files = { hunt, wanting, letter, missing, lacks, LACKS, sample, find, near, byHand, wrong, take, brings, open, label, sheet, known, samePlays };
+  VB.files = { hunt, wanting, letter, missing, lacks, LACKS, sample, find, near, byHand, wrong, take, brings, open, label, sheet, sure, known, samePlays };
 })();

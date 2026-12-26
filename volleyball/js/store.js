@@ -6,10 +6,15 @@
 
   const data = { workspaces: new Map(), teams: new Map(), matches: new Map(), attacks: new Map() };
   const kv = {};
+  const RALLIES = 'rallies:'; // and the match: its touch-by-touch rallies
   // What a coach made, besides the four kinds above. The rest (the page that is open, what was offered) is not worth a backup.
   const MADE = /^(settings|defenses|reels|plays|receive|cards|goals|matchup|aim|importTypes|importPass|notes:.+|rallies:.+)$/;
   let heard = null;
   const told = (x) => { if (heard) heard(); return x; };
+  // Counts changes, for anything worked out from many matches: rev for all of them, revOf(id) for one.
+  let rev = 0;
+  const revs = new Map();
+  const touch = (id) => { rev++; if (id) revs.set(id, rev); };
 
   const req = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
@@ -49,16 +54,17 @@
 
   function put(kind, ...objs) {
     if (kind === 'attacks') byMatch = null;
-    for (const o of objs) data[kind].set(o.id, o);
+    for (const o of objs) { data[kind].set(o.id, o); touch(kind === 'attacks' ? o.matchId : o.id); }
     return write(kind, (s) => objs.forEach((o) => s.put(o))).then(told);
   }
   function del(kind, ...ids) {
     if (kind === 'attacks') byMatch = null;
-    for (const id of ids) data[kind].delete(id);
+    for (const id of ids) { touch(kind === 'attacks' ? (data.attacks.get(id) || {}).matchId : id); data[kind].delete(id); }
     return write(kind, (s) => ids.forEach((id) => s.delete(id))).then(told);
   }
   function setKV(k, v) {
     kv[k] = v;
+    if (k.startsWith(RALLIES)) touch(k.slice(RALLIES.length)); else if (k === 'settings') touch();
     const done = write('kv', (s) => s.put(v, k));
     return MADE.test(k) ? done.then(told) : done;
   }
@@ -69,11 +75,11 @@
   }
 
   // Touch-by-touch rallies from a stats file. Kept beside the match, since only the 3D view reads them.
-  const RALLIES = 'rallies:';
   const ralliesOf = (matchId) => kv[RALLIES + matchId] || null;
   function saveRallies(matchId, pack) {
     if (pack) return setKV(RALLIES + matchId, pack);
     delete kv[RALLIES + matchId];
+    touch(matchId);
     return write('kv', (s) => s.delete(RALLIES + matchId));
   }
 
@@ -322,6 +328,6 @@
   VB.store = {
     open, data, kv, put, del, setKV, dropKV, putHandle, getHandle, settings, saveSettings, uid,
     delHandle, attacksOf, matchesOf, teamsOf, ralliesOf, saveRallies, deleteMatch, deleteWorkspace, forgetTeams, addSample, removeSample, backup, fresh, restore, listen: (fn) => { heard = fn; },
-    get saving() { return !!db; },
+    get saving() { return !!db; }, get rev() { return rev; }, revOf: (id) => revs.get(id) || 0,
   };
 })();

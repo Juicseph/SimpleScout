@@ -32,10 +32,12 @@
       return m.sharpened / m.attacks.length - (m.gap ? 0.2 : 0); // the same clock is the better match of two
     } catch (e) { return 0; }
   }
+  // What to remember a match by that the coach does not want offered again.
+  const idOf = (g) => (VB.files.sure(g.info.key) ? g.info.key : `${g.info.key}|${g.stats[0].size}`);
   /* The match a stats file belongs with. A match's .dvw and .xml go together, and two copies of one file are one match. */
   async function mate(f, groups) {
     const stem = (n) => n.replace(/\.[^.]+$/, '').toLowerCase();
-    const sure = groups.find((g) => g.info.key === f.info.key) || groups.find((g) => g.stats.some((x) => stem(x.path) === stem(f.path)));
+    const sure = groups.find((g) => g.info.key === f.info.key && (VB.files.sure(f.info.key) || g.stats.some((x) => x.size === f.size))) || groups.find((g) => g.stats.some((x) => stem(x.path) === stem(f.path)));
     if (sure) return sure;
     // By teams and date, for names that say nothing. The same two teams can meet twice in a day, so then the plays decide.
     const like = groups.filter((g) => g.stats.every((x) => x.info.kind !== f.info.kind) && (!g.info.date || !f.info.date || g.info.date === f.info.date) && P.mentions(P.words(f.info.a), g.info.a) && P.mentions(P.words(f.info.b), g.info.b));
@@ -118,10 +120,10 @@
     for (const { stats: { g }, films: mine, sets, why } of pairs) {
       const match = has(g);
       const item = { ...g, films: mine, sets, why };
-      if (!match) { if (!skip.has(g.info.key)) news.push(item); } else if (mine.length && match.videos.every((v) => v.pending) && (match.videos.length === 1 ? mine.length === 1 : mine.length === match.videos.length)) links.push({ ...item, match }); else if (!VB.files.brings(match, g.stats.map((x) => x.info.kind)).length) old.push(item);
+      if (!match) { if (!skip.has(idOf(g))) news.push(item); } else if (mine.length && match.videos.every((v) => v.pending) && (match.videos.length === 1 ? mine.length === 1 : mine.length === match.videos.length)) links.push({ ...item, match }); else if (!VB.files.brings(match, g.stats.map((x) => x.info.kind)).length) old.push(item);
       if (match) item.match = match;
       const brings = match ? VB.files.brings(match, g.stats.map((x) => x.info.kind)) : [];
-      if (brings.length) adds.push({ ...item, match, brings });
+      if (brings.length && !adds.some((x) => x.match === match)) adds.push({ ...item, match, brings });
     }
     news.sort((x, y) => ((x.info.date || '') < (y.info.date || '') ? 1 : -1));
     adds.sort((x, y) => ((x.match.date || '') < (y.match.date || '') ? 1 : -1));
@@ -254,6 +256,8 @@
     }
     return { got: await sort(await walk(handle), true, onstep), name: handle.name, handle };
   }
+  // What some files are and where they belong, with nothing shown and nothing changed yet.
+  const fit = (files) => sort(loose(files), true);
   async function again() {
     const handle = await kept();
     if (!handle) return choose();
@@ -343,7 +347,7 @@
           x.link || !x.on ? null : h('div', { class: 'folder-cam' }, h('span', {}, 'Camera'), ui.segmented([{ value: 'end', label: 'End line' }, { value: 'side', label: 'Side' }], x.camera, (v) => { x.camera = v; paint(); }, 'Camera'),
             h('span', {}, `${VB.views.trimName(g.info.a)} starts on the`), ui.segmented(sides.map(([value, label]) => ({ value, label })), x.side, (v) => { x.side = v; paint(); }, 'Side of the first team in set 1'),
             first ? h('button', { type: 'button', class: 'linkbtn', onclick: () => { for (const y of items) Object.assign(y, { camera: x.camera, side: x.side }); paint(); ui.toast('Every match has the same camera now.'); } }, 'Same for every match') : null),
-          x.link || title ? null : h('button', { type: 'button', class: 'linkbtn', onclick: async () => { await store.setKV('folderSkip', [...(store.kv.folderSkip || []), g.info.key]); got.news = got.news.filter((y) => y !== g); items.splice(items.indexOf(x), 1); tell(); paint(); } }, 'Do not offer this one again'));
+          x.link || title ? null : h('button', { type: 'button', class: 'linkbtn', onclick: async () => { await store.setKV('folderSkip', [...(store.kv.folderSkip || []), idOf(g)]); got.news = got.news.filter((y) => y !== g); items.splice(items.indexOf(x), 1); tell(); paint(); } }, 'Do not offer this one again'));
       }));
       count();
     };
@@ -407,5 +411,5 @@
     await store.put('matches', match);
   }
 
-  VB.folder = { items, banner, look, use, choose, review, several, seek, addAll, link, filler, kept, state };
+  VB.folder = { items, banner, look, use, choose, review, several, seek, fit, addAll, link, filler, kept, state };
 })();
