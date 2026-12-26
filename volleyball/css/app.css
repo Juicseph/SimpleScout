@@ -1459,7 +1459,7 @@ table.stoplist { min-width: 760px; } .stoplist th, .stoplist td { text-align: le
 .make { --c: #1c7f49; } .close { --c: #a86a00; } .miss { --c: #c7320c; }
 .watch .aim-arc { --c: #ffe9c4; } .watch .make.make { --c: #4fd58a; } .watch .close.close { --c: #ffc247; } .watch .miss.miss { --c: #ff6d50; }
 .aim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.aim-start { max-width: 900px; } .aim-start .aim-row { margin: 18px 0 30px; } .aim-how { margin: 10px 0 0; padding-left: 20px; } .aim-how li { margin: 8px 0; }
+.aim-start { max-width: 900px; } .aim-start .aim-row { margin: 18px 0 14px; } .aim-more { margin: 0 0 30px; color: var(--soft); } .aim-more .linkbtn { font-size: inherit; } .aim-how { margin: 10px 0 0; padding-left: 20px; } .aim-how li { margin: 8px 0; }
 .aim-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 2px 0 16px; }
 .aim-count { display: grid; grid-template-columns: auto minmax(0, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .aim-total { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 20px 34px 20px 26px; background: var(--black); color: #fff; }

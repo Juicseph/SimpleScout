@@ -266,7 +266,9 @@ async function lines(b, id) {
   for (const [label, q] of truth) {
     assert.match(await p.locator('.floor-say strong').textContent(), new RegExp(label));
     if (!q) { await p.locator('.floor-bar button', { hasText: 'Not in the picture' }).click(); continue; }
-    const box = await p.locator('.floor-svg').boundingBox();
+    // Where the picture is once it stands still: on a busy computer the page is still settling here.
+    let box = null;
+    for (let was = ''; ; was = JSON.stringify(box)) { box = await p.locator('.floor-svg').boundingBox(); if (JSON.stringify(box) === was) break; await p.waitForTimeout(80); }
     await p.mouse.click(box.x + q[0] * box.width, box.y + q[1] * box.height);
   }
   await p.locator('.floor-bar button', { hasText: 'Done' }).click();

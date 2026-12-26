@@ -68,10 +68,19 @@
     root.append(challenges(clips.filter((c) => c.game && (pick.clip === 'all' || c.id === pick.clip)), go), progress(all.filter(fits), clips), shelf(clips, again));
   };
 
+  // The samples belong to the sample team, where they fill every page.
+  function toSample() {
+    const back = VB.app.ws();
+    VB.app.setScope({ wsId: VB.SAMPLE.workspace.id, teamId: null, matchIds: null });
+    pick.clip = 'sample-sets-long';
+    VB.app.go('#/settracker/next');
+    ui.toast('This is the sample team.', { label: `Back to ${back.name}`, run: () => { VB.app.setScope({ wsId: back.id, teamId: null, matchIds: null }); VB.app.go('#/settracker'); } });
+  }
   function empty(adder, counter, again) {
     const R = VB.aimroom;
     return h('section', { class: 'aim-start' }, h('p', { class: 'lede' }, 'Film setters from beside the net or behind the end line. The app finds each set, draws its arc, and counts makes, close ones and misses at a target you place.'),
       h('div', { class: 'aim-row' }, adder, counter, R.samples().map((x) => h('button', { type: 'button', class: 'btn', onclick: () => R.open(x, { closed: again }) }, `See a sample: ${x.sets.length} sets from ${x.second ? 'two cameras' : x.camera === 'side' ? 'beside the net' : 'the end line'}`))),
+      VB.store.data.workspaces.has(VB.SAMPLE.workspace.id) ? h('p', { class: 'aim-more' }, 'Next drill, Same release, Start and finish and Records fill in once you have clips. ', h('button', { type: 'button', class: 'linkbtn', onclick: toSample }, 'See those pages with the samples')) : null,
       h('h2', {}, 'How to film it'), filming());
   }
   // The two places a camera can stand, drawn from above. The setter's half is the bottom one.

@@ -900,6 +900,7 @@ async function cards(b) {
   await button(p, 'Mix up the numbers').click();
   const mix = await say();
   eq(mix.filter((x) => now.includes(x) && !/Short on 1/.test(x)), [], 'mixed up, no call keeps its number');
+  await p.evaluate(() => VB.store.setKV('tick', 1)); // saved after the card, so the card is in too
   await p.reload();
   await p.waitForSelector('.wc');
   eq(await say(), mix, 'and it is kept');

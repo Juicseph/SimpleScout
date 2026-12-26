@@ -496,6 +496,17 @@ const PARTS = {
     same(await cards(), 3, 'the three samples are on the page');
     same(await p.locator('.aim-clip', { hasText: 'Computer-made sample, not real film' }).count(), 3, 'and say that they are computer-made');
     ok(/Clip by clip/.test(await p.locator('main').innerText()), 'with progress from clip to clip');
+    // A team without clips of its own: the samples show what the other pages are for, and it is one click back.
+    await p.evaluate(async () => { await VB.store.put('workspaces', { id: 'aw', name: 'Harbor' }); VB.app.setScope({ wsId: 'aw', teamId: null, matchIds: null }); VB.app.render(); });
+    await p.getByRole('button', { name: 'See those pages with the samples' }).click();
+    await p.locator('main .tabs a.on', { hasText: 'Next drill' }).waitFor();
+    await p.locator('main .tabs a', { hasText: 'Same release' }).click();
+    same(await p.getByLabel('Clip', { exact: true }).inputValue(), 'sample-sets-long', 'a team without clips can see every page filled in by the longest sample');
+    await p.getByRole('button', { name: 'Back to Harbor' }).click();
+    await p.locator('.aim-start').waitFor();
+    same(await p.evaluate(() => VB.app.ws().name), 'Harbor', 'and is one click from its own page again');
+    await p.evaluate(() => { VB.app.setScope({ wsId: VB.SAMPLE.workspace.id, teamId: null, matchIds: null }); VB.app.render(); });
+    await p.getByLabel('Clip', { exact: true }).selectOption('all');
     await p.getByRole('button', { name: 'How to film it' }).click();
     ok(/Behind the end line/.test(await p.locator('dialog.dialog').innerText()), 'both places to film from are explained');
     await p.keyboard.press('Escape');
