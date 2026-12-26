@@ -133,6 +133,8 @@
     return { at, rms, fall: q[5] * 2, drift: q[2] * 2, away: q[6] * T };
   }
 
+  // How a volleyball slows: this times speed squared. Below about 14 m/s the air holds it back twice as much as in a hard hit.
+  const drag = (v) => 0.018 + 0.0165 / (1 + Math.exp((v - 14) / 1.6));
   const place = (P, X, Y, Z) => { const c = P[8] * X + P[9] * Y + P[10] * Z + P[11]; return [(P[0] * X + P[1] * Y + P[2] * Z + P[3]) / c, (P[4] * X + P[5] * Y + P[6] * Z + P[7]) / c, c]; };
 
   /*
@@ -140,21 +142,40 @@
    * Each contact is one spot in the gym, and between two of them the ball is on a parabola. That makes every row a straight line in the
    * spots, and a slow high set pins down where a short hard hit began.
    *
-   * legs: [{ pts, t0, t1, fast, land }]. Free: the contacts, and how hard each leg curves: gravity, plus what spin adds to a hit.
+   * legs: [{ pts, t0, t1, fast, land, soft (set or tossed: next to no spin, so gravity alone pulls it down) }]. Free: the contacts, and how hard each leg curves: gravity, plus what spin adds to a hit.
    */
   function chain(legs, P, px = 1.2) {
     const C = legs.length + 1;
     const n = C * 3 + legs.length;
     let near = legs.map((l) => l.pts.map(() => null)); // where each picture of the ball was, by the last answer
     let got = null;
-    const DRAG = 0.018; // how a volleyball slows: this times speed squared
     let speeds = legs.map(() => 0);
     let along = legs.map(() => [0, 0, 0]);
     const span = legs.map((l) => Math.max(0.05, l.t1 - l.t0));
-    const where = (X, k, t) => {
-      const s = (t - legs[k].t0) / span[k];
-      const slow = 0.5 * DRAG * speeds[k] * speeds[k] * s * (1 - s) * span[k] * span[k];
-      return spot(X, C, legs, k, t).map((v, j) => v + along[k][j] * slow);
+    // What the air does to a leg: how far it moves the ball off the plain parabola between the same two contacts, at NODES + 1 moments.
+    const NODES = 20;
+    let air = legs.map(() => null);
+    const pushed = (k, t) => {
+      if (!air[k]) return [0, 0, 0];
+      const q = ((t - legs[k].t0) / span[k]) * NODES;
+      const i = Math.max(0, Math.min(NODES - 1, Math.floor(q)));
+      return [0, 1, 2].map((j) => air[k][i][j] + (air[k][i + 1][j] - air[k][i][j]) * (q - i));
+    };
+    const where = (X, k, t) => { const a = pushed(k, t); return spot(X, C, legs, k, t).map((v, j) => v + a[j]); };
+    const blow = (X, k) => {
+      const dt = span[k] / NODES;
+      const at = Array.from({ length: NODES + 1 }, (_, i) => where(X, k, legs[k].t0 + i * dt));
+      const out = [[0, 0, 0]];
+      let v = [0, 0, 0];
+      for (let i = 0; i < NODES; i++) {
+        const u = at[i + 1].map((x, j) => (x - at[i][j]) / dt);
+        const m = Math.hypot(...u);
+        const a = u.map((x) => -drag(m) * m * x);
+        out.push(out[i].map((x, j) => x + v[j] * dt + 0.5 * a[j] * dt * dt));
+        v = v.map((x, j) => x + a[j] * dt);
+      }
+      const end = out[NODES]; // both contacts stay where they are
+      return out.map((q, i) => q.map((x, j) => x - (end[j] * i) / NODES));
     };
     for (let turn = 0; turn < 7; turn++) {
       const rows = [];
@@ -163,7 +184,7 @@
         l.pts.forEach((p, i) => {
           const s = (p.t - l.t0) / T;
           const bend = 0.5 * s * (1 - s) * T * T; // how far a pull of 1 lifts mid flight above the straight line
-          const slow = 0.5 * DRAG * speeds[k] * speeds[k] * s * (1 - s) * T * T; // how much further on a slowing ball is in mid flight
+          const push = pushed(k, p.t);
           const at = (r) => [P[r], P[r + 1], P[r + 2], P[r + 3]];
           const [a, b, c] = [at(0), at(4), at(8)];
           const X0 = near[k][i];
@@ -176,14 +197,14 @@
             const row = new Array(n).fill(0);
             for (let j = 0; j < 3; j++) { row[k * 3 + j] = w[j] * (1 - s); row[k * 3 + 3 + j] = w[j] * s; }
             row[C * 3 + k] = w[2] * bend; // the leg's own pull, in m/s²
-            const drift = (w[0] * along[k][0] + w[1] * along[k][1] + w[2] * along[k][2]) * slow;
+            const drift = w[0] * push[0] + w[1] * push[1] + w[2] * push[2];
             const base = X0 ? q - seen + w[0] * X0[0] + w[1] * X0[1] + w[2] * X0[2] : -(m[3] - seen * c[3]) / z;
             rows.push([row, base - drift, 1 / (px * (1 + (p.long || 1) * 0.15)) ** 2]);
           }
         });
         const g = new Array(n).fill(0);
         g[C * 3 + k] = 1;
-        rows.push([g, l.fast ? G + 2.5 : G, 1 / (l.fast ? 3 : 0.5) ** 2]);
+        rows.push([g, l.fast ? G + 2.5 : G, 1 / (l.fast ? 3 : l.soft ? 0.15 : 0.5) ** 2]);
       });
       // Loose sense about the gym, for what the picture does not settle: a ball is played near the court and below the roof.
       for (let i = 0; i < C; i++) for (const [j, mid, off] of [[0, 4.5, 6], [1, 0, 9], [2, 1.6, 1.6]]) { const g = new Array(n).fill(0); g[i * 3 + j] = 1; rows.push([g, mid, 1 / off ** 2]); }
@@ -194,6 +215,7 @@
       const X = got.x;
       speeds = legs.map((l, k) => Math.hypot(...[0, 1, 2].map((j) => X[k * 3 + 3 + j] - X[k * 3 + j])) / span[k]);
       along = legs.map((l, k) => { const v = [0, 1, 2].map((j) => X[k * 3 + 3 + j] - X[k * 3 + j]); const m = Math.hypot(...v) || 1; return v.map((x) => x / m); });
+      air = legs.map((_, k) => blow(X, k));
       near = legs.map((l, k) => l.pts.map((p) => { const q = where(X, k, p.t); return place(P, ...q)[2] > 0.5 ? q : null; }));
     }
     const X = got.x;
@@ -213,8 +235,41 @@
       let far = 0;
       let was = from;
       for (let i = 1; i <= 24; i++) { const q = at(l.t0 + (span[k] * i) / 24); far += Math.hypot(...q.map((x, j) => x - was[j])); was = q; }
-      return { at, from, to, speed: far / span[k], sure: Math.sqrt(Math.max(0, main) + (side / (2 * long)) ** 2) / span[k], pull: X[C * 3 + k], rms: Math.sqrt(err.reduce((q, e) => q + e * e, 0) / err.length) };
+      // How far off the place at a moment may be, one way and the other, along each of the three directions.
+      // A flight that fits the picture better than expected is known better than expected, within reason.
+      const rms = Math.sqrt(err.reduce((q, e) => q + e * e, 0) / err.length);
+      const fit = Math.max(l.soft ? 0.45 : 0.5, Math.min(l.soft ? 3 : 1.6, rms / (px * 1.6)));
+      const blur = (t) => {
+        const s = (t - l.t0) / span[k];
+        const row = (j) => [[k * 3 + j, 1 - s], [k * 3 + 3 + j, s], ...(j === 2 ? [[C * 3 + k, 0.5 * s * (1 - s) * span[k] * span[k]]] : [])];
+        return [0, 1, 2].map((j) => { const r = row(j); return fit * Math.sqrt(Math.max(0, r.reduce((n, [a, u]) => n + r.reduce((m, [b, v]) => m + u * got.cov[a][b] * v, 0), 0))); });
+      };
+      return { at, blur, from, to, speed: far / span[k], sure: Math.sqrt(Math.max(0, main) + (side / (2 * long)) ** 2) / span[k], pull: X[C * 3 + k], rms };
     });
+  }
+  /*
+   * One slow flight by itself, for where it went to the inch. Tied to the flight before it, it would have to start where that one ended,
+   * but a setter's hands carry the ball for a moment. So the ends are left out, and pictures that do not fit the rest.
+   */
+  function alone(l, P) {
+    const n = l.pts.length;
+    let pts = n > 9 ? l.pts.slice(n > 20 ? 3 : n > 13 ? 2 : 1, n > 20 ? -2 : -1) : l.pts;
+    let g = null;
+    for (let turn = 0; turn < 3; turn++) {
+      const y = chain([{ pts, t0: l.t0, t1: l.t1, soft: true }], P, 0.6);
+      if (!y) return g;
+      g = y[0];
+      const err = pts.map((p) => { const [a, b] = place(P, ...g.at(p.t)); return Math.hypot(a - p.x, b - p.y); });
+      const lim = Math.max(1, 3 * mid(err));
+      const good = pts.filter((_, i) => err[i] < lim);
+      if (good.length === pts.length || good.length < Math.max(5, n * 0.5)) break;
+      pts = good;
+    }
+    // It begins where the pictures begin to follow the curve. Before that the ball was still in the hands, or came to them.
+    const near = l.pts.map((p) => { const [a, b] = place(P, ...g.at(p.t)); return Math.hypot(a - p.x, b - p.y) < 2.2; });
+    const i = near.findIndex((ok, k) => ok && near[k + 1] && near[k + 2]);
+    const cut = i > (l.t0 < l.pts[0].t ? 1 : 0); // a touch found from the flight before it says when better, unless it is well off
+    return { ...g, t0: cut ? Math.max((l.pts[i].t + l.pts[i - 1].t) / 2, l.pts[i].t - 0.03) : l.t0, cut };
   }
   function spot(X, C, legs, k, t) {
     const l = legs[k];
@@ -383,6 +438,79 @@
     const real = out.filter((f) => !weak(f) || !out.some((g) => g !== f && g.n > f.n * 1.4 && Math.min(f.t1, g.t1) - Math.max(f.t0, g.t0) > 0.3 * (f.t1 - f.t0)));
     return real.sort((a, b) => a.t0 - b.t0);
   }
+  /*
+   * For slow flights, set by set: picks up the thread where it was lost. A flight, or a piece of one, says where the ball was before and
+   * after it, so the pictures there are searched again at that spot, the crowd and the shadow on the floor being elsewhere.
+   * flights: what flights() gave for these frames. Gives the same list with longer flights in place of pieces.
+   */
+  function mend(list, frames, { w, h, P, side = false }) {
+    const size = (q) => (Math.hypot(P[0], P[1], P[2]) * 2 * R * 0.95) / Math.max(0.3, place(P, ...q)[2]);
+    const sound = (g, pts) => {
+      if (!g || g.rms > 1.3 || g.speed > 16) return false;
+      const ends = [g.at(pts[0].t), g.at(pts[pts.length - 1].t)];
+      if (ends.some(([x, y, z]) => Math.abs(side ? x : y) > 14 || Math.abs((side ? y : x) - 4.5) > 9 || z < -0.3 || z > 10 || place(P, x, y, z)[2] < 0.5)) return false;
+      const k = mid(pts.map((p) => p.d / size(g.at(p.t))));
+      return k > 0.5 && k < 1.7;
+    };
+    const index = new Map(frames.map((f, i) => [f.t, i]));
+    const grow = (from) => {
+      let pts = [...from];
+      const fit = () => alone({ pts, t0: pts[0].t, t1: pts[pts.length - 1].t }, P);
+      // A picture or two of something else in the piece would send the search the wrong way.
+      const clean = (g) => { const err = pts.map((p) => { const [x, y] = place(P, ...g.at(p.t)); return Math.hypot(x - p.x, y - p.y); }); const lim = Math.max(0.9, 2.2 * mid(err)); const good = pts.filter((_, i) => err[i] < lim); if (good.length < pts.length && good.length >= 6) pts = good; };
+      let g = fit();
+      if (!g) return null;
+      clean(g); g = fit();
+      if (!sound(g, pts)) return null;
+      for (const dir of [1, -1, 1, -1]) {
+        let miss = 0;
+        let fresh_ = 0;
+        const e = () => pts[dir > 0 ? pts.length - 1 : 0];
+        for (let j = index.get(e().t) + dir; j >= 0 && j < frames.length && miss < (pts.length > 14 ? 7 : 4); j += dir) {
+          const at = g.at(frames[j].t);
+          if (at[2] < 0.05) break; // it is on the floor by then
+          const [x, y] = place(P, ...at);
+          const gate = 2.6 + miss * 0.5 + (pts.length < 12 ? 2 : 0);
+          let best = null;
+          for (const b of frames[j].blobs) { const q = Math.hypot(b.x - x, b.y - y); const k = b.d / size(at); if (q < gate && k > 0.45 && k < 1.9 && (!best || q < best.q)) best = { q, b }; }
+          if (!best) { miss++; continue; }
+          miss = 0;
+          const p = { t: frames[j].t, i: j, x: best.b.x, y: best.b.y, d: best.b.d, long: best.b.long, b: best.b };
+          pts = dir > 0 ? [...pts, p] : [p, ...pts];
+          if (++fresh_ % 3 === 0 || pts.length < 12) { const y2 = fit(); if (y2) g = y2; }
+        }
+        g = fit() || g;
+        clean(g); g = fit() || g;
+      }
+      return sound(g, pts) && g.rms < 1 ? { pts, g } : null;
+    };
+    const pieces = runs(fresh(frames), { w }).flatMap((r) => part(r)).filter((r) => r.length >= 6 && far(r) > 2.5 * mid(r.map((p) => p.d)));
+    const taken = new Set();
+    const share = (pts) => pts.filter((p) => taken.has(p.b)).length / pts.length;
+    const whole = [];
+    for (const { pts, f } of [...list.map((f) => ({ pts: f.pts, f })), ...pieces.map((pts) => ({ pts }))].sort((a, b) => b.pts.length - a.pts.length)) {
+      if (share(pts) > 0.4) continue;
+      const m = f && f.speed > 16 ? null : grow(pts);
+      if (!m) { if (f) { whole.push(f); f.pts.forEach((p) => taken.add(p.b)); } continue; }
+      if (!f && m.pts.length < 14) continue; // a piece that did not grow is nothing
+      // Two pieces of one flight can both find their way to the whole of it: the longer one stays.
+      const twin = whole.findIndex((e) => { const has = new Set(e.pts.map((p) => p.b)); return m.pts.filter((p) => has.has(p.b)).length > 0.4 * Math.min(e.n, m.pts.length); });
+      if (twin >= 0) { if (whole[twin].n >= m.pts.length || whole[twin].begun) continue; whole.splice(twin, 1); }
+      m.pts.forEach((p) => taken.add(p.b));
+      const [a, z] = [m.pts[0].t, m.pts[m.pts.length - 1].t];
+      if (f && a > f.t0 - 0.08 && z < f.t1 + 0.08) { whole.push(f); continue; }
+      const [t0, t1] = [f && a > f.t0 - 0.08 ? f.t0 : a, f && z < f.t1 + 0.08 ? f.t1 : z];
+      const l = { pts: m.pts, t0, t1 };
+      let peak = 0;
+      for (let i = 0; i <= 20; i++) peak = Math.max(peak, m.g.at(t0 + ((t1 - t0) * i) / 20)[2]);
+      whole.push({ ...l, n: m.pts.length, joined: !!f && f.joined && t1 === f.t1, begun: !!f && f.begun && t0 === f.t0, space: m.g.at, blur: m.g.blur, alone: (Q = P) => alone(l, Q), at: (t) => place(P, ...m.g.at(t)).slice(0, 2), speed: m.g.speed, sure: m.g.sure / m.g.speed, peak, over: false, from: m.g.from, to: m.g.to, pull: m.g.pull, rms: m.g.rms });
+    }
+    // A few pictures beside a long flight at the same time are something else.
+    const real = whole.filter((f) => f.n >= 14 || !whole.some((g) => g.n > f.n * 1.4 && Math.min(f.t1, g.t1) - Math.max(f.t0, g.t0) > 0.4 * (f.t1 - f.t0))).sort((a, b) => a.t0 - b.t0);
+    // One that starts where another came down was touched there.
+    for (const f of real) if (!f.begun) f.begun = real.some((e) => e !== f && e.t0 < f.t0 - 0.2 && Math.abs(e.t1 - f.t0) < 0.16 && Math.hypot(...e.space(e.t1).map((v, j) => v - f.space(f.t0)[j])) < 0.9);
+    return real;
+  }
   // Without court lines: a clean curve that bends down, and nothing more is claimed.
   function plain(l) {
     const f = flat(l.pts);
@@ -429,7 +557,7 @@
         const along = side ? 0 : 1;
         // On its own, with no touch before or after it that fits, it has to be long and clean to count.
         if (!k && !l.joined && (l.pts.length < 7 || x.rms > 0.9 || far(l.pts) < 6 * mid(l.pts.map((p) => p.d)))) return;
-        out.push({ t0: l.t0, t1: l.t1, n: l.pts.length, joined: l.joined, begun: k > 0, space: x.at, at: (t) => place(P, ...x.at(t)).slice(0, 2), speed: x.speed, sure: x.sure / x.speed, peak, over: x.from[along] * x.to[along] < 0, from: x.from, to: x.to, pull: x.pull, rms: x.rms });
+        out.push({ pts: l.pts, t0: l.t0, t1: l.t1, n: l.pts.length, joined: l.joined, begun: k > 0, space: x.at, blur: x.blur, alone: (Q = P) => alone(l, Q), at: (t) => place(P, ...x.at(t)).slice(0, 2), speed: x.speed, sure: x.sure / x.speed, peak, over: x.from[along] * x.to[along] < 0, from: x.from, to: x.to, pull: x.pull, rms: x.rms });
       });
     };
     run = line;
@@ -437,5 +565,5 @@
     return out;
   }
 
-  VB.track = { G, R, eye, least, flat, chain, place, ahead, fresh, runs, part, touch, flights };
+  VB.track = { G, R, drag, eye, least, flat, chain, place, ahead, fresh, runs, part, touch, flights, alone, mend };
 });

@@ -4,7 +4,7 @@
   const { h, ui, store } = VB;
   // The menu: groups on the top line, the pages of the open group under it.
   const MENU = [
-    ['Film', [['film', 'Matches'], ['rallies', 'Find rallies'], ['reels', 'Reels'], ['practice', 'Practice replay']]],
+    ['Film', [['film', 'Matches'], ['rallies', 'Find rallies'], ['reels', 'Reels'], ['practice', 'Practice replay'], ['settracker', 'Set tracker']]],
     ['Offense', [['attackers', 'Attackers'], ['tendencies', 'Tendencies'], ['setter', 'Setter']]],
     ['Serve and defense', [['serve', 'Serve and pass'], ['defense', 'Block and dig']]],
     ['Team', [['rotations', 'Rotations'], ['oncourt', 'On court'], ['story', 'What decided it'], ['stops', 'Timeouts and challenges'], ['season', 'Season']]],
@@ -205,7 +205,7 @@
   const brandMark = () => VB.s('svg', { viewBox: '0 0 28 28', width: 28, height: 28, 'aria-hidden': 'true' }, VB.s('rect', { width: 28, height: 28, rx: 6, fill: '#d0390f' }),
     VB.s('path', { d: 'M7.500 4.500h13v19h-13zM5.500 14h17', fill: 'none', stroke: '#fff', 'stroke-width': 1.6 }), VB.s('path', { d: 'M9.800 20.500Q9.500 17.500 11 15.600L18 7.500', fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' }), VB.s('circle', { cx: 18, cy: 7.5, r: 1.9, fill: '#fff' }));
 
-  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'season', 'report', 'reels', 'practice'];
+  VB.pages = ['film', 'room', 'statcheck', 'rallies', 'oncourt', 'story', 'receive', 'attackers', 'tendencies', 'rotations', 'setter', 'tempo', 'serve', 'defense', 'matchup', 'playbook', 'cards', 'stops', 'season', 'report', 'reels', 'practice', 'settracker'];
   VB.app = { ws, team, own, wear, go, render, setScope, rows, against, touches, touchesOf, rowsOf, who, scopeHead, scopeMatches, noData, noTouches, saveAll, openFile: importFile };
 
   store.open().then(async () => {

@@ -16,6 +16,7 @@
    * opts.spots(): attack rows to mark on the floor. opts.from(): where on screen the attackers of those rows are.
    * opts.swing(): the attack row on screen, to mark its block shadow. opts.shade(): an attack whose shadow is always drawn.
    * opts.on: fixed switches, and opts.save(match, video): somewhere else to keep the lines, for a camera that is no match.
+   * opts.first(): ids of the points to ask for first, for a camera that sees only part of the court.
    */
   VB.floor = function floor(player, opts = {}) {
     const { stage, video } = player;
@@ -275,7 +276,12 @@
     /* ---------- setting up the lines ---------- */
     const loupe = h('canvas', { class: 'floor-loupe', width: 150, height: 150, hidden: true });
     const bar = h('div', { class: 'floor-bar' });
-    const steps = () => { const cam = lens.camOf(match().camera); return [...lens.SPOTS[cam], ...lens.NET[cam].map((x) => ({ ...x, net: true }))]; };
+    const steps = () => {
+      const cam = lens.camOf(match().camera);
+      const all = [...lens.SPOTS[cam], ...lens.NET[cam].map((x) => ({ ...x, net: true }))];
+      const first = opts.first ? opts.first() : [];
+      return first.length ? [...first.map((id) => all.find((x) => x.id === id)).filter(Boolean), ...all.filter((x) => !first.includes(x.id))] : all;
+    };
     function setup(o = {}) {
       if (edit) return;
       if (!player.ready || !film()) return ui.toast('Open the film first.');
@@ -341,8 +347,8 @@
       const A = edit.at;
       const far = F && Math.max(...[[0, 0], [9, 0]].map((p) => F.blur(seen([p[0], lens.camOf(match().camera) === 'side' ? 0 : 9])) || 0));
       const wrong = floorN >= 4 && !F;
-      const note = wrong ? 'These points do not make a court yet. Two on each sideline are needed, and left and right must not be swapped.'
-        : !F ? `${floorN} clicked. It takes at least four, with two on each sideline.`
+      const note = wrong ? 'These points do not make a court yet. Two on each sideline are needed, or one sideline and both tops of the net. Left and right must not be swapped.'
+        : !F ? `${floorN} clicked. It takes at least four, with two on each sideline, or three on one sideline and both tops of the net.`
         : F.off != null && F.off > 0.35 ? `One point is off by about ${Math.round(F.off * 100)} cm. Drag the points until the lines sit on the court.`
         : `The lines fit. A click at the far end can still be off by about ${Math.max(5, Math.round((far * 100) / 5) * 5)} cm.${floorN < 6 ? ' More points make it more exact.' : ''}`;
       const btn = (label, fn, cls = 'dark', dis = false) => h('button', { type: 'button', class: 'btn small ' + cls, disabled: dis, onclick: (e) => { e.currentTarget.blur(); fn(); } }, label);

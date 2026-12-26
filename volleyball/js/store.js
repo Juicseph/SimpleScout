@@ -7,7 +7,7 @@
   const data = { workspaces: new Map(), teams: new Map(), matches: new Map(), attacks: new Map() };
   const kv = {};
   // What a coach made, besides the four kinds above. The rest (the page that is open, what was offered) is not worth a backup.
-  const MADE = /^(settings|defenses|reels|plays|receive|cards|goals|matchup|importTypes|importPass|notes:.+|rallies:.+)$/;
+  const MADE = /^(settings|defenses|reels|plays|receive|cards|goals|matchup|aim|importTypes|importPass|notes:.+|rallies:.+)$/;
   let heard = null;
   const told = (x) => { if (heard) heard(); return x; };
 
@@ -101,6 +101,7 @@
     await forgetTeams(...teamsOf(id).map((t) => t.id));
     await del('workspaces', id);
     if (kv.plays) await setKV('plays', kv.plays.filter((p) => p.wsId !== id));
+    if (kv.aim) { for (const c of kv.aim.clips) if (c.wsId === id) await delHandle(c.video.id); await setKV('aim', { ...kv.aim, clips: kv.aim.clips.filter((c) => c.wsId !== id) }); }
   }
 
   // Teams, and what was drawn up for them. Their matches are not touched, so only for teams without any.
@@ -117,7 +118,10 @@
     const s = VB.SAMPLE;
     for (const m of s.matches) if (data.matches.has(m.id)) await deleteMatch(m.id);
     const left = matchesOf(s.workspace.id);
-    if (!left.length && !(kv.reps || []).some((r) => r.wsId === s.workspace.id)) return deleteWorkspace(s.workspace.id);
+    const brought = (c) => VB.SAMPLE_SETS.clips.some((x) => x.id === c.id);
+    const own = kv.aim && kv.aim.clips.some((c) => c.wsId === s.workspace.id && !brought(c));
+    if (left.length || own) await setKV('aim', { targets: {}, ...(kv.aim || {}), clips: kv.aim ? kv.aim.clips.filter((c) => !brought(c)) : [], gone: VB.SAMPLE_SETS.clips.map((x) => x.id) });
+    if (!left.length && !own && !(kv.reps || []).some((r) => r.wsId === s.workspace.id)) return deleteWorkspace(s.workspace.id);
     await forgetTeams(...s.teams.map((t) => t.id).filter((id) => !left.some((m) => m.teamA === id || m.teamB === id)));
   }
 
@@ -131,6 +135,7 @@
     await put('attacks', ...copy.attacks);
     for (const [id, pack] of Object.entries(copy.rallies || {})) await saveRallies(id, pack);
     await sampleGoals();
+    if (kv.aim && kv.aim.gone) await setKV('aim', { ...kv.aim, gone: [] });
   }
 
   // A few goals for the sample team, unless there are some already.
@@ -224,6 +229,7 @@
       out.cards = kv.cards || {};
       out.goals = kv.goals || {};
       out.matchup = kv.matchup || {};
+      out.aim = kv.aim || null;
       out.notes = Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith('notes:')).map(([k, v]) => [k.slice(6), v]));
       out.importTypes = kv.importTypes || {};
       out.importPass = kv.importPass || {};
@@ -281,6 +287,13 @@
     if (json.cards && json.cards.pairs && typeof json.cards.pairs === 'object') {
       const mine = kv.cards || {};
       await setKV('cards', { ...mine, pairs: both(mine.pairs || {}, Object.fromEntries(Object.entries(json.cards.pairs).filter(([, d]) => VB.cards.valid(d)))) });
+    }
+    if (plain(json.aim)) { // practice sets and their targets
+      const mine = { targets: {}, clips: [], ...(kv.aim || {}) };
+      const good = (Array.isArray(json.aim.clips) ? json.aim.clips : []).filter((c) => VB.aim.okClip(c) && data.workspaces.has(c.wsId)).map((c) => { const v = { ...c.video }; if (!VB.SAMPLE_SETS.clips.some((x) => x.video.src === v.src)) delete v.src; return { ...c, video: v }; });
+      const targets = Object.fromEntries(Object.entries(plain(json.aim.targets) ? json.aim.targets : {}).filter(([, t]) => VB.aim.okTarget(t)));
+      const has = (l, c) => l.some((x) => x.id === c.id);
+      await setKV('aim', { ...mine, targets: both(mine.targets, targets), clips: keep ? [...mine.clips, ...good.filter((c) => !has(mine.clips, c))] : [...mine.clips.filter((c) => !has(good, c)), ...good] });
     }
     if (plain(json.goals)) await setKV('goals', keep ? VB.goals.join(json.goals, kv.goals) : VB.goals.join(kv.goals, json.goals));
     if (plain(json.matchup)) {

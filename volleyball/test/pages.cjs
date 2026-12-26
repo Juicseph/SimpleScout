@@ -85,7 +85,7 @@ async function reports(b) {
   await p.waitForSelector('main [class*="risk-"]');
   console.log('ok  serve risk is drawn');
   const stray = [];
-  for (const hash of ['film', 'rallies', 'reels', 'attackers', 'attackers/11', 'tendencies', 'setter', 'setter/forecast', 'setter/accuracy', 'tempo', 'serve', 'defense', 'rotations', 'oncourt', 'story', 'season', 'matchup', 'receive', 'playbook', 'report']) {
+  for (const hash of ['film', 'rallies', 'reels', 'settracker', 'attackers', 'attackers/11', 'tendencies', 'setter', 'setter/forecast', 'setter/accuracy', 'tempo', 'serve', 'defense', 'rotations', 'oncourt', 'story', 'season', 'matchup', 'receive', 'playbook', 'report']) {
     await p.evaluate((h) => { location.hash = '#/' + h; }, hash);
     await p.waitForTimeout(250);
     const got = await p.evaluate(() => (document.querySelector('main').innerText.match(/.{0,30}\b(null|undefined|NaN|Infinity)\b.{0,30}/) || [])[0]);

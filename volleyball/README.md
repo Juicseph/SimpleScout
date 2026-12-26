@@ -17,7 +17,7 @@ If your copy was made from one of your own matches, that match opens first. The 
 
 ## What is automatic and what is not
 
-**No player, touch or attack is detected from the video.** You tag every attack or every touch, or import a stats file someone else coded. Two things do read the picture, each on its own screen: the [practice replay](#practice-replay) looks for the ball, and the [scoreboard reader](#read-the-scoreboard) reads the score you put a box around. Both can be wrong, and neither fills in a tag without you.
+**No player, touch or attack is detected from the video.** You tag every attack or every touch, or import a stats file someone else coded. Three things do read the picture, each on its own screen: the [practice replay](#practice-replay) and the [set tracker](#set-tracker) look for the ball, and the [scoreboard reader](#read-the-scoreboard) reads the score you put a box around. All three can be wrong, and none of them fills in a match tag without you.
 
 The rest is bookkeeping from the tags:
 
@@ -325,6 +325,30 @@ It works on every page, in the clip viewer and in 3D. Browsers differ in how the
 
 - **The wait before the serve** (Server habits) runs from the last touch of a rally to the next serve, so the whistle and getting the ball back are in it. Quicker and slower mean against that server's own usual, and the first serve of a turn is held against their other first serves, because it takes longer. Timeouts are left out. Film with the waiting cut out cannot be timed.
 
+## Set tracker
+
+**Set tracker** under **Film** works like a shot tracker for setters. Add a clip of a setting drill, put a target in the air, and the app finds each set, draws its arc and counts makes, close ones and misses. The count runs over the film while it plays. Two sample clips are there to try. They are drawn by a computer, not real players.
+
+1. **Add a clip** and say where the camera stood: beside the net, or behind the end line. Click the court lines and the top of the net once. The next clip from the same spot can take them over.
+2. Pick the setter and the set. For a drill with several kinds of set, pick **Mixed** and say which ones are in it. The app then goes by where the ball came down.
+3. Move the target: where along the net, how far off it, how high, how big, and how near still counts as close. Time from the hands and the top of the arc can have goals of their own.
+4. **Read the clip.** Nothing is uploaded. Everything happens on your computer.
+
+A **make** is a ball that comes down through the box. **Close** is within the distance you picked, 12 in to begin with. Press `1`, `2` or `3` to change a call, take out a ball that was not a set, or add one the app missed. Calls that could go either way are under **To check**. Moving the target counts everything again and keeps the calls you made yourself.
+
+The page shows makes and attempts, streaks, each setter, each kind of set, a chart from above, the arcs, how sets miss, and progress from clip to clip.
+
+**How to film it.** Put the camera on a tripod and do not move it. It has to see the net, the court lines and the top of the arc. Film at normal speed, not in slow motion.
+
+| | Beside the net | Behind the end line |
+|---|---|---|
+| Best for | tight or off | inside or outside |
+| Weaker for | inside or outside, most of all near the camera | tight or off |
+
+**How far to trust it.** On computer-made film with known answers, 20 sets from beside the net and 12 from behind the end line, it found all 32 and nothing else. It called 29 of the 32 right, and the 3 wrong ones were among the 8 it listed to check. Time was within 0.05 seconds and the top of the arc within 2 inches. Beside the net, sets came out within 9 inches along the net and 1 inch off it. From the end line, sets to the pins came out within 2 inches along the net and 6 inches off it, but quick sets to the middle were up to 2 feet out on tight or off. **It has not been tried in a real gym yet.** Expect trouble with a second ball in the picture, bright lights, a ball the color of the wall, and quick sets caught out of the air. The screen says how exact your camera is before you read the clip. Watch a few sets against their calls before you trust a count.
+
+Clips stay where they are on your computer. The sets, calls and targets are in the backups, the film is not.
+
 ## Your video and your tags
 
 - Files play from where they are. If you move or rename one, the app asks you to find it, and the tags stay.
@@ -352,6 +376,8 @@ node --test volleyball/test/*.test.mjs
 `test/pages.cjs` checks the match list, team logos, finding and saving rallies, the newer reports, player reels and recruiting videos, two cameras, approach timing and the serve receive planner. It also checks the stats file check, the match folder, the automatic backup, the best option page, the game controller, the wristband cards, the middle’s route, serve speed, substitutions, block timing and player goals, importing several files at once, how fast beats the block, the setting spot, what comes next, server and passer habits, block touches, timeouts and challenges. Its parts are `matches`, `teams`, `rallies`, `slow`, `reports`, `reels`, `recruit`, `angles`, `approach`, `receive`, `receive3d`, `statcheck`, `several`, `beat`, `spot`, `next`, `folder`, `backup`, `best`, `pad`, `pad3d`, `cards`, `routes`, `blocks`, `goals`, `older`, `habits`, `deflect` and `stops`.
 
 `test/practice.cjs` drives the practice replay with a made-up camera: a drawn gym with a flying ball and a clock in the picture, so the delay on screen can be measured.
+
+`test/aim.cjs` drives the set tracker with the two sample clips, whose sets are known: court lines, reading, the count, corrections, a film the phone turned, backups and phone size. Its parts are `read`, `end`, `ways` and `keep`. `js/core/aim.js` holds the scoring and `js/sees.js` finds the ball.
 
 `rally3d.html` is the 3D viewer, built into one file from `tools/3d`. See `tools/3d/README.md`. `js/replay.js` opens it and sends it the match. `test/rally3d.cjs` checks it in Chromium. Its parts are `sample`, `coach`, `defense`, `swap`, `beside`, `reel`, `files` and `photo`.
 

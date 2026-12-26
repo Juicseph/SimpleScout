@@ -1,5 +1,6 @@
 // The newer modules: match story, on and off, serve risk, set accuracy, the block, approach timing, finding and cutting rallies,
 // player reels, two cameras and serve receive. Run with: node --test volleyball/test/
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -277,6 +278,21 @@ test('a cut goes back to a frame that truly starts over, and other films are tur
   await assert.rejects(C.open(new Blob([new Uint8Array(200)])), (e) => e.cannot === true);
   const webm = new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 1, 2, 3, 4])]);
   await assert.rejects(C.open(webm), (e) => e.cannot === true);
+});
+
+test('what a decoder needs to know about a film, and which way up it is', async () => {
+  const film = fs.readFileSync(new URL('../sample/setting-end-line.mp4', import.meta.url));
+  const about = async (bytes) => VB.mp4cut.config(await VB.mp4cut.open(new Blob([bytes])));
+  const c = await about(film);
+  assert.match(c.codec, /^avc1\.[0-9a-f]{6}$/);
+  assert.deepEqual([c.codedWidth, c.codedHeight, c.turn, c.description[0]], [960, 540, 0, 1]);
+  // A phone writes down how it was held: nine numbers in the track's header.
+  const at = film.indexOf('tkhd') + 4 + 4 + (film[film.indexOf('tkhd') + 4] === 1 ? 32 : 20) + 16;
+  for (const [turn, m] of [[1, [0, 1, -1, 0]], [2, [-1, 0, 0, -1]], [3, [0, -1, 1, 0]]]) {
+    const held = Buffer.from(film);
+    [0, 4, 12, 16].forEach((o, i) => held.writeInt32BE(m[i] * 65536, at + o));
+    assert.equal((await about(held)).turn, turn);
+  }
 });
 
 test('how a match went, for either side', () => {

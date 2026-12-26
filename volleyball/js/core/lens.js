@@ -81,7 +81,7 @@
     const used = SPOTS[cam].filter((s) => marks[s.id]);
     const along = cam === 'end' ? 0 : 1; // which court axis tells the two sidelines apart
     const lines = [0, 9].map((v) => used.filter((s) => s.at[along] === v).length);
-    if (Math.min(...lines) < 2) return null;
+    if (Math.min(...lines) < 2) return byNet(marks, camera, netH, aspect, used);
     const H = plane(used.map((s) => [s.at, marks[s.id]]));
     const back = H && inverse(H);
     if (!back) return null;
@@ -136,6 +136,23 @@
     return { cam, toPicture, toFloor, blur, n: used.length, off: used.length > 4 ? Math.max(...off) : null, tall: !!P3 };
   }
 
+  // One sideline is out of the picture, as it often is close beside the net. The tops of the net make up for it: they say where the
+  // camera stood, and that says where the other sideline is.
+  function byNet(marks, camera, netH, aspect, used) {
+    if (used.length < 3 || !NET[camOf(camera)].every((s) => marks[s.id])) return null;
+    const q = pose(marks, camera, netH, aspect);
+    if (!q || q.off > 0.012) return null;
+    const P = matrix(q, aspect, 1);
+    const more = {};
+    for (const s of SPOTS[camOf(camera)]) {
+      if (marks[s.id]) continue;
+      const [x, y, c] = [0, 4, 8].map((r) => P[r] * s.at[0] + P[r + 1] * s.at[1] + P[r + 3]);
+      if (c > 0.5) more[s.id] = [x / c / aspect, y / c];
+    }
+    const F = fit({ ...more, ...marks }, camera, netH, aspect);
+    return F && { ...F, n: used.length };
+  }
+
   /* A video's court lines at time t. A coach can set them again from the moment the camera was moved. */
   const setAt = (video, t) => ((video && video.court) || []).filter((c) => c.from <= t + 0.02).pop() || ((video && video.court) || [])[0] || null;
 
@@ -154,9 +171,9 @@
   /*
    * Where the camera stood, from the same clicked points: { p: [x, y, height], dir, up (same axes), fov, off }.
    * The camera is taken to be an ordinary one: square dots, looking through the middle of its picture. off: how far the
-   * points miss, as a share of the picture's height. Null when nothing sensible fits.
+   * points miss, as a share of the picture's height. q: the bare numbers, to start from again. Null when nothing sensible fits.
    */
-  function pose(marks, camera, netH = 2.24, aspect = 16 / 9) {
+  function pose(marks, camera, netH = 2.24, aspect = 16 / 9, start = null) {
     const cam = camOf(camera);
     const pts = [...SPOTS[cam].map((s) => [s, 0]), ...NET[cam].map((s) => [s, netH])].filter(([s]) => marks[s.id])
       .map(([s, z]) => ({ at: [s.at[0], z, s.at[1]], to: [(marks[s.id][0] - 0.5) * aspect, 0.5 - marks[s.id][1]] }));
@@ -181,8 +198,10 @@
     const cost = (e) => e.reduce((n, v) => n + v * v, 0);
     const mid = cam === 'end' ? [4.5, 0] : [0, 4.5];
     let best = null;
-    for (const high of [2, 5, 10]) for (const back of [13, 22]) for (const f of [0.9, 2]) {
-      let q = [mid[0], high, mid[1] + back, 0, -Math.atan2(high - 0.5, back), 0, Math.log(f)];
+    // Tried from many places, since from a poor one it can settle on a camera that is not there. start: a camera known to be close by.
+    const from = start ? [start.q] : [];
+    if (!start) for (const high of [2, 5, 10]) for (const back of [13, 22]) for (const f of [0.9, 2]) for (const [aside, turn] of pts.length < 8 ? [[0, 0], [-7, -0.4], [7, 0.4]] : [[0, 0]]) from.push([mid[0] + aside, high, mid[1] + back, turn, -Math.atan2(high - 0.5, back), 0, Math.log(f)]);
+    for (let q of from) {
       let e = miss(q);
       let c = cost(e);
       let k = 1e-2;
@@ -202,7 +221,7 @@
     const { q, c } = best;
     const { dir, up } = axes(q);
     const flat = ([x, y, z]) => [x, z, y]; // court x, court y, height
-    return { p: flat(q), dir: flat(dir), up: flat(up), fov: (2 * Math.atan(0.5 / Math.exp(q[6])) * 180) / Math.PI, off: Math.sqrt(c / pts.length) };
+    return { p: flat(q), dir: flat(dir), up: flat(up), fov: (2 * Math.atan(0.5 / Math.exp(q[6])) * 180) / Math.PI, off: Math.sqrt(c / pts.length), q };
   }
   /* The same camera as 12 numbers: court x, court y and height to dots of a picture w by h, the third one how far away it is. */
   function matrix(q, w, h) {

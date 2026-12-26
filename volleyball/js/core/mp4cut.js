@@ -274,5 +274,45 @@
   // Long lists, without spreading them into a call.
   const numbers = (list) => { const b = new Uint8Array(list.length * 4); const v = new DataView(b.buffer); for (let i = 0; i < list.length; i++) v.setUint32(i * 4, list[i]); return b; };
 
-  VB.mp4cut = { open, cut, choose };
+  /* ---- what a decoder needs to know ---- */
+  const hex = (n, w = 2) => n.toString(16).padStart(w, '0');
+  /*
+   * { codec, description, codedWidth, codedHeight, turn } for the film's picture, as VideoDecoder wants it, or null for a kind of film
+   * not handled here. turn: how far the picture is to be turned to stand upright, in quarter turns clockwise. Phones write it down instead
+   * of turning the picture.
+   */
+  function config(film) {
+    const { video: t, v } = film;
+    const at = t.stsd.at + t.stsd.head + 8;
+    const kind = text(v, at + 4);
+    const [codedWidth, codedHeight] = [v.getUint16(at + 32), v.getUint16(at + 34)];
+    const boxes = inside(v, at + 86, at + v.getUint32(at));
+    const conf = (type) => { const b = boxes.find((x) => x.type === type); return b && new Uint8Array(film.buf.slice(b.at + b.head, b.at + b.size)); };
+    let [codec, description] = [null, null];
+    if (/^avc/.test(kind)) {
+      const c = conf('avcC');
+      if (c) [codec, description] = [`${kind}.${hex(c[1])}${hex(c[2])}${hex(c[3])}`, c];
+    } else if (/^(hvc|hev)/.test(kind)) {
+      const c = conf('hvcC');
+      if (c) {
+        let fits = 0; // the list of things it is compatible with is spelled backwards in the name
+        for (let i = 0; i < 32; i++) if (c[2 + (i >> 3)] & (128 >> (i & 7))) fits += 2 ** i;
+        const more = [...c.slice(6, 12)];
+        while (more.length && !more[more.length - 1]) more.pop();
+        [codec, description] = [[kind, `${['', 'A', 'B', 'C'][c[1] >> 6]}${c[1] & 31}`, fits.toString(16), `${c[1] & 32 ? 'H' : 'L'}${c[12]}`, ...more.map((x) => x.toString(16))].join('.'), c];
+      }
+    } else if (kind === 'vp09') {
+      const c = conf('vpcC');
+      if (c) codec = `vp09.${[c[4], c[5], c[6] >> 4].map((x) => String(x).padStart(2, '0')).join('.')}`;
+    } else if (kind === 'av01') {
+      const c = conf('av1C');
+      if (c) codec = `av01.${c[1] >> 5}.${String(c[1] & 31).padStart(2, '0')}${c[2] & 128 ? 'H' : 'M'}.${c[2] & 64 ? '10' : '08'}`;
+    }
+    if (!codec) return null;
+    const m = t.tkhd.at + t.tkhd.head + (v.getUint8(t.tkhd.at + t.tkhd.head) === 1 ? 52 : 40);
+    const turn = (Math.round(Math.atan2(v.getInt32(m + 4), v.getInt32(m)) / (Math.PI / 2)) + 4) % 4;
+    return { codec, ...(description ? { description } : {}), codedWidth, codedHeight, turn };
+  }
+
+  VB.mp4cut = { open, cut, choose, config };
 })(typeof window !== 'undefined' ? window : globalThis);
